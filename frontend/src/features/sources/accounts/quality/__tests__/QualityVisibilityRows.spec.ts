@@ -30,7 +30,8 @@ function render(summary?: QualityVisibilityRow) {
   const quality = {
     rows, errors: ref(new Set()), metrics: {
       rows: computed(() => rows.value[1] ? { 1: { ...rows.value[1], unavailable: metricsUnavailable.value } } : {}),
-      loading: ref(false), failed: ref(false), refresh: reload
+      windowHours: ref(6), loading: ref(false), loadingIds: ref(new Set<number>()),
+      errors: ref(new Set<number>()), failed: ref(false), refresh: vi.fn(), retry: vi.fn()
     },
     loading: ref(!summary), failed: ref(false), metricsUnavailable, reload
   }
@@ -72,6 +73,7 @@ describe('account quality row visibility', () => {
     quality.loading.value = false
     quality.failed.value = true
     quality.metricsUnavailable.value = true
+    quality.metrics.errors.value = new Set([1])
     await nextTick()
     expect(metrics.element.firstElementChild?.childElementCount).toBe(0)
     expect(view.find('button').exists()).toBe(false)
@@ -86,7 +88,8 @@ describe('account quality row visibility', () => {
     await nextTick()
     expect(view.find(badge).exists()).toBe(false)
     await view.get('#metrics button').trigger('click')
-    expect(quality.reload).toHaveBeenCalledOnce()
+    expect(quality.metrics.retry).toHaveBeenCalledWith(1)
+    expect(quality.metrics.refresh).not.toHaveBeenCalled()
     quality.rows.value = { 1: { ...empty, metrics_hidden: true } }
     await nextTick()
     expect(view.get('#metrics').text()).toBe('')

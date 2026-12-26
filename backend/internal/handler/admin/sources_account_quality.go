@@ -71,13 +71,20 @@ func (h *AccountHandler) QualityMetricsBatch(c *gin.Context) {
 	if q == nil {
 		return
 	}
-	var in struct {
-		IDs []int64 `json:"account_ids"`
-	}
+	// Omitting the window keeps the original API contract. An explicit
+	// null, zero or other unsupported value must not select a wider range.
+	in := struct {
+		IDs   []int64 `json:"account_ids"`
+		Hours *int    `json:"window_hours"`
+	}{Hours: new(24)}
 	if !qualityJSON(c, &in, 8192) {
 		return
 	}
-	out, err := q.MetricsBatch(c.Request.Context(), in.IDs)
+	if in.Hours == nil || !service.ValidAccountMetricsWindow(*in.Hours) {
+		response.BadRequest(c, "Invalid metrics window")
+		return
+	}
+	out, err := q.MetricsBatchWindow(c.Request.Context(), in.IDs, *in.Hours)
 	qualityResponse(c, out, err)
 }
 

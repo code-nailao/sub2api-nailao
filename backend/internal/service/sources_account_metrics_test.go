@@ -62,6 +62,31 @@ func TestLoadAccountQualityMetricsBatch(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestQueryAccountQualityMetricsWindow(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("fixture", 8*3600))
+	for _, hours := range []int{1, 3, 6, 12, 24} {
+		require.True(t, ValidAccountMetricsWindow(hours))
+		expectQualityQuery(mock).
+			WithArgs("{1}", now.UTC().Add(-time.Duration(hours)*time.Hour), now.UTC(), now.UTC().Add(-5*time.Minute), 10, 5).
+			WillReturnRows(sqlmock.NewRows(make([]string, 12)).
+				AddRow(1, 0, 0, 0, 0, nil, 0, nil, 0, 0, 0, false)).RowsWillBeClosed()
+		mock.ExpectCommit()
+		got, err := queryAccountQualityMetricsWindow(t.Context(), db, []int64{1}, now, 10, 5, hours)
+		require.NoError(t, err)
+		require.Equal(t, map[int64]AccountQualityMetrics{1: {}}, got)
+	}
+	for _, hours := range []int{-1, 0, 2, 4, 23, 25} {
+		require.False(t, ValidAccountMetricsWindow(hours))
+		got, err := queryAccountQualityMetricsWindow(t.Context(), db, []int64{1}, now, 10, 5, hours)
+		require.ErrorContains(t, err, "invalid metrics read")
+		require.Nil(t, got)
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestLoadAccountQualityMetricsNeverReturnsPartialResults(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 	require.NoError(t, err)

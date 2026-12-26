@@ -163,7 +163,8 @@ describe('quality visibility settings', () => {
     const reload = vi.fn()
     const list = {
       params: { search: '' }, groups: ref([]), balances: { refreshing: ref(false), supportsRefresh: ref(false) },
-      selection: { selectedCount: ref(0) }, columns: { toggleableColumns: ref([]) }, refresh: {}, quality: { reload }
+      selection: { selectedCount: ref(0) }, columns: { cols: ref([]), toggleableColumns: ref([]) },
+      refresh: {}, quality: { reload, metrics: { windowHours: ref(6) } }
     } as unknown as AccountList
     const wrapper = mount(AccountListToolbar, {
       props: { list }, attachTo: document.body,

@@ -7,7 +7,21 @@
       @update:filters="updateFilters"
       @change="applyFilters"
       @update:search-query="updateSearch"
-    />
+    >
+      <template #after-group>
+        <Select
+          v-if="showMetricsWindow"
+          :model-value="windowHours"
+          :options="metricWindowOptions"
+          :searchable="false"
+          :aria-label="selectedMetricWindowLabel"
+          class="col-span-2 min-w-0 sm:shrink-0"
+          @update:model-value="setMetricWindow"
+        >
+          <template #selected>{{ selectedMetricWindowLabel }}</template>
+        </Select>
+      </template>
+    </AccountTableFilters>
     <AccountTableActions
       :loading="loading"
       @refresh="handleManualRefresh"
@@ -219,10 +233,12 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
+import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { autoRefreshIntervals } from './useAccountAutoRefresh'
+import { metricWindowHours } from './quality/api'
 import { QualityVisibilityDialog, useVisibilityDialog } from './quality/useVisibilityDialog'
 import type { AccountTool } from './useAccountDialogs'
 import type { AccountList } from './useAccountList'
@@ -237,10 +253,24 @@ const { t } = useI18n()
 const { visibilityLabel, canEditVisibility, visibilityOpen } = useVisibilityDialog()
 const { params, groups, balances, loading, toggleColumn, handleManualRefresh, hasPendingListSync, syncPendingListChanges } = list
 const { selectedCount } = list.selection
-const { isColumnVisible, toggleableColumns } = list.columns
+const { cols, isColumnVisible, toggleableColumns } = list.columns
+const { windowHours } = list.quality.metrics
+const showMetricsWindow = computed(() => cols.value.some(column => column.key === 'quality_metrics'))
+const metricWindowOptions = computed(() => metricWindowHours.map(hours => ({ value: hours, label: metricWindowLabel(hours) })))
+const selectedMetricWindowLabel = computed(() =>
+  t('admin.accounts.quality.windowControl', { period: metricWindowLabel(windowHours.value) })
+)
 const {
   autoRefreshEnabled, autoRefreshIntervalSeconds, autoRefreshCountdown, setAutoRefreshEnabled, setAutoRefreshInterval
 } = list.refresh
+
+function metricWindowLabel(hours: number) {
+  return t('admin.accounts.quality.windowOption', { duration: t('admin.accounts.quality.windowDuration', hours) })
+}
+
+function setMetricWindow(value: string | number | boolean | null) {
+  if (typeof value === 'number') windowHours.value = value
+}
 
 // SearchInput emits both the immediate model update and a delayed search.
 // Invalidate selection immediately and debounce the list request only once.
