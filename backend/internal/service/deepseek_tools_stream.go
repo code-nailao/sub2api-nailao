@@ -1,8 +1,9 @@
 package service
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,18 +58,58 @@ func (h *deepSeekHeartbeat) Stop() {
 	}
 	h.once.Do(func() { close(h.stop); <-h.done })
 }
-func writeDeepSeekStreamError(c *gin.Context, protocol string, result *OpenAIForwardResult) {
-	message := "DeepSeek is temporarily unavailable. Please try again later."
-	if result != nil && len(result.DeepSeekModelTurns) > 0 {
-		message = "DeepSeek could not finish this response. Any partial output and confirmed usage are retained; the request was not replayed."
+
+// DeepSeekClientError contains only the public fields of an adapter rejection.
+type DeepSeekClientError struct {
+	Status  int    `json:"-"`
+	Type    string `json:"type"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
+	Param   string `json:"param,omitempty"`
+}
+
+// DeepSeekStreamFailure transfers a committed stream to the protocol handler.
+// A failed model turn may carry an upstream rejection for native error mapping.
+// Do not unwrap it as a retry signal: this stream cannot switch accounts.
+type DeepSeekStreamFailure struct {
+	detail        string
+	Protocol      string
+	Sequence      int
+	Upstream      *UpstreamFailoverError
+	Client        *DeepSeekClientError
+	EventTooLarge bool
+}
+
+func (f *DeepSeekStreamFailure) Error() string { return f.detail }
+
+func (s *deepSeekIncremental) failure(cause, turnErr error, capture *deepSeekCapture) *DeepSeekStreamFailure {
+	f := &DeepSeekStreamFailure{detail: cause.Error(), Protocol: s.protocol, Sequence: s.sequence}
+	if capture == nil {
+		return f
 	}
-	MarkOpsStreamError(c, "upstream_error", message, 502)
-	payload := map[string]any{"type": "error", "error": map[string]string{"type": "upstream_error", "message": message}}
-	wire, _ := json.Marshal(payload)
-	if protocol == "chat" {
-		_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", wire)
-	} else {
-		_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: %s\n\n", wire)
+	// A scanner error from the provider and an oversized local event can
+	// share the same sentinel. Only a failed local Write identifies the latter.
+	if capture.incremental != nil && errors.Is(capture.incremental.err, errSSETransportLimit) {
+		f.EventTooLarge = true
+		return f
 	}
-	c.Writer.Flush()
+	var rejected *UpstreamFailoverError
+	switch {
+	case errors.As(turnErr, &rejected):
+		// Keep the status and retry metadata for native mapping, but never
+		// expose a generated tool transcript via a raw-body passthrough rule.
+		public := *rejected
+		if len(s.result.DeepSeekModelTurns) > 0 || strings.Contains(ExtractUpstreamErrorMessage(public.ResponseBody), "sources_web_") ||
+			(public.StreamFailedFrame != nil && strings.Contains(public.StreamFailedFrame.Message, "sources_web_")) {
+			public.ResponseBody, public.StreamFailedFrame, public.ClientMessage = nil, nil, ""
+		}
+		public.NextAccountAction, public.RetryableOnSameAccount = NextAccountStop, false
+		f.Upstream = &public
+	case capture.clientError != nil && !s.created && len(s.result.DeepSeekModelTurns) == 0:
+		f.Client = capture.clientError
+	case capture.status >= 400 && capture.status <= 599:
+		// Never expose private continuation diagnostics or a prior attempt's status.
+		f.Upstream = &UpstreamFailoverError{StatusCode: capture.status}
+	}
+	return f
 }

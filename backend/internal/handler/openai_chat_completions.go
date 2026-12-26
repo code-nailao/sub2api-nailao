@@ -462,7 +462,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 		if err != nil && result != nil && result.DeepSeekTools != nil {
 			submitChatUsage(result)
-			h.writeDeepSeekContinuationError(c, result)
+			h.writeDeepSeekContinuationError(c, result, err)
 			return
 		}
 		if result != nil && result.UpstreamRejection != nil {

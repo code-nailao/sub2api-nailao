@@ -144,7 +144,15 @@ func TestDeepSeekReviewConfirmedWorkNeverReplaysModelHTTPFailure(t *testing.T) {
 			require.Equal(t, 1, tools)
 			require.Equal(t, 1, result.DeepSeekTools.SearchCount)
 			if stream {
-				require.Contains(t, response, "confirmed usage are retained")
+				var failure *DeepSeekStreamFailure
+				require.ErrorAs(t, err, &failure)
+				require.NotNil(t, failure.Upstream)
+				require.Equal(t, http.StatusBadGateway, failure.Upstream.StatusCode)
+				require.Empty(t, failure.Upstream.ResponseBody)
+				require.False(t, failure.Upstream.ShouldRetryNextAccount())
+				var replay *UpstreamFailoverError
+				require.NotErrorAs(t, err, &replay)
+				require.NotContains(t, response, "fixture failure")
 				require.NotContains(t, response, "[DONE]")
 			}
 		})
@@ -175,7 +183,7 @@ func TestDeepSeekReviewUnknownTransportDoesNotReuseOldHTTPDiagnostic(t *testing.
 	}
 }
 
-func TestDeepSeekReviewPartialStreamFailureMarksOpsAndNeverReplays(t *testing.T) {
+func TestDeepSeekReviewPartialStreamFailureDelegatesToHandlerAndNeverReplays(t *testing.T) {
 	calls := 0
 	var captured *gin.Context
 	result, _, response, err := deepSeekHostedTestFixture(t, map[string]any{"stream": true}, func(r *http.Request) (*http.Response, error) {
@@ -189,5 +197,48 @@ func TestDeepSeekReviewPartialStreamFailureMarksOpsAndNeverReplays(t *testing.T)
 	require.Contains(t, response, "partial answer")
 	require.NotContains(t, response, "[DONE]")
 	_, ok := GetOpsStreamError(captured)
-	require.True(t, ok, "in-band failure must be visible to ops despite HTTP200")
+	require.False(t, ok, "the protocol handler writes and records the terminal once")
+	var failure *DeepSeekStreamFailure
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "chat", failure.Protocol)
+	require.Positive(t, failure.Sequence)
+}
+
+func TestDeepSeekResponsesInitialRejectionUsesAdapterFields(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		t.Run(fmt.Sprint(started), func(t *testing.T) {
+			var outer *gin.Context
+			calls := 0
+			result, journal, wire, err := deepSeekHostedProtocolFixture(t, "responses", map[string]any{"stream": true}, func(*http.Request) (*http.Response, error) {
+				calls++
+				resp := deepSeekFixtureResponse(`{"error":{"type":"invalid_request_error","message":"invalid value","param":"top_p","code":"invalid_value","extra":"private"}}`)
+				resp.StatusCode = http.StatusBadRequest
+				return resp, nil
+			}, func(c *gin.Context) {
+				outer = c
+				c.Request.URL.Path = "/v1/responses"
+				if started {
+					_, writeErr := c.Writer.WriteString(": keepalive\n\n")
+					require.NoError(t, writeErr)
+				}
+			})
+			require.Error(t, err)
+			require.Equal(t, 1, calls)
+			require.Empty(t, journal.checkpoints)
+			require.NotContains(t, wire, "private")
+			if started {
+				require.NotNil(t, result)
+				var failure *DeepSeekStreamFailure
+				require.ErrorAs(t, err, &failure)
+				require.NotNil(t, failure.Client)
+				require.Equal(t, "invalid_value", failure.Client.Code)
+				require.Equal(t, "invalid value", failure.Client.Message)
+				require.Equal(t, ": keepalive\n\n", wire)
+			} else {
+				require.Nil(t, result)
+				require.Equal(t, http.StatusBadRequest, outer.Writer.Status())
+				require.JSONEq(t, `{"error":{"type":"invalid_request_error","message":"invalid value","param":"top_p","code":"invalid_value"}}`, wire)
+			}
+		})
+	}
 }

@@ -42,6 +42,14 @@ type responsesFailedEvent struct {
 	Response       responsesFailedBody `json:"response"`
 }
 
+// A hosted stream has already published its own response ID and sequence.
+const responsesFailureIdentityKey = "sources.responses.failure_identity"
+
+type responsesFailureIdentity struct {
+	id       string
+	sequence int
+}
+
 // writeResponsesFailedSSE emits a `response.failed` SSE event in the OpenAI
 // Responses API protocol after the stream has already started.
 //
@@ -64,10 +72,16 @@ func writeResponsesFailedSSE(c *gin.Context, errType, code, message string) bool
 		return false
 	}
 
+	value, _ := c.Get(responsesFailureIdentityKey)
+	identity, _ := value.(responsesFailureIdentity)
+	if identity.id == "" {
+		identity.id = synthesizeResponseID(c)
+	}
 	payload, err := json.Marshal(responsesFailedEvent{
-		Type: "response.failed",
+		Type:           "response.failed",
+		SequenceNumber: identity.sequence,
 		Response: responsesFailedBody{
-			ID:        synthesizeResponseID(c),
+			ID:        identity.id,
 			Object:    "response",
 			CreatedAt: time.Now().Unix(),
 			Model:     requestModel(c),
