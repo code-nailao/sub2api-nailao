@@ -7,10 +7,13 @@ import type { AccountListItem } from '@/types'
 import AccountProbeCell from '../AccountProbeCell.vue'
 import AccountQualityCell from '../AccountQualityCell.vue'
 import { formatDateTimeToMinute } from '@/utils/format'
-import { qualityAPI, type AccountQualityMetrics, type ProbePoint, type QualityBatch, type QualitySummary } from '../api'
+import { qualityAPI, type AccountQualityMetrics, type MetricsBatch, type ProbePoint, type QualityBatch, type QualitySummary } from '../api'
 import { useQualityBatch } from '../useQualityBatch'
 
-vi.mock('../api', () => ({ qualityAPI: { batch: vi.fn(), metricsBatch: vi.fn() } }))
+vi.mock('../api', async importOriginal => ({
+  ...await importOriginal<typeof import('../api')>(),
+  qualityAPI: { batch: vi.fn(), metricsBatch: vi.fn() }
+}))
 
 const batch = vi.mocked(qualityAPI.batch)
 const metricBatch = vi.mocked(qualityAPI.metricsBatch)
@@ -20,7 +23,9 @@ const copy = zh.accounts.quality
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
-  metricBatch.mockReset().mockImplementation(async ids => result(Object.fromEntries(ids.map(id => [id, summary()]))))
+  localStorage.clear()
+  metricBatch.mockReset().mockImplementation(async (ids, windowHours) =>
+    metricResult(Object.fromEntries(ids.map(id => [id, summary()])), { window_hours: windowHours }))
 })
 afterEach(() => { batch.mockReset() })
 
@@ -35,15 +40,31 @@ function result(rows: QualityBatch['rows'], overrides: Partial<QualityBatch> = {
   return { rows, as_of: asOf, metrics_unavailable: false, ...overrides }
 }
 
+function metricResult(rows: MetricsBatch['rows'], overrides: Partial<MetricsBatch> = {}): MetricsBatch {
+  return { rows, as_of: asOf, metrics_unavailable: false, window_hours: 6, ...overrides }
+}
+
 // Settle even after abort, as a response can already be on its way to the caller.
-function pendingBatch() {
-  let resolve!: (value: QualityBatch) => void
+function deferred<T>() {
+  let resolve!: (value: T) => void
   let reject!: (error: Error) => void
-  batch.mockReturnValueOnce(new Promise<QualityBatch>((done, fail) => {
+  const promise = new Promise<T>((done, fail) => {
     resolve = done
     reject = fail
-  }))
-  return { resolve, reject }
+  })
+  return { promise, resolve, reject }
+}
+
+function pendingBatch() {
+  const pending = deferred<QualityBatch>()
+  batch.mockReturnValueOnce(pending.promise)
+  return pending
+}
+
+function pendingMetrics() {
+  const pending = deferred<MetricsBatch>()
+  metricBatch.mockReturnValueOnce(pending.promise)
+  return pending
 }
 
 function account(id: number, platform = 'openai') {
@@ -110,18 +131,146 @@ describe('useQualityBatch', () => {
     await flushPromises()
     expect(batch).toHaveBeenCalledWith([1], false, expect.any(AbortSignal))
     expect(metricBatch).not.toHaveBeenCalled()
-    let finish!: (response: QualityBatch) => void
-    metricBatch.mockReturnValueOnce(new Promise<QualityBatch>(resolve => { finish = resolve }))
+    const pending = pendingMetrics()
     columns.value = ['quality_metrics']
-    expect(metricBatch).toHaveBeenCalledWith([1], expect.any(AbortSignal))
+    expect(metricBatch).toHaveBeenCalledWith([1], 6, expect.any(AbortSignal))
     columns.value = ['name']
-    expect(metricBatch.mock.calls[0][1].aborted).toBe(true)
-    finish(result({ 1: summary() }, { metrics_unavailable: true }))
+    expect(metricBatch.mock.calls[0][2].aborted).toBe(true)
+    pending.resolve(metricResult({ 1: summary() }, { metrics_unavailable: true }))
     await flushPromises()
     await state.refresh()
     expect(state.rows.value).toEqual({})
     expect(state.metrics.rows.value).toEqual({})
     expect(batch).toHaveBeenCalledOnce()
+  })
+
+  it('remembers a validated window per viewer and restores it on remount', async () => {
+    const { state, viewer, scope } = setup([account(1)], ['quality_metrics'])
+    expect(state.metrics.windowHours.value).toBe(6)
+    state.metrics.windowHours.value = 3
+    state.metrics.windowHours.value = 2
+    expect(state.metrics.windowHours.value).toBe(3)
+    viewer.value = 2
+    expect(state.metrics.windowHours.value).toBe(6)
+    state.metrics.windowHours.value = 24
+    viewer.value = undefined
+    expect(state.metrics.windowHours.value).toBe(6)
+    state.metrics.windowHours.value = 12
+    viewer.value = 1
+    expect(state.metrics.windowHours.value).toBe(3)
+    expect(metricBatch.mock.calls.map(([, hours]) => hours)).toEqual([6, 3, 6, 24, 3])
+    scope.stop()
+
+    const reopened = setup([account(1)], ['quality_metrics'])
+    expect(reopened.state.metrics.windowHours.value).toBe(3)
+    expect(metricBatch).toHaveBeenLastCalledWith([1], 3, expect.any(AbortSignal))
+    reopened.viewer.value = 2
+    expect(reopened.state.metrics.windowHours.value).toBe(24)
+    expect(metricBatch).toHaveBeenLastCalledWith([1], 24, expect.any(AbortSignal))
+    expect(batch).not.toHaveBeenCalled()
+    await flushPromises()
+  })
+
+  it('clears old metrics and aborts batch and row requests on window change while keeping probe state', async () => {
+    batch.mockResolvedValueOnce(result({ 1: summary({ isolated: true }) }))
+    const reading = { ...metrics, as_of: earlier }
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics: reading } }))
+    const old = pendingMetrics()
+    const oldRow = pendingMetrics()
+    const current = pendingMetrics()
+    const { state } = setup()
+    await flushPromises()
+    expect(state.metrics.rows.value[1].metrics).toEqual(reading)
+
+    void state.metrics.refresh()
+    const retry = state.metrics.retry(1)
+    state.metrics.windowHours.value = 12
+    expect(metricBatch.mock.calls[1][2].aborted).toBe(true)
+    expect(metricBatch.mock.calls[2][2].aborted).toBe(true)
+    expect(metricBatch).toHaveBeenLastCalledWith([1], 12, expect.any(AbortSignal))
+    expect(state.metrics.rows.value).toEqual({})
+    expect(state.metrics.loading.value).toBe(true)
+    expect(state.metrics.loadingIds.value).toEqual(new Set())
+    expect(state.rows.value[1].isolated).toBe(true)
+    expect(batch).toHaveBeenCalledOnce()
+
+    const newReading = { ...reading, avg_tps: 42 }
+    current.resolve(metricResult({ 1: { metrics: newReading } }, { window_hours: 12 }))
+    await flushPromises()
+    old.resolve(metricResult({ 1: { metrics: reading } }))
+    oldRow.reject(new Error('previous window'))
+    await retry
+    await flushPromises()
+    expect(state.metrics.rows.value[1].metrics).toEqual(newReading)
+    expect(state.metrics.loading.value).toBe(false)
+    expect(state.metrics.failed.value).toBe(false)
+  })
+
+  it('rejects results whose window echo differs from the request', async () => {
+    const { state } = setup([account(1)], ['quality_metrics'])
+    await flushPromises()
+    expect(state.metrics.rows.value[1]).toBeDefined()
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics } }, { window_hours: 12 }))
+    await state.metrics.refresh()
+    expect(state.metrics.rows.value).toEqual({})
+    expect(state.metrics.errors.value).toEqual(new Set([1]))
+  })
+
+  it('retries just the requested row without disturbing other rows or their failures', async () => {
+    metricBatch.mockResolvedValueOnce(metricResult({ 3: { metrics } }))
+    const pending = pendingMetrics()
+    const { state } = setup([account(1), account(2), account(3)], ['quality_metrics'])
+    await flushPromises()
+    const third = state.metrics.rows.value[3]
+    expect(state.metrics.errors.value).toEqual(new Set([1, 2]))
+
+    const retry = state.metrics.retry(1)
+    await state.metrics.retry(1)
+    await state.metrics.retry(4)
+    expect(metricBatch).toHaveBeenCalledTimes(2)
+    expect(metricBatch).toHaveBeenLastCalledWith([1], 6, expect.any(AbortSignal))
+    expect(state.metrics.loadingIds.value).toEqual(new Set([1]))
+    expect(state.metrics.loading.value).toBe(false)
+
+    pending.resolve(metricResult({ 1: { metrics }, 3: { metrics: null } }))
+    await retry
+    expect(state.metrics.loadingIds.value).toEqual(new Set())
+    expect(state.metrics.errors.value).toEqual(new Set([2]))
+    expect(state.metrics.rows.value[1].metrics).toEqual(metrics)
+    expect(state.metrics.rows.value[3]).toBe(third)
+    expect(batch).not.toHaveBeenCalled()
+  })
+
+  it('cancels a row retry on page change and protects a newer retry from the batch in flight', async () => {
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics } }))
+    const old = pendingMetrics()
+    const currentPage = pendingMetrics()
+    const currentRow = pendingMetrics()
+    const { accounts, state } = setup([account(1), account(2)], ['quality_metrics'])
+    await flushPromises()
+    const oldRetry = state.metrics.retry(1)
+    accounts.value = [account(1), account(3)]
+    expect(metricBatch.mock.calls[1][2].aborted).toBe(true)
+    expect(state.metrics.loadingIds.value).toEqual(new Set())
+    expect(state.metrics.rows.value).toEqual({})
+
+    const retry = state.metrics.retry(1)
+    expect(state.metrics.loadingIds.value).toEqual(new Set([1]))
+    old.resolve(metricResult({ 1: { metrics } }))
+    await oldRetry
+    expect(state.metrics.rows.value).toEqual({})
+    expect(state.metrics.loadingIds.value).toEqual(new Set([1]))
+
+    const newReading = { ...metrics, avg_tps: 42 }
+    currentRow.resolve(metricResult({ 1: { metrics: newReading } }))
+    await retry
+    expect(state.metrics.loading.value).toBe(true)
+    currentPage.resolve(metricResult({ 1: { metrics }, 3: { metrics } }))
+    await flushPromises()
+    expect(state.metrics.rows.value[1].metrics).toEqual(newReading)
+    expect(state.metrics.rows.value[3].metrics).toEqual(metrics)
+    expect(state.metrics.loading.value).toBe(false)
+    expect(state.metrics.loadingIds.value).toEqual(new Set())
   })
 
   it('clears the previous viewer synchronously and rejects stale results even for the same IDs', async () => {
@@ -161,8 +310,8 @@ describe('useQualityBatch', () => {
   })
 
   it('keeps the sampling time and availability of each block independent', async () => {
-    metricBatch.mockResolvedValueOnce(result({ 1: summary() }, { as_of: earlier, metrics_unavailable: true }))
-      .mockResolvedValueOnce(result({ 101: summary() }))
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: summary() }, { as_of: earlier, metrics_unavailable: true }))
+      .mockResolvedValueOnce(metricResult({ 101: summary() }))
     const { state } = setup(Array.from({ length: 101 }, (_, i) => account(i + 1)))
     await flushPromises()
     expect(state.metrics.rows.value[1]).toMatchObject({ asOf: earlier, unavailable: true })
@@ -241,7 +390,7 @@ describe('useQualityBatch', () => {
     batch.mockImplementation(async ids => result(Object.fromEntries(ids.map(id => [id, summary({ isolated: true })]))))
     metricBatch.mockImplementationOnce(async ids => {
       await new Promise(resolve => setTimeout(resolve, 6000))
-      return result(Object.fromEntries(ids.map(id => [id, summary({ isolated: false, scheduled: true })])))
+      return metricResult(Object.fromEntries(ids.map(id => [id, summary({ isolated: false, scheduled: true })])))
     })
     const { state } = setup(Array.from({ length: count }, (_, i) => account(i + 1)))
     await vi.advanceTimersByTimeAsync(0)
@@ -430,7 +579,8 @@ function expectReadings(view: ReturnType<typeof mountMetrics>, expected: Record<
   // Match the reading beside its label, not counts or thresholds in accessible descriptions.
   const text = view.text().replace(/\s+/g, '')
   for (const name of metricNames) {
-    expect(text).toContain((copy[name] + expected[name]).replace(/\s+/g, ''))
+    const label = name === 'overall' ? '6 小时错误率' : copy[name]
+    expect(text).toContain((label + expected[name]).replace(/\s+/g, ''))
   }
 }
 
@@ -483,7 +633,7 @@ describe('AccountQualityCell', () => {
   it('marks stale data and expires it from the original measurement, even when retried', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    vi.setSystemTime(Date.parse(earlier) + 88_000)
+    vi.setSystemTime(Date.parse(earlier) + 298_000)
     const view = mountMetrics(null)
     const reading = { ...metrics, as_of: earlier, stale: true }
     await view.setProps({ metrics: reading, unavailable: true })
@@ -525,14 +675,12 @@ describe('AccountQualityCell', () => {
   it.each(['missing', 'hidden', 'forbidden'])('drops old readings on a %s response', async reason => {
     const reading = { ...metrics, as_of: earlier }
     batch.mockResolvedValueOnce(result({ 1: summary() }))
-    metricBatch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics: reading } }))
     const { state } = setup()
     await flushPromises()
     expect(state.metrics.rows.value[1].metrics).toEqual(reading)
-    if (reason === 'missing') metricBatch.mockResolvedValueOnce(result({}))
-    else if (reason === 'hidden') metricBatch.mockResolvedValueOnce({
-      rows: { 1: { metrics_hidden: true, metrics: null } }, as_of: asOf, metrics_unavailable: false
-    })
+    if (reason === 'missing') metricBatch.mockResolvedValueOnce(metricResult({}))
+    else if (reason === 'hidden') metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics_hidden: true, metrics: null } }))
     else metricBatch.mockRejectedValueOnce({ status: 403 })
     await state.metrics.refresh()
     expect(state.metrics.rows.value[1]?.metrics).toBeFalsy()
@@ -542,9 +690,9 @@ describe('AccountQualityCell', () => {
   it('does not display a retained transport failure as a fresh reading forever', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    vi.setSystemTime(Date.parse(earlier) + 89_000)
+    vi.setSystemTime(Date.parse(earlier) + 299_000)
     const reading = { ...metrics, as_of: earlier }
-    metricBatch.mockResolvedValueOnce(result({ 1: summary({ metrics: reading }) }))
+    metricBatch.mockResolvedValueOnce(metricResult({ 1: { metrics: reading } }))
     const { state } = setup()
     await flushPromises()
     metricBatch.mockRejectedValueOnce(new Error('read failed'))

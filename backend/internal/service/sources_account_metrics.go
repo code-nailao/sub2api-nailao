@@ -28,13 +28,24 @@ type AccountQualityMetrics struct {
 }
 
 const (
-	accountQualityPageLimit    = 100
-	accountQualityQueryTimeout = 3 * time.Second
+	accountQualityPageLimit          = 100
+	accountQualityDefaultWindowHours = 24
+	accountQualityQueryTimeout       = 10 * time.Second
 	// Raw rows, before filtering or deduplication. Never publish a truncated
 	// window as an exact rate. These are per-account limits, not sample sizes.
 	accountQualityUsageLimit = 1_000_000
 	accountQualityOpsLimit   = 100_000
 )
+
+// ValidAccountMetricsWindow reports whether hours is a supported rolling window.
+func ValidAccountMetricsWindow(hours int) bool {
+	switch hours {
+	case 1, 3, 6, 12, accountQualityDefaultWindowHours:
+		return true
+	default:
+		return false
+	}
+}
 
 // LoadAccountQualityMetrics reads one consistent snapshot. Both rolling windows
 // are start-inclusive and end-exclusive. A missing reading is not a zero count.
@@ -55,10 +66,14 @@ func LoadAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now
 	return values, nil
 }
 
+func queryAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now time.Time, usageLimit, opsLimit int) (map[int64]AccountQualityMetrics, error) {
+	return queryAccountQualityMetricsWindow(ctx, db, ids, now, usageLimit, opsLimit, accountQualityDefaultWindowHours)
+}
+
 // The list can use complete readings for other accounts if one window is too
 // large. Any SQL, scan or cancellation error still invalidates the entire query.
-func queryAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, now time.Time, usageLimit, opsLimit int) (map[int64]AccountQualityMetrics, error) {
-	if db == nil || len(ids) == 0 || len(ids) > accountQualityPageLimit {
+func queryAccountQualityMetricsWindow(ctx context.Context, db *sql.DB, ids []int64, now time.Time, usageLimit, opsLimit, windowHours int) (map[int64]AccountQualityMetrics, error) {
+	if db == nil || len(ids) == 0 || len(ids) > accountQualityPageLimit || !ValidAccountMetricsWindow(windowHours) {
 		return nil, errors.New("account quality: invalid metrics read")
 	}
 	ctx, cancel := context.WithTimeout(ctx, accountQualityQueryTimeout)
@@ -76,7 +91,7 @@ func queryAccountQualityMetrics(ctx context.Context, db *sql.DB, ids []int64, no
 	}
 	now = now.UTC()
 	rows, err := tx.QueryContext(ctx, accountQualityMetricsSQL, pq.Array(ids),
-		now.Add(-24*time.Hour), now, now.Add(-5*time.Minute), usageLimit, opsLimit)
+		now.Add(-time.Duration(windowHours)*time.Hour), now, now.Add(-5*time.Minute), usageLimit, opsLimit)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -133,15 +148,19 @@ func accountQualityPercent(n, total int64) *float64 {
 
 const accountQualityReadSettings = `
 SET LOCAL lock_timeout = '250ms';
-SET LOCAL statement_timeout = '3s';
+SET LOCAL statement_timeout = '10s';
 SET LOCAL jit = off;
 SET LOCAL enable_bitmapscan = off;
 SET LOCAL enable_seqscan = off`
 
-// One indexed range per account, not one full-window join/sort for the page.
+// Keep the batch ID predicate alongside the correlated ID. The explicit
+// array lets PostgreSQL estimate sparse accounts from column statistics
+// instead of scanning a full time range even for an empty singleton.
 // Deduplicate before checking terminal status: a later recovery wins. Correlate
 // only in resolveUsageBillingRequestID's namespaces. A terminal failure trumps
-// partial paid usage; even unpaid denials must disqualify matching errors.
+// partial paid usage; even unpaid denials must disqualify matching errors. These
+// correlations use rows in the selected window. The five-minute counts use the
+// same outcomes with their own fixed time cutoff.
 const accountQualityMetricsSQL = `
 SELECT page.id, metrics.*
 FROM unnest($1::bigint[]) AS page(id)
@@ -181,7 +200,8 @@ WITH ops_window AS MATERIALIZED (
                '%client closed%', '%client abort%'
            ]) AS attributable
     FROM ops_error_logs
-    WHERE account_id = page.id AND created_at >= $2 AND created_at < $3
+    WHERE account_id = page.id AND account_id = ANY($1::bigint[])
+      AND created_at >= $2 AND created_at < $3
     ORDER BY created_at DESC LIMIT ($6::bigint + 1)
 ), latest_ops AS (
     -- Keep unidentified events separate, even with a missing API key.
@@ -205,7 +225,8 @@ WITH ops_window AS MATERIALIZED (
                      AND COALESCE(billing_mode, '') NOT IN ('image', 'video')
                      AND duration_ms > 0 THEN duration_ms END AS text_ms
     FROM usage_logs
-    WHERE account_id = page.id AND created_at >= $2 AND created_at < $3
+    WHERE account_id = page.id AND account_id = ANY($1::bigint[])
+      AND created_at >= $2 AND created_at < $3
     ORDER BY created_at DESC LIMIT ($5::bigint + 1)
 ), samples AS (
     -- Keep ineligible rows until the final overflow check. Each usage row

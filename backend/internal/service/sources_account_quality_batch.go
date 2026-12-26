@@ -42,9 +42,9 @@ type AccountQualityBatch struct {
 }
 
 const (
-	qualityMetricFresh       = 30 * time.Second
-	qualityMetricMaxAge      = 90 * time.Second
-	qualityMetricPageTimeout = 6 * time.Second
+	qualityMetricFresh       = time.Minute
+	qualityMetricMaxAge      = 5 * time.Minute
+	qualityMetricPageTimeout = 20 * time.Second
 	qualityMetricChunk       = 10
 	qualityMetricCacheSize   = 4096
 	qualityMetricConcurrency = 2
@@ -56,6 +56,12 @@ type qualityMetricSnapshot struct {
 	Stale bool      `json:"stale,omitempty"`
 }
 
+// A reading, an in-flight query and its retry cooldown share the same key.
+type qualityMetricKey struct {
+	id    int64
+	hours int
+}
+
 type qualityMetricsEntry struct {
 	snapshot *qualityMetricSnapshot
 	status   string
@@ -65,6 +71,7 @@ type qualityMetricsEntry struct {
 // An overlapping page joins only reads it needs. Dropping the last waiter
 // cancels the SQL too; rapid navigation cannot keep abandoned reads running.
 type qualityMetricRead struct {
+	hours   int
 	ids     []int64
 	done    chan struct{}
 	cancel  context.CancelFunc
@@ -73,30 +80,31 @@ type qualityMetricRead struct {
 
 type qualityMetricCache struct {
 	mu      sync.Mutex
-	entries map[int64]qualityMetricsEntry
-	pending map[int64]*qualityMetricRead
+	entries map[qualityMetricKey]qualityMetricsEntry
+	pending map[qualityMetricKey]*qualityMetricRead
 	slots   chan struct{}
 	active  int
 }
 
-func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (map[int64]qualityMetricsEntry, error) {
+func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64, hours int) (map[int64]qualityMetricsEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
 	if m.entries == nil {
-		m.entries = make(map[int64]qualityMetricsEntry)
-		m.pending = make(map[int64]*qualityMetricRead)
+		m.entries = make(map[qualityMetricKey]qualityMetricsEntry)
+		m.pending = make(map[qualityMetricKey]*qualityMetricRead)
 		m.slots = make(chan struct{}, qualityMetricConcurrency)
 	}
 	now := time.Now()
 	waiting := make(map[*qualityMetricRead]bool)
 	var missing []int64
 	for _, id := range ids {
-		if now.Before(m.entries[id].nextRead) {
+		key := qualityMetricKey{id, hours}
+		if now.Before(m.entries[key].nextRead) {
 			continue
 		}
-		if r := m.pending[id]; r != nil {
+		if r := m.pending[key]; r != nil {
 			waiting[r] = true
 		} else {
 			missing = append(missing, id)
@@ -106,9 +114,9 @@ func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (
 	// failures uncached so a subsequent page can use a newly released slot.
 	if len(missing) > 0 && m.active < 2*qualityMetricConcurrency {
 		load, cancel := context.WithTimeout(context.WithoutCancel(ctx), qualityMetricPageTimeout)
-		r := &qualityMetricRead{ids: missing, done: make(chan struct{}), cancel: cancel}
+		r := &qualityMetricRead{hours: hours, ids: missing, done: make(chan struct{}), cancel: cancel}
 		for _, id := range missing {
-			m.pending[id] = r
+			m.pending[qualityMetricKey{id, hours}] = r
 		}
 		waiting[r] = true
 		m.active++
@@ -139,7 +147,7 @@ func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (
 	}
 	out := make(map[int64]qualityMetricsEntry, len(ids))
 	for _, id := range ids {
-		entry := m.entries[id]
+		entry := m.entries[qualityMetricKey{id, hours}]
 		if !now.Before(entry.nextRead) {
 			entry.status = "busy"
 		}
@@ -150,8 +158,9 @@ func (m *qualityMetricCache) get(ctx context.Context, db *sql.DB, ids []int64) (
 
 func (m *qualityMetricCache) detach(r *qualityMetricRead) {
 	for _, id := range r.ids {
-		if m.pending[id] == r {
-			delete(m.pending, id)
+		key := qualityMetricKey{id, r.hours}
+		if m.pending[key] == r {
+			delete(m.pending, key)
 		}
 	}
 }
@@ -174,24 +183,25 @@ func (m *qualityMetricCache) load(ctx context.Context, db *sql.DB, r *qualityMet
 		return
 	}
 
-	// Small sequential groups isolate failures without a query per account.
-	// A single deadline covers all groups, including time waiting for a slot.
-	for ids := range slices.Chunk(r.ids, qualityMetricChunk) {
-		at := time.Now().UTC()
+	// Keep a common cutoff across the page, including the five-minute rate.
+	// The queue, volume check and all reads share the same deadline and slot.
+	at := time.Now().UTC()
+	for _, ids := range qualityMetricBatches(ctx, db, r.ids, at, r.hours) {
 		var data map[int64]AccountQualityMetrics
 		err := ctx.Err()
 		if err == nil {
-			data, err = queryAccountQualityMetrics(ctx, db, ids, at, accountQualityUsageLimit, accountQualityOpsLimit)
+			data, err = queryAccountQualityMetricsWindow(ctx, db, ids, at, accountQualityUsageLimit, accountQualityOpsLimit, r.hours)
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return
 		}
 		m.mu.Lock()
 		for _, id := range ids {
-			if m.pending[id] != r {
+			key := qualityMetricKey{id, r.hours}
+			if m.pending[key] != r {
 				continue
 			}
-			entry := m.entries[id]
+			entry := m.entries[key]
 			switch v, ok := data[id]; {
 			case err != nil:
 				entry.status = qualityMetricFailure(err)
@@ -203,12 +213,59 @@ func (m *qualityMetricCache) load(ctx context.Context, db *sql.DB, r *qualityMet
 				entry = qualityMetricsEntry{snapshot: &qualityMetricSnapshot{AccountQualityMetrics: v, AsOf: at},
 					status: "ok", nextRead: at.Add(qualityMetricFresh)}
 			}
-			m.entries[id] = entry
-			delete(m.pending, id)
+			m.entries[key] = entry
+			delete(m.pending, key)
 		}
 		m.trim()
 		m.mu.Unlock()
 	}
+}
+
+// Probe the latest index entries only. The cutoffs are grouping hints, never
+// sampling limits. A failed hint leaves the normal bounded batches intact.
+const qualityMetricVolumeSQL = `
+SELECT page.id FROM unnest($1::bigint[]) AS page(id)
+WHERE EXISTS (SELECT 1 FROM usage_logs
+              WHERE account_id=page.id AND created_at >= $2 AND created_at < $3
+              ORDER BY created_at DESC OFFSET 4095 LIMIT 1)
+   OR EXISTS (SELECT 1 FROM ops_error_logs
+              WHERE account_id=page.id AND created_at >= $2 AND created_at < $3
+              ORDER BY created_at DESC OFFSET 511 LIMIT 1)`
+
+func qualityMetricBatches(ctx context.Context, db *sql.DB, ids []int64, at time.Time, hours int) [][]int64 {
+	if len(ids) == 1 {
+		return [][]int64{ids}
+	}
+	hintCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	rows, err := db.QueryContext(hintCtx, qualityMetricVolumeSQL, pq.Array(ids), at.Add(-time.Duration(hours)*time.Hour), at)
+	large := make(map[int64]bool)
+	if err != nil {
+		return slices.Collect(slices.Chunk(ids, qualityMetricChunk))
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) != nil {
+			return slices.Collect(slices.Chunk(ids, qualityMetricChunk))
+		}
+		large[id] = true
+	}
+	if rows.Err() != nil || len(large) == 0 {
+		return slices.Collect(slices.Chunk(ids, qualityMetricChunk))
+	}
+	// Serve the small windows first so they get a full result even when a
+	// later high-volume account runs through its individual timeout.
+	small := make([]int64, 0, len(ids))
+	var isolated [][]int64
+	for _, id := range ids {
+		if large[id] {
+			isolated = append(isolated, []int64{id})
+		} else {
+			small = append(small, id)
+		}
+	}
+	return append(slices.Collect(slices.Chunk(small, qualityMetricChunk)), isolated...)
 }
 
 func qualityMetricFailure(err error) string {
@@ -224,11 +281,11 @@ func (m *qualityMetricCache) trim() {
 	if len(m.entries) <= qualityMetricCacheSize {
 		return
 	}
-	ids := make([]int64, 0, len(m.entries))
+	ids := make([]qualityMetricKey, 0, len(m.entries))
 	for id := range m.entries {
 		ids = append(ids, id)
 	}
-	slices.SortFunc(ids, func(i, j int64) int { return m.entries[i].nextRead.Compare(m.entries[j].nextRead) })
+	slices.SortFunc(ids, func(i, j qualityMetricKey) int { return m.entries[i].nextRead.Compare(m.entries[j].nextRead) })
 	for _, id := range ids[:len(ids)-qualityMetricCacheSize*3/4] {
 		delete(m.entries, id)
 	}
@@ -306,17 +363,17 @@ func (s *AccountQualityService) Batch(ctx context.Context, ids []int64, includeM
 	if !includeMetrics {
 		return result, nil
 	}
-	if err := s.populateMetrics(ctx, result, visible); err != nil {
+	if err := s.populateMetrics(ctx, result, visible, accountQualityDefaultWindowHours); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
-func (s *AccountQualityService) populateMetrics(ctx context.Context, result *AccountQualityBatch, visible []int64) error {
+func (s *AccountQualityService) populateMetrics(ctx context.Context, result *AccountQualityBatch, visible []int64, hours int) error {
 	if len(visible) == 0 {
 		return nil
 	}
-	values, err := s.metricCache.get(ctx, s.db, visible)
+	values, err := s.metricCache.get(ctx, s.db, visible, hours)
 	if err != nil {
 		return err
 	}
@@ -359,6 +416,7 @@ type accountMetricsRow struct {
 }
 
 type AccountMetricsBatch struct {
+	WindowHours        int                         `json:"window_hours"`
 	Rows               map[int64]accountMetricsRow `json:"rows"`
 	AsOf               time.Time                   `json:"as_of"`
 	MetricsUnavailable bool                        `json:"metrics_unavailable"`
@@ -379,6 +437,13 @@ const accountMetricsVisibilitySQL = `SELECT a.id,
     ORDER BY a.id`
 
 func (s *AccountQualityService) MetricsBatch(ctx context.Context, ids []int64) (*AccountMetricsBatch, error) {
+	return s.MetricsBatchWindow(ctx, ids, accountQualityDefaultWindowHours)
+}
+
+func (s *AccountQualityService) MetricsBatchWindow(ctx context.Context, ids []int64, hours int) (*AccountMetricsBatch, error) {
+	if !ValidAccountMetricsWindow(hours) {
+		return nil, errProbeInvalid
+	}
 	if err := validateQualityIDs(ids); err != nil {
 		return nil, err
 	}
@@ -405,10 +470,10 @@ func (s *AccountQualityService) MetricsBatch(ctx context.Context, ids []int64) (
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.populateMetrics(ctx, batch, visible); err != nil {
+	if err := s.populateMetrics(ctx, batch, visible, hours); err != nil {
 		return nil, err
 	}
-	result := &AccountMetricsBatch{Rows: make(map[int64]accountMetricsRow, len(batch.Rows)), AsOf: batch.AsOf, MetricsUnavailable: batch.MetricsUnavailable}
+	result := &AccountMetricsBatch{WindowHours: hours, Rows: make(map[int64]accountMetricsRow, len(batch.Rows)), AsOf: batch.AsOf, MetricsUnavailable: batch.MetricsUnavailable}
 	for id, row := range batch.Rows {
 		result.Rows[id] = accountMetricsRow{MetricsHidden: row.MetricsHidden, Metrics: row.Metrics, MetricsStatus: row.MetricsStatus}
 	}

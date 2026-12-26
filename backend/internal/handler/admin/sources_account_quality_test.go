@@ -75,6 +75,9 @@ func TestAccountQualityMetricsBatchHTTP(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{}`, `{"account_ids":[]}`, `{"account_ids":[0]}`, `{"account_ids":[-1]}`,
+		`{"account_ids":[1],"window_hours":null}`, `{"account_ids":[1],"window_hours":0}`,
+		`{"account_ids":[1],"window_hours":2}`, `{"account_ids":[1],"window_hours":25}`,
+		`{"account_ids":[1],"window_hours":1.5}`, `{"account_ids":[1],"window_hours":"6"}`,
 		`{"account_ids":["1"]}`, `{"account_ids":[1],"include_metrics":false}`,
 		`{"account_ids":[1]}{}`, `{"account_ids":[1]}` + strings.Repeat(" ", 8192),
 		`{"account_ids":[` + strings.Repeat("1,", 100) + `1]}`,
@@ -93,6 +96,7 @@ func TestAccountQualityMetricsBatchHTTP(t *testing.T) {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Data    struct {
+			WindowHours int                       `json:"window_hours"`
 			Rows        map[string]map[string]any `json:"rows"`
 			AsOf        string                    `json:"as_of"`
 			Unavailable bool                      `json:"metrics_unavailable"`
@@ -100,6 +104,7 @@ func TestAccountQualityMetricsBatchHTTP(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(body), &reply))
 	require.Zero(t, reply.Code)
+	require.Equal(t, 24, reply.Data.WindowHours)
 	require.Equal(t, "success", reply.Message)
 	require.False(t, reply.Data.Unavailable)
 	require.NotEmpty(t, reply.Data.AsOf)
@@ -112,5 +117,16 @@ func TestAccountQualityMetricsBatchHTTP(t *testing.T) {
 	require.True(t, ok, "visible metrics must be a JSON object")
 	require.Equal(t, reply.Data.AsOf, metrics["as_of"])
 	require.Equal(t, 20.0, metrics["avg_tps"])
+	mock.ExpectQuery("SELECT a.id, CASE WHEN cardinality").WithArgs("{1}").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "hidden"}).AddRow(1, false))
+	mock.ExpectBegin()
+	mock.ExpectExec("SET LOCAL").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT page.id").WithArgs("{1}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(make([]string, 12)).AddRow(1, 1, 0, 1, 0, 40, 1, 10, 1, 1, 0, false))
+	mock.ExpectCommit()
+	body = post(`{"account_ids":[1],"window_hours":6}`, http.StatusOK)
+	require.NoError(t, json.Unmarshal([]byte(body), &reply))
+	require.Equal(t, 6, reply.Data.WindowHours)
+	require.Equal(t, 40.0, reply.Data.Rows["1"]["metrics"].(map[string]any)["avg_tps"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -18,6 +18,7 @@
       @update:model-value="updateFilter(field.key, $event)"
       @change="$emit('change')"
     />
+    <slot name="after-group" />
   </div>
 </template>
 
