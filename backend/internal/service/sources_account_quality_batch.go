@@ -243,7 +243,7 @@ func qualityMetricBatches(ctx context.Context, db *sql.DB, ids []int64, at time.
 	if err != nil {
 		return slices.Collect(slices.Chunk(ids, qualityMetricChunk))
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id int64
 		if rows.Scan(&id) != nil {

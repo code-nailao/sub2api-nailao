@@ -269,10 +269,13 @@ func TestAccountQualityMetricsSlowWindowsDoNotEraseFastRows(t *testing.T) {
 		mock.ExpectCommit()
 		expectQualityIDs(mock, "{1}").WillDelayFor(time.Second).WillReturnRows(qualityQueryRows(1))
 		mock.ExpectCommit()
-		for _, ids := range []string{"{3}", "{5}"} {
-			expectQualityIDs(mock, ids).WillDelayFor(time.Minute).WillReturnRows(qualityQueryRows())
-			mock.ExpectRollback()
-		}
+		// A Go deadline can discard sqlmock's only connection before the
+		// next transaction starts. Use a server-side cancellation first,
+		// then exercise the shorter remaining page deadline on the last read.
+		expectQualityIDs(mock, "{3}").WillDelayFor(9500 * time.Millisecond).WillReturnError(&pq.Error{Code: "57014"})
+		mock.ExpectRollback()
+		expectQualityIDs(mock, "{5}").WillDelayFor(time.Minute).WillReturnRows(qualityQueryRows())
+		mock.ExpectRollback()
 		start := time.Now()
 		result, err := cache.get(t.Context(), db, []int64{1, 2, 3, 4, 5}, 6)
 		require.NoError(t, err)

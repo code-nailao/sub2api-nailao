@@ -18778,8 +18778,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "d559fdb2defdacd0ae2b1c54b91eef531101a573386f9afef3a96856af931c51",
-      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields. Checks metrics-only JSON, limits, restricted access and the response field allowlist. Supply the operations dependencies in the isolated metrics HTTP fixture. Assert the metrics object type before checking its timestamp and throughput. Checks rejection of malformed windows, compatibility and window-specific HTTP readings."
+      "sha256": "99dd1d82eb7a6de600382a0a7a43073220809be89797cf68e5f23f10e75690f0",
+      "reason": "Verifies restricted access and rejects run requests carrying question or answer fields. Checks metrics-only JSON, limits, restricted access and the response field allowlist. Supply the operations dependencies in the isolated metrics HTTP fixture. Assert the metrics object type before checking its timestamp and throughput. Checks rejection of malformed windows, compatibility and window-specific HTTP readings. Checks the response type on window switches."
     },
     {
       "path": "backend/internal/handler/admin/sources_account_quality_visibility.go",
@@ -19088,16 +19088,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "22c8fc941a4c284589c7652611beecc8e3f3e5a9a72eb99e26ef03f37147fd7f",
-      "reason": "Returns visibility-aware status summaries and bounded metrics, with per-account caching and a stale-data ceiling. Exposes only the timeout diagnostic in recent probe summaries. Preserves HTTP 408 and 504 in the timeout allowlist. Rechecks current account and group eligibility before a metrics-only read without querying probe history or plans. Separates cached readings and in-flight work by account and window, prioritizes small accounts and bounds the age of fallback readings."
+      "sha256": "324f606e5e890a61f505bbe754516cc7202e027ca5dc816dfb4bd884a7ee5e82",
+      "reason": "Returns visibility-aware status summaries and bounded metrics, with per-account caching and a stale-data ceiling. Exposes only the timeout diagnostic in recent probe summaries. Preserves HTTP 408 and 504 in the timeout allowlist. Rechecks current account and group eligibility before a metrics-only read without querying probe history or plans. Separates cached readings and in-flight work by account and window, prioritizes small accounts and bounds the age of fallback readings. Releases volume hint rows on all paths."
     },
     {
       "path": "backend/internal/service/sources_account_quality_batch_test.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "1d62952642b05a236ea074baf96fcf16a1d16b6e2fb5a14678075da19a1f1a6f",
-      "reason": "Exercises overlapping reads, cancellation, capacity, stale age limits and partial metric failures. Checks full-page chunking, visibility errors and canceled metric reads. Verifies independent concurrent windows, failure cooldowns, volume hint failures and partial page deadlines."
+      "sha256": "c12ef577dce31a7b9b63e36236b39f19d1fc758be66b339ee92397c95804f6dc",
+      "reason": "Exercises overlapping reads, cancellation, capacity, stale age limits and partial metric failures. Checks full-page chunking, visibility errors and canceled metric reads. Verifies independent concurrent windows, failure cooldowns, volume hint failures and partial page deadlines. Covers sequential server and page timeouts without depending on mock connection reuse."
     },
     {
       "path": "backend/internal/service/sources_account_quality_postgres_test.go",

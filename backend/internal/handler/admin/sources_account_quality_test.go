@@ -127,6 +127,8 @@ func TestAccountQualityMetricsBatchHTTP(t *testing.T) {
 	body = post(`{"account_ids":[1],"window_hours":6}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal([]byte(body), &reply))
 	require.Equal(t, 6, reply.Data.WindowHours)
-	require.Equal(t, 40.0, reply.Data.Rows["1"]["metrics"].(map[string]any)["avg_tps"])
+	metrics, ok = reply.Data.Rows["1"]["metrics"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 40.0, metrics["avg_tps"])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
