@@ -28,8 +28,19 @@ func TestProbeRelayControlsAndAnswerBoundaries(t *testing.T) {
 		probeSSE(`{"type":"response.content_part.added","part":{"type":"output_text","text":""}}`) + delta(" ")
 	next := created("b") + delta("42") + final
 	timing := probeSSE(`{"type":"responsesapi.websocket_timing","duration_ms":9}`)
+	heartbeat := probeSSE(`{"type":"codex.client.keepalive"}`)
 	failed := "event: response.failed\ndata: {\"response\":{\"status\":\"failed\",\"error\":{\"message\":\"not for disclosure\"}}}\n\n"
 	for _, c := range []struct{ name, wire, status, err string }{
+		{"client heartbeat before response", heartbeat + next, "passed", ""},
+		{"client heartbeat between deltas", created("b") + delta("4") + "event: codex.client.keepalive\n" + heartbeat + delta("2") + final, "passed", ""},
+		{"client heartbeat is not completion", delta("42") + heartbeat, "unknown", "incomplete"},
+		{"client heartbeat preserves identity", created("a") + heartbeat + next, "error", "response_id_conflict"},
+		{"client heartbeat cannot carry text", probeSSE(`{"type":"codex.client.keepalive","delta":"42"}`) + next, "error", "unexpected_payload"},
+		{"client heartbeat cannot carry identity", probeSSE(`{"type":"codex.client.keepalive","response_id":"a"}`) + next, "error", "unexpected_payload"},
+		{"client heartbeat cannot hide error", probeSSE(`{"type":"codex.client.keepalive","error":{}}`) + next, "error", "upstream_error"},
+		{"client heartbeat requires explicit type", "event: codex.client.keepalive\n" + probeSSE(`{}`) + next, "error", "unexpected_payload"},
+		{"client heartbeat type mismatch", "event: response.created\n" + heartbeat + next, "error", "event_type_conflict"},
+		{"unknown client event", probeSSE(`{"type":"codex.client.other"}`) + next, "error", "unsupported_event"},
 		{"empty marker before output", probeSSE(`{"type":"response.audio.done","sequence_number":3}`) + next, "passed", ""},
 		{"timing after answer", created("b") + delta("42") + timing + final, "passed", ""},
 		{"preface with blank then distinct real stream", delta("") + prelude + next, "passed", ""},
