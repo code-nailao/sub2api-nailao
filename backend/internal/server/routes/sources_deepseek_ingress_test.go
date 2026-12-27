@@ -237,3 +237,26 @@ func requestDeepSeekChatIngress(router *gin.Engine, path, body string) *httptest
 	router.ServeHTTP(w, req)
 	return w
 }
+
+func TestDeepSeekImageSearchIngress(t *testing.T) {
+	router := newDeepSeekIngressRouter(t, config.RunModeSimple, nil)
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"image_without_query", `{"type":"image_to_image","image":{"url":"https://example.com/image.jpg"}}`, 401},
+		{"duplicate_nested", `{"type":"image_to_image","image":{"url":"https://example.com/a","URL":"https://example.com/b"}}`, 400},
+		{"conflicting_type", `{"type":"text","query":"x","type":"text_to_image"}`, 400},
+		{"long_search", `{"query":"` + strings.Repeat("文", 10000) + `","type":"text_to_image"}`, 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := requestDeepSeekChatIngress(router, "/v1/tools/search", tc.body)
+			require.Equal(t, tc.status, w.Code)
+			if tc.status == 401 {
+				require.Contains(t, w.Body.String(), "user required")
+			} else {
+				require.Contains(t, w.Body.String(), "more than once")
+			}
+		})
+	}
+}

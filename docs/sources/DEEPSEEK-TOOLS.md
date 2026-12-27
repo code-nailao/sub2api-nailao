@@ -66,7 +66,7 @@ Key 上的「DeepSeek 工具注入」开关只控制是否自动添加搜索和�
 
 | 广场工具 ID | 接口 | 请求字段 |
 | --- | --- | --- |
-| `deepseek-tools-search` | `POST /v1/tools/search` | JSON：`query`（1–128 字符）；可选 `count`（1–50，默认 10）、`ori_question`（原始问题，1–128 字符，`null` 视为省略）、`localization`（本地化 IPv4/IPv6 地址，空字符串表示不指定）、`need_content`（布尔值，是否包含网页正文，默认 `false`） |
+| `deepseek-tools-search` | `POST /v1/tools/search` | JSON：`type` 默认 `text`，可选 `text_to_image` 或 `image_to_image`。`query` 为 1–10000 个 Unicode 字符，以图搜图时可省略；可选 `count`（1–50，默认 10）、`ori_question`（原始问题，1–10000 字符，`null` 视为省略）、`localization`（本地化 IPv4/IPv6 地址，空字符串表示不指定）、`need_content`（布尔值，是否包含网页正文，默认 `false`） |
 | `deepseek-tools-fetch` | `POST /v1/tools/fetch` | JSON：`url`，不带凭据的公网 HTTP 或 HTTPS 地址，最多 8192 字节 |
 | `deepseek-tools-ocr` | `POST /v1/tools/ocr` | multipart：`file`（最大 100 MiB）和 `purpose=text_recognition` |
 | `deepseek-tools-asr` | `POST /v1/tools/asr` | multipart：`file`，16 位 PCM WAV 或 Ogg Opus，最长 120 秒，最大 8 MiB |
@@ -81,7 +81,39 @@ curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/search" \
   -d '{"query":"Vue documentation","count":3,"need_content":true}'
 ```
 
-网页抓取：将 `YOUR_PUBLIC_PAGE` 换成要抓取的公网地址（保留 `https://` 或使用 `http://`）。
+### 图片搜索
+
+仍然调用 `POST /v1/tools/search`，不需要模型名、工具注入或额外开关。分组必须提供 Search。以文搜图必须传 `query`，不能传 `image`：
+
+```sh
+curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/search" \
+  -H "Authorization: Bearer $YOUR_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"text_to_image","query":"海边的灯塔","count":3,"need_content":true}'
+```
+
+以图搜图可以只传图片。把 `YOUR_PUBLIC_IMAGE_URL` 换成可公开访问、不带账号密码的 HTTP 或 HTTPS 图片地址（最多 8192 字符）。网关将图片参数交给搜索服务，不自行下载。示例中的辅助文字和局部区域均可省略：
+
+```json
+{
+  "type": "image_to_image",
+  "image": {
+    "url": "YOUR_PUBLIC_IMAGE_URL",
+    "region": {"x_min": 0.15, "y_min": 0.10, "x_max": 0.85, "y_max": 0.90}
+  },
+  "query": "同类建筑",
+  "count": 3
+}
+```
+
+- `image.url`、`image.base64` 二选一。直接传图时用 `"image":{"base64":"YOUR_IMAGE_BASE64"}`，使用标准 Base64，不含换行或 `data:` 前缀。支持 JPEG、PNG、GIF 和 WebP，单边 10–8192 像素，图片最大 32 MiB。Base64 流式校验编码、文件头和尺寸；远程图片和完整图像有效性由搜索服务核验。
+- `region` 是相对坐标，范围 0–1；左上角默认 (0, 0)，右下角默认 (1, 1)，宽高必须为正。图片搜索 JSON 请求体上限 48 MiB，仍受网关及反代上限限制。普通网页搜索与 Fetch 仍为 1 MiB。对话托管搜索不接收图片参数。
+- `results[].url` 是来源页，`image.url`、`image.thumbnail_url` 和 `image.originurl` 为图片地址，个别字段可能为空。设置 `need_content: true` 后，图片搜索的 `content` 是图文数组而非网页文本。不要向图片链接发送 API Key。
+- 图片与文本共用 Search 价格。正常返回多张图片也只结算一次；空数组不收费。图片搜索要求返回类型匹配并有可用图片和来源页；上游退化为网页、回包不完整或结果不明时不按成功结算，不自动重放，收到 `x-should-retry: false` 后请勿自动重试。
+
+### 网页抓取
+
+将 `YOUR_PUBLIC_PAGE` 换成要抓取的公网地址（保留 `https://` 或使用 `http://`）。
 
 ```sh
 curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/fetch" \

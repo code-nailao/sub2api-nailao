@@ -11,7 +11,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/netip"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -70,6 +69,8 @@ func DeepSeekToolOperationForModelLabel(model string) string {
 // DeepSeekToolMaxBody is the request body cap for one standalone tool.
 func DeepSeekToolMaxBody(operation string) int64 {
 	switch operation {
+	case DeepSeekToolSearch:
+		return deepSeekSearchMaxBody
 	case DeepSeekToolOCR:
 		return deepSeekOCRMaxBody
 	case DeepSeekToolASR:
@@ -82,9 +83,9 @@ func DeepSeekToolMaxBody(operation string) int64 {
 
 // DeepSeekToolRequest is a validated standalone tool request.
 type DeepSeekToolRequest struct {
-	Operation string
-	// Body is sent to the supplier unchanged: normalized JSON for the JSON
-	// tools, the checked multipart body for OCR and ASR.
+	Operation  string
+	searchType string // standalone Search only; never selected by a response
+	// Body is validated before dispatch. Image searches borrow the ingress buffer.
 	Body        []byte
 	ContentType string
 	// AuditText is the text passed to the content audit ("" for files).
@@ -135,60 +136,6 @@ func PrepareDeepSeekToolRequest(operation, contentType string, body []byte) (*De
 		return prepareDeepSeekUpload(operation, contentType, body)
 	}
 	return nil, &DeepSeekToolInputError{Status: http.StatusNotFound, Message: "unsupported DeepSeek tool"}
-}
-
-func prepareDeepSeekSearch(body []byte) (*DeepSeekToolRequest, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
-		return nil, deepSeekInputError("tool request must be a JSON object")
-	}
-	for k := range fields {
-		switch k {
-		case "query", "count", "ori_question", "localization", "need_content":
-		default:
-			return nil, deepSeekInputError("unsupported search field: %s", k)
-		}
-	}
-	query, count, err := validateDeepSeekSearchQuery(fields)
-	if err != nil {
-		return nil, deepSeekInputError("%s", err)
-	}
-	out := map[string]any{"query": query, "count": count}
-	audit := query
-	// The upstream contract treats a null original question as omitted.
-	if raw, ok := fields["ori_question"]; ok && string(raw) != "null" {
-		var question string
-		if json.Unmarshal(raw, &question) != nil || question == "" || utf8.RuneCountInString(question) > 128 {
-			return nil, deepSeekInputError("ori_question must contain 1 to 128 characters or be null")
-		}
-		out["ori_question"] = question
-		audit += "\n" + question
-	}
-	if raw, ok := fields["localization"]; ok {
-		var address string
-		if string(raw) == "null" || json.Unmarshal(raw, &address) != nil {
-			return nil, deepSeekInputError("localization must be an IP address or an empty string")
-		}
-		if address != "" {
-			ip, err := netip.ParseAddr(address)
-			if err != nil || ip.Zone() != "" {
-				return nil, deepSeekInputError("localization must be an IP address or an empty string")
-			}
-		}
-		out["localization"] = address
-	}
-	if raw, ok := fields["need_content"]; ok {
-		var value bool
-		if string(raw) == "null" || json.Unmarshal(raw, &value) != nil {
-			return nil, deepSeekInputError("need_content must be a boolean")
-		}
-		out["need_content"] = value
-	}
-	normalized, err := json.Marshal(out)
-	if err != nil {
-		return nil, deepSeekInputError("invalid search request")
-	}
-	return &DeepSeekToolRequest{Operation: DeepSeekToolSearch, Body: normalized, ContentType: "application/json", AuditText: audit, EstimateUnits: 1, MaxUnits: 1}, nil
 }
 
 // DeepSeekTTSBillableCharacters counts a Han character as 2 and any other
