@@ -368,7 +368,11 @@ func (s *OpenAIGatewayService) attemptDeepSeekTool(ctx context.Context, w http.R
 				if rejection.message != "" {
 					msg += ": " + truncateString(rejection.message, 256)
 				}
-				WriteDeepSeekToolError(w, http.StatusBadRequest, "invalid_request_error", msg, "", false)
+				status := http.StatusBadRequest
+				if req.Operation == DeepSeekToolSearch && rejection.status == http.StatusRequestEntityTooLarge {
+					status = http.StatusRequestEntityTooLarge
+				}
+				WriteDeepSeekToolError(w, status, "invalid_request_error", msg, "", false)
 				return nil, true
 			}
 		}
@@ -459,6 +463,9 @@ func (s *OpenAIGatewayService) relayDeepSeekTool(ctx context.Context, w http.Res
 	if err != nil {
 		return nil, &deepSeekToolRejection{message: err.Error()}
 	}
+	if req.isImageSearch() {
+		httpReq.GetBody = nil // never replay a submitted image through the transport
+	}
 	resp, err := s.httpUpstream.Do(httpReq, proxy, account.ID, account.Concurrency)
 	if err != nil {
 		return nil, errDeepSeekToolOutcomeUnknown
@@ -469,6 +476,14 @@ func (s *OpenAIGatewayService) relayDeepSeekTool(ctx context.Context, w http.Res
 	}
 	if resp.StatusCode != http.StatusOK {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, deepSeekToolErrorLimit))
+		if req.isImageSearch() {
+			// A 5xx cannot establish whether the provider processed the image.
+			if resp.StatusCode >= http.StatusInternalServerError {
+				return nil, errDeepSeekToolOutcomeUnknown
+			}
+			// Supplier diagnostics can echo signed URLs and raw image bytes.
+			return nil, &deepSeekToolRejection{status: resp.StatusCode}
+		}
 		return nil, &deepSeekToolRejection{status: resp.StatusCode, message: sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(data))}
 	}
 	switch req.Operation {
@@ -485,6 +500,13 @@ func (s *OpenAIGatewayService) relayDeepSeekTool(ctx context.Context, w http.Res
 		return nil, errors.New("invalid DeepSeek tool response")
 	}
 	reply := &deepSeekToolReply{body: data, contentType: "application/json"}
+	if req.isImageSearch() {
+		reply.units, err = deepSeekImageSearchUnits(req.searchType, data)
+		if err != nil {
+			return nil, err
+		}
+		return reply, nil
+	}
 	switch req.Operation {
 	case DeepSeekToolASR:
 		reply.units = deepSeekASRBillableSeconds(data)
