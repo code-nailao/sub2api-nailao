@@ -354,3 +354,100 @@ func TestPersonalRecoveryCostPostgres(t *testing.T) {
 	require.Zero(t, spendCount(t, f.db, "SELECT count(*) FROM sources_personal_spends"))
 	require.Equal(t, 2*samples, spendCount(t, f.db, "SELECT count(*) FROM sources_personal_spend_receipts"))
 }
+
+// The first partial deposit commits while registration is queued on the
+// same user. A ledger lookup in the locking statement would miss the deposit.
+func TestPersonalRegistrationWaitsForDepositPostgres(t *testing.T) {
+	f := fundsFixture(t)
+	tx, err := f.db.Begin()
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var pid int
+	require.NoError(t, tx.QueryRow("UPDATE users SET balance=balance-1 WHERE id=$1 RETURNING pg_backend_pid()", f.owner).Scan(&pid))
+	keys := spendKeys(f.db)
+	var wg sync.WaitGroup
+	var funded bool
+	var admissionErr error
+	wg.Go(func() {
+		ctx, done, err := keys.BeginPersonalSpend(t.Context(), f.owner)
+		admissionErr = err
+		funded = service.PersonalEstimateRequired(ctx)
+		done()
+	})
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := f.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked)
+		return err == nil && blocked
+	}, 2*time.Second, 10*time.Millisecond)
+	_, err = tx.Exec(`INSERT INTO sources_team_ledger(team_id,actor_user_id,action,amount,team_balance_after,ref_id)
+		VALUES($1,$2,'deposit',1,1,$3)`, f.team, f.owner, uuid.NewString())
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	wg.Wait()
+	require.NoError(t, admissionErr)
+	require.True(t, funded)
+}
+
+func TestPersonalRegistrationPendingHistoryPostgres(t *testing.T) {
+	f := fundsFixture(t)
+	ctx := t.Context()
+	plan := f.plan(t, true)
+	const pending = 20000
+	f.exec(t, `INSERT INTO sources_personal_spends(user_id,request_id,phase,owner_lock)
+		SELECT $1,gen_random_uuid(),'unknown',i FROM generate_series(1,$2) i`, f.owner, pending)
+	// Fail deterministically if admission falls back to the exhaustive sweep.
+	var original string
+	require.NoError(t, f.db.QueryRow("SELECT pg_get_functiondef('sources_personal_spend_busy(bigint)'::regprocedure)").Scan(&original))
+	f.exec(t, `CREATE OR REPLACE FUNCTION sources_personal_spend_busy(target bigint) RETURNS boolean LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'unexpected admission sweep'; END $$`)
+	keys := spendKeys(f.db)
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() {
+			_, done, err := keys.BeginPersonalSpend(ctx, f.owner)
+			errs[i] = err
+			done()
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	f.exec(t, original)
+	require.Equal(t, pending, spendCount(t, f.db, "SELECT count(*) FROM sources_personal_spends WHERE phase='unknown'"))
+	require.Equal(t, len(errs), spendCount(t, f.db, "SELECT count(*) FROM sources_personal_spend_receipts WHERE outcome='unsent' AND NOT recovered"))
+	f.want(t, f.owner, "deposit", 0, f.amount(1), 409)
+	_, err := f.pay.ExecuteRefund(ctx, plan)
+	require.ErrorIs(t, err, sourcesteams.ErrBusy)
+}
+
+func TestPersonalRecoveryPricedAdmissionPostgres(t *testing.T) {
+	f := fundsFixture(t)
+	f.cfg.Billing.InflightReservation.Enabled = false
+	f.want(t, f.owner, "deposit", 0, f.amount(1), 200)
+	ctx := t.Context()
+	user, err := f.users.GetByID(ctx, f.owner)
+	require.NoError(t, err)
+	live, err := f.billing.ReserveInflight(ctx, user, nil, nil, 1)
+	require.NoError(t, err)
+	defer live.HandlerDone()
+	key := personalKey(t, f.db, f.owner)
+	f.exec(t, `INSERT INTO sources_personal_spends(user_id,request_id,phase,owner_lock,estimate,api_key_id,billing_request_id,billing_fingerprint)
+		SELECT $1,gen_random_uuid(),phase,42,1,$2,ref,'proof' FROM (VALUES
+			('admitted','unsent'), ('rejected','rejected'), ('charged','verified'),
+			('charged','missing'), ('unknown','unknown'), ('sent','sent'), ('legacy_unknown','legacy')
+		) AS history(phase,ref)`, f.owner, key)
+	f.exec(t, `INSERT INTO usage_billing_dedup_archive(request_id,api_key_id,request_fingerprint,created_at)
+		VALUES('verified',$1,'proof',now())`, key)
+	// A live peer and every unresolved or unproven estimate must still count.
+	fit, err := f.billing.ReserveInflight(ctx, user, nil, nil, 4)
+	require.NoError(t, err)
+	defer fit.HandlerDone()
+	require.Equal(t, 3, spendCount(t, f.db, `SELECT count(*) FROM sources_personal_spend_receipts
+		WHERE recovered AND billing_request_id IN ('unsent','rejected','verified')`))
+	_, err = f.billing.ReserveInflight(ctx, user, nil, nil, 0.01)
+	require.ErrorIs(t, err, service.ErrInsufficientBalance)
+	require.Equal(t, 4, spendCount(t, f.db, `SELECT count(*) FROM sources_personal_spends WHERE estimate=1
+		AND billing_request_id IN ('missing','unknown','sent','legacy')`))
+}

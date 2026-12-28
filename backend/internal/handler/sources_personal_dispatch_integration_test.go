@@ -5,6 +5,8 @@ package handler
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +23,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcesteams"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -222,23 +225,65 @@ func TestPersonalDispatchIsolationPostgres(t *testing.T) {
 	require.Zero(t, spendCount(t, db, "SELECT count(*) FROM sources_personal_spends"))
 }
 
-// Simulate losing the result after an INSERT has committed by changing only
-// the disposable fixture's return type. Scan fails, although the registration
-// was accepted. No request handle was returned and no network I/O took place.
+// Lose the next reply only after PostgreSQL has durably committed the
+// registration. All marker, receipt and owner operations use the real pool.
+type spendCommitConnector struct {
+	driver.Connector
+	loseReply atomic.Bool
+}
+
+type spendCommitConn struct {
+	driver.Conn
+	loseReply *atomic.Bool
+}
+
+type spendCommitTx struct {
+	driver.Tx
+	loseReply *atomic.Bool
+}
+
+func (c *spendCommitConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &spendCommitConn{conn, &c.loseReply}, nil
+}
+
+func (c *spendCommitConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &spendCommitTx{tx, c.loseReply}, nil
+}
+
+func (tx *spendCommitTx) Commit() error {
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+	if tx.loseReply.Swap(false) {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func TestPersonalDispatchUnreturnedRegistrationPostgres(t *testing.T) {
 	f := fundsFixture(t)
 	db, ctx := f.db, t.Context()
-	keys := spendKeys(db)
+	var dir string
+	require.NoError(t, db.QueryRow("SHOW unix_socket_directories").Scan(&dir))
+	base, err := pq.NewConnector(fmt.Sprintf("host='%s' dbname=postgres user=fixture sslmode=disable", dir))
+	require.NoError(t, err)
+	connector := &spendCommitConnector{Connector: base}
+	pool := sql.OpenDB(connector)
+	defer pool.Close()
+	keys := spendKeys(pool)
 	a, b := personalKey(t, db, f.owner), personalKey(t, db, f.member)
 	c, done, err := keys.BeginPersonalSpend(ctx, f.owner, a)
 	require.NoError(t, err)
 	defer done()
-	f.exec(t, `ALTER FUNCTION sources_register_personal_spend(bigint,uuid,bigint,bigint,text) RENAME TO fixture_register;
-	CREATE FUNCTION sources_register_personal_spend(bigint,uuid,bigint,bigint,text)
-	RETURNS text LANGUAGE plpgsql AS $$ BEGIN
-	PERFORM fixture_register($1,$2,$3,$4,$5);
-	RETURN 'unreadable-result';
-	END $$`)
+	connector.loseReply.Store(true)
 	_, release, err := keys.BeginPersonalSpend(ctx, f.member, b)
 	release()
 	require.ErrorIs(t, err, service.ErrBillingServiceUnavailable)
@@ -250,6 +295,7 @@ func TestPersonalDispatchUnreturnedRegistrationPostgres(t *testing.T) {
 	done()
 	require.Zero(t, spendCount(t, db, "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND granted"))
 	// The same lost result with no peer must reclaim its final owner reference.
+	connector.loseReply.Store(true)
 	_, release, err = keys.BeginPersonalSpend(ctx, f.member, b)
 	release()
 	require.ErrorIs(t, err, service.ErrBillingServiceUnavailable)
@@ -301,6 +347,10 @@ func TestPersonalDispatchLockLossPostgres(t *testing.T) {
 	var killed bool
 	require.NoError(t, db.QueryRow(`SELECT pg_terminate_backend(pid,2000) FROM pg_locks WHERE locktype='advisory' AND granted AND pid<>pg_backend_pid()`).Scan(&killed))
 	require.True(t, killed)
+	_, release, err := keys.BeginPersonalSpend(ctx, f.owner, key)
+	require.ErrorIs(t, err, service.ErrBillingServiceUnavailable)
+	release()
+	require.Equal(t, 1, spendCount(t, db, "SELECT count(*) FROM sources_personal_spends"))
 	var sends atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { sends.Add(1) }))
 	defer server.Close()
