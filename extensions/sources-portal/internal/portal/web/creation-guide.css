@@ -58,9 +58,8 @@ body[data-surface] .guide-option input { width: 17px; height: 17px; margin: 3px 
 .guide-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 15px; }
 .guide-name b { font-weight: 590; }
 .guide-name small { padding: 2px 7px; border-radius: 6px; background: var(--studio-selected); color: var(--studio-accent); font-size: 11px; font-weight: 550; }
-.guide-name small:empty, .guide-description:empty, .guide-models:empty { display: none; }
-.guide-description, .guide-models { display: block; margin-top: 4px; color: var(--studio-muted); font-size: 13px; line-height: 1.55; white-space: pre-line; }
-.guide-models { font-size: 12px; }
+.guide-name small:empty, .guide-description:empty { display: none; }
+.guide-description { display: block; margin-top: 4px; color: var(--studio-muted); font-size: 13px; line-height: 1.55; white-space: pre-line; }
 .guide-credentials { margin-top: 16px; }
 .guide-field label { font-weight: 550; }
 /* The three key states share one grid cell. Reserve the tallest message
@@ -98,4 +97,83 @@ body[data-surface] .creation-guide .guide-close { min-width: 32px; font-size: 24
   .creation-guide[open] { grid-template-columns: minmax(0,1fr); width: min(510px, calc(100vw - 24px)); }
   .guide-content { padding: 14px 18px 8px; }
   .guide-options { max-height: 33vh; }
+}
+
+/* A longer list needs the width for comparisons. Only the list scrolls
+   while the selected group, key and confirmation remain in view. */
+.creation-guide.guide-many[open] {
+  width: min(960px, calc(100vw - 36px));
+  max-height: calc(100dvh - 32px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.guide-many .guide-art { display: none; }
+.guide-many .guide-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-rows: auto auto auto minmax(100px, 1fr) auto auto;
+  grid-template-areas: "heading heading" "intro intro" "note note" "groups groups" "credentials go" "footer footer";
+  column-gap: 24px;
+  min-height: 0;
+  padding: 22px 28px 12px;
+}
+.guide-many .guide-heading { grid-area: heading; }
+.guide-many .guide-intro { grid-area: intro; margin-top: 3px; font-size: 13px; }
+.guide-many .guide-note { grid-area: note; margin-top: 8px; }
+.guide-many .guide-options {
+  grid-area: groups;
+  max-height: 580px;
+  align-content: start;
+  grid-auto-rows: max-content;
+  margin-top: 14px;
+  gap: 0;
+  padding: 3px 4px;
+}
+.guide-many .guide-option {
+  position: relative;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.guide-many .guide-option:not(:has(:checked)) { border-color: transparent; }
+.guide-many .guide-option:not(:has(:checked)) + .guide-option:not(:has(:checked))::before {
+  content: "";
+  position: absolute;
+  inset: -1px 10px auto;
+  border-top: 1px solid var(--studio-border);
+}
+body[data-surface] .guide-many .guide-option input { margin-top: 0; }
+.guide-many .guide-summary { display: grid; align-items: center; grid-template-columns: 33% minmax(0,1fr); gap: 18px; }
+.guide-many .guide-name { font-size: 14px; gap: 4px 8px; }
+.guide-many .guide-description { margin: 0; line-height: 1.5; }
+.guide-many .guide-field { justify-content: start; gap: 8px; white-space: nowrap; }
+.guide-many .guide-field a { margin-inline-start: auto; }
+.guide-selection { text-overflow: ellipsis; overflow: hidden; color: var(--studio-muted); font-size: 12px; }
+.guide-many .guide-credentials { grid-area: credentials; min-width: 0; margin-top: 10px; }
+.guide-many .guide-key-slot { margin-top: 2px; }
+body[data-surface] .guide-many button.guide-go { grid-area: go; align-self: start; margin-top: 44px; min-height: 42px; }
+.guide-many .guide-billing { margin-top: 4px; font-size: 12px; }
+.guide-many .guide-footer { grid-area: footer; margin-top: 4px; }
+@media (max-width: 760px) {
+  .creation-guide.guide-many[open] { width: min(540px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); }
+  .guide-many .guide-content {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "heading" "intro" "note" "groups" "credentials" "go" "footer";
+    grid-template-rows: auto auto auto minmax(110px, 1fr) auto auto auto;
+    padding: 14px 16px 6px;
+  }
+  .guide-many .guide-options { margin-top: 8px; max-height: none; }
+  .guide-many .guide-option { padding: 8px; align-items: start; }
+  body[data-surface] .guide-many .guide-option input { margin-top: 2px; }
+  .guide-many .guide-summary { display: block; }
+  .guide-many .guide-name { gap: 4px; }
+  .guide-many .guide-description { margin-top: 3px; font-size: 12.5px; }
+  .guide-many .guide-credentials { border-top: 1px solid var(--studio-border); margin-top: 5px; padding-top: 3px; }
+  body[data-surface] .guide-many button.guide-go { margin-top: 8px; min-height: 44px; }
+}
+@media (max-height: 470px) {
+  .creation-guide.guide-many[open] { grid-template-rows: auto; }
+  .guide-many .guide-options { max-height: none; }
 }

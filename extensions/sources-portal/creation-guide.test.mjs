@@ -154,7 +154,7 @@ test('a picker can be dismissed while switching and is removed on session lock',
   }
 });
 
-test('every model and description stays in place before and after selecting another group', async () => {
+test('the list shows only group descriptions and does not move or add a model list on selection', async () => {
   for (const switching of [false, true]) {
     const { window, get, selected } = await openGuide([
       group(1, [guideKey(11)], { models: ['image-a', 'image-b', 'image-c'] }),
@@ -166,12 +166,49 @@ test('every model and description stays in place before and after selecting anot
     for (const [id, hint] of [[1, undefined], [3, 'blocked'], [2, 'create'], [1, undefined]]) {
       get('input[value="' + id + '"]').click();
       assert.deepEqual(cards.map(card => card.innerHTML), original);
-      assert.deepEqual(cards.map(card => card.querySelector('.guide-models').textContent),
-        ['image-a · image-b · image-c', 'image-d · image-e · image-f · image-g', 'image-h']);
+      assert.equal(get('.guide-models'), null);
+      assert.deepEqual(cards.map(card => card.querySelector('.guide-description').textContent),
+        ['Image workflow for 1', '', 'First line\nSecond line\nThird line']);
+      assert.doesNotMatch(get('.guide-options').textContent, /image-[a-h]/);
       assert.equal(get('.guide-detail[aria-hidden="false"]')?.dataset.keyState, hint);
       assert.equal(get('#guide-key').hidden, id !== 1);
     }
     assert.deepEqual(selected, []);
+    window.close();
+  }
+});
+
+test('a long list keeps all group names and descriptions visible, with the selection next to the key', async () => {
+  for (const switching of [true, false]) {
+    const groups = Array.from({ length: 8 }, (_, i) => group(i + 1,
+      i === 0 ? [guideKey(12)] : [], {
+        recommended: i < 5,
+        description: i === 6 ? '' : `Description ${i + 1}`,
+        models: ['private-model-a', 'private-model-b'],
+        custom: i === 7,
+      }));
+    const { window, get, selected } = await openGuide(groups, { switching });
+    assert.ok(get('.creation-guide.guide-many'));
+    const list = get('.guide-options');
+    const options = [...list.querySelectorAll('.guide-option')];
+    assert.equal(options.length, 8);
+    assert.deepEqual(options.map(option => option.querySelector('b').textContent), groups.map(group => group.name));
+    assert.deepEqual(options.map(option => option.querySelector('.guide-description').textContent),
+      groups.map(group => group.description));
+    assert.doesNotMatch(list.textContent, /private-model/);
+    assert.equal(options.filter(option => option.querySelector('small').textContent === '推荐').length, 1);
+    assert.equal(get('.guide-name small').textContent, '已有密钥');
+    assert.equal(get('.guide-selection').textContent, groups[0].name);
+    const initial = list.innerHTML;
+    options[5].click();
+    assert.equal(get('.guide-selection').textContent, groups[5].name);
+    assert.equal(list.innerHTML, initial);
+    assert.equal(get('#guide-key').hidden, true);
+    options[0].click();
+    assert.equal(get('#guide-key').value, '12');
+    assert.deepEqual(selected, []);
+    get('.guide-go').click();
+    assert.deepEqual(selected, [{ group_id: 1, key_id: 12 }]);
     window.close();
   }
 });

@@ -92,6 +92,9 @@ export function creationGuide(surface, actions) {
     dialog.className = "creation-guide";
     dialog.setAttribute("aria-labelledby", "guide-title");
     dialog.dataset.mode = switching ? "switch" : "start";
+    const groups = options.groups;
+    const compact = groups.length >= 4;
+    dialog.classList.toggle("guide-many", compact);
     // Only static markup here. Group descriptions, names and key hints go
     // through textContent, even if Main stores rich text in the description.
     dialog.innerHTML = `
@@ -108,6 +111,7 @@ export function creationGuide(surface, actions) {
         <div class="guide-options" role="radiogroup" aria-label="生图分组"></div>
         <div class="guide-credentials" aria-live="polite">
           <div class="guide-field"><label for="guide-key">API 密钥</label>
+            <span class="guide-selection" hidden></span>
             <a class="guide-link" href="/keys" target="_blank" rel="noopener">管理密钥 ↗</a>
           </div>
           <div class="guide-key-slot">
@@ -133,6 +137,7 @@ export function creationGuide(surface, actions) {
       : "写下画面描述，或上传一张参考图，开始你的第一次创作。";
     find("#guide-title").textContent = switching ? "切换生图分组" : "选择生图分组";
     if (switching) find(".guide-intro").textContent = "切换分组或密钥不会影响已经提交的任务。";
+    if (compact && !switching) find(".guide-intro").textContent = `进入${title}后选模型，分组可随时切换。`;
     const note = find(".guide-note");
     if (!reason && !options.stale && data.custom?.enabled && data.custom?.configured && !data.custom.usable) {
       reason = "之前的自定义连接已不可用。你可以重新设置自定义连接，或选择下方的分组。";
@@ -149,7 +154,6 @@ export function creationGuide(surface, actions) {
       if (switching) close();
     };
     const list = find(".guide-options"), select = find("#guide-key"), next = find(".guide-go");
-    const groups = options.groups;
     const count = document.createElement("span");
     count.className = "guide-count";
     count.hidden = groups.length < 3;
@@ -170,6 +174,11 @@ export function creationGuide(surface, actions) {
         next.textContent = data.custom?.enabled ? "使用我的密钥" : "刷新列表";
         return;
       }
+      if (compact) {
+        const selection = find(".guide-selection");
+        selection.hidden = false;
+        selection.textContent = selection.title = group.name;
+      }
       for (const key of group.keys) {
         select.add(new Option([key.name || "我的密钥", key.hint && "•••• " + key.hint].filter(Boolean).join("  "), String(key.id)));
       }
@@ -181,21 +190,24 @@ export function creationGuide(surface, actions) {
       else if (state === "blocked") next.textContent = "前往管理密钥 ↗";
       else next.textContent = switching ? "创建密钥并切换" : "创建密钥并进入";
     }
+    const suggestion = groups.find(group => group.recommended && !group.create_blocked && !group.keys.length);
     for (const group of groups) {
       const label = document.createElement("label");
       label.className = "guide-option";
-      label.innerHTML = `<input type="radio" name="creation-group"><span><span class="guide-name"><b></b><small></small></span>
-          <span class="guide-description"></span><span class="guide-models"></span></span>`;
+      label.innerHTML = `<input type="radio" name="creation-group"><span class="guide-summary">
+        <span class="guide-name"><b></b><small></small></span>
+        <span class="guide-description"></span></span>`;
       const radio = label.querySelector("input");
       radio.checked = selected === group;
       radio.value = String(group.id);
       radio.onchange = () => { selected = group; update(); };
       label.querySelector("b").textContent = group.name;
-      label.querySelector("small").textContent = group.custom ? "自定义" : !group.keys.length && group.create_blocked
-        ? "需检查密钥" : group.recommended ? "推荐" : group.keys.length ? "已有密钥" : "";
-      const models = group.models?.join(" · ") || "";
-      label.querySelector(".guide-description").textContent = group.description?.trim() || (models ? "" : "支持文字生图和参考图创作");
-      label.querySelector(".guide-models").textContent = models;
+      const badge = label.querySelector("small");
+      if (group.custom) badge.textContent = "自定义";
+      else if (!group.keys.length && group.create_blocked) badge.textContent = "需检查密钥";
+      else if (group.recommended && (!compact || group === suggestion)) badge.textContent = "推荐";
+      else if (group.keys.length) badge.textContent = "已有密钥";
+      label.querySelector(".guide-description").textContent = group.description?.trim() || "";
       list.append(label);
     }
     update();
