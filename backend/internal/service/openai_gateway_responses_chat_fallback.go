@@ -355,9 +355,9 @@ func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool 
 	return false
 }
 
-// responsesReasoningCacheTTL 是 reasoning 缓存（按 reasoning item id）的过期时间。
-// Codex 会话可能跨多天恢复历史，取 7 天。
-const responsesReasoningCacheTTL = 7 * 24 * time.Hour
+// ResponsesReasoningCacheTTL bounds bridge history after the last write.
+// A read alone does not extend the expiry.
+const ResponsesReasoningCacheTTL = 12 * time.Hour
 
 // reasoningContentByID 按 reasoning item id 回查缓存的 reasoning 全文，供
 // Responses→CC 桥接在客户端不回传明文 summary（encrypted-only reasoning
@@ -444,7 +444,7 @@ func (s *OpenAIGatewayService) setReasoningContent(itemID, content string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := s.cache.SetReasoningContent(ctx, itemID, content, responsesReasoningCacheTTL); err != nil {
+	if err := s.cache.SetReasoningContent(ctx, itemID, content, ResponsesReasoningCacheTTL); err != nil {
 		logger.L().Warn("openai responses chat fallback: cache reasoning content failed",
 			zap.Error(err),
 			zap.String("item_id", itemID),
