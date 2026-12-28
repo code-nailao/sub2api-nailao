@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -389,15 +390,20 @@ type reasoningRecordingCache struct {
 	stubGatewayCache
 	mu      sync.Mutex
 	sets    map[string]string
+	ttls    map[string]time.Duration
 	getResp map[string]string
 }
 
-func (c *reasoningRecordingCache) SetReasoningContent(_ context.Context, itemID string, content string, _ time.Duration) error {
+func (c *reasoningRecordingCache) SetReasoningContent(_ context.Context, itemID string, content string, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sets == nil {
 		c.sets = make(map[string]string)
 	}
+	if c.ttls == nil {
+		c.ttls = make(map[string]time.Duration)
+	}
+	c.ttls[itemID] = ttl
 	c.sets[itemID] = content
 	return nil
 }
@@ -407,6 +413,12 @@ func (c *reasoningRecordingCache) GetReasoningContent(_ context.Context, itemID 
 		return v, nil
 	}
 	return "", ErrReasoningContentNotFound
+}
+
+func (c *reasoningRecordingCache) ttlFor(id string) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ttls[id]
 }
 
 func (c *reasoningRecordingCache) snapshotSets() map[string]string {
@@ -465,6 +477,7 @@ func TestForwardResponses_ChatFallbackCachesStreamedReasoning(t *testing.T) {
 	for itemID, content := range sets {
 		require.NotEmpty(t, itemID)
 		require.Equal(t, "think first", content)
+		require.Equal(t, 12*time.Hour, cache.ttlFor(itemID))
 	}
 }
 
@@ -522,4 +535,15 @@ func TestForwardResponses_ChatFallbackRestoresReasoningFromCache(t *testing.T) {
 
 	// 明文 summary 的 item 被回写进缓存（自愈）。
 	require.Equal(t, "plain thinking", cache.snapshotSets()["item_plain"])
+	require.Equal(t, 12*time.Hour, cache.ttlFor("item_plain"))
+	require.Zero(t, cache.ttlFor("item_enc1"), "a cache lookup alone must not renew an entry")
+}
+
+func TestResponsesReasoningNonStreamExpiry(t *testing.T) {
+	cache := &reasoningRecordingCache{}
+	svc := &OpenAIGatewayService{cache: cache}
+	svc.cacheReasoningItemsFromOutput([]apicompat.ResponsesOutput{{
+		Type: "reasoning", ID: "item_nonstream", Summary: []apicompat.ResponsesSummary{{Text: "summary"}},
+	}})
+	require.Equal(t, 12*time.Hour, cache.ttlFor("item_nonstream"))
 }
