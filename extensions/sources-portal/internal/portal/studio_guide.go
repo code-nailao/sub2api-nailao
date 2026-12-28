@@ -165,6 +165,7 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 				if _, err := studioCustomCurrent(customBinding, studioKeyPlatform(key)); err == nil {
 					custom["usable"] = true
 					custom["key"] = key.guideKey()
+					custom["models"] = customBinding.Models
 					if key.Group != nil {
 						custom["group_name"] = key.Group.Name
 					}

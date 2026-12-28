@@ -372,3 +372,32 @@ func TestStudioExplicitCreationChecksForKeysAndDoesNotRepeatUncertainWrite(t *te
 		})
 	}
 }
+
+func TestStudioGuideListsModelsOnlyForUsableCustomConnection(t *testing.T) {
+	key := studioGuideFixtureKey(100, 32)
+	s := setupStudioGuide(t, func(r *http.Request) (*http.Response, error) {
+		return studioGuidePage(r, []studioKey{key})
+	})
+	binding := StudioCustomBinding{KeyID: key.ID, Protocol: "openai_images", Prefix: "/v1", Models: []string{"image-a", "image-b", "image-c"}}
+	if err := s.Studio.saveCustom(guideUserID, &binding); err != nil {
+		t.Fatal(err)
+	}
+	for _, usable := range []bool{true, false} {
+		if !usable {
+			key.Status = "disabled"
+		}
+		response := request(s, http.MethodGet, "/api/studio/guide", "", "fixture-user", s.PublicOrigin)
+		var out struct {
+			Custom struct {
+				Usable bool     `json:"usable"`
+				Models []string `json:"models"`
+			} `json:"custom"`
+		}
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &out) != nil || out.Custom.Usable != usable {
+			t.Fatal("unexpected custom connection state")
+		}
+		if (usable && !slices.Equal(out.Custom.Models, binding.Models)) || (!usable && out.Custom.Models != nil) {
+			t.Fatal("guide model list did not follow saved connection availability")
+		}
+	}
+}

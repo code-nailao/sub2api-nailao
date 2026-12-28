@@ -53,7 +53,7 @@ export function choices(data, surface, recommended = []) {
   const custom = data.custom;
   if (custom?.enabled && custom.configured && custom.usable && custom.key) {
     groups.push({ id: custom.group_id, custom: true, name: custom.group_name || "自定义连接",
-      description: "使用你在自定义连接里保存的模型和接口。", keys: [custom.key] });
+      description: "使用你在自定义连接里保存的模型和接口。", models: custom.models, keys: [custom.key] });
   }
   const exact = groups.find(g => g.id === recent?.group && g.keys.some(key => key.id === recent.key));
   const preferred = exact || groups.find(g => g.id === legacyGroup && g.keys.length);
@@ -110,8 +110,12 @@ export function creationGuide(surface, actions) {
           <div class="guide-field"><label for="guide-key">API 密钥</label>
             <a class="guide-link" href="/keys" target="_blank" rel="noopener">管理密钥 ↗</a>
           </div>
-          <select id="guide-key" hidden></select>
-          <p class="guide-detail"></p>
+          <div class="guide-key-slot">
+            <select id="guide-key" hidden></select>
+            <p class="guide-detail" data-key-state="create">确认后会为这个分组创建一把密钥，有效期 30 天，可随时撤销。</p>
+            <p class="guide-detail" data-key-state="blocked">原密钥不可用。请检查有效期或创建同组密钥，再回来刷新列表。</p>
+          </div>
+          <p class="guide-billing">生成图片时按所选分组计费。</p>
         </div>
         <button type="button" class="guide-go portal-primary"></button>
         <div class="guide-footer">
@@ -128,7 +132,7 @@ export function creationGuide(surface, actions) {
       ? "把参考图放到画布上，试试连线、生成和对比不同版本。"
       : "写下画面描述，或上传一张参考图，开始你的第一次创作。";
     find("#guide-title").textContent = switching ? "切换生图分组" : "选择生图分组";
-    if (switching) find(".guide-intro").textContent = "切换后，新图片按所选分组计费。已经提交的任务不受影响。";
+    if (switching) find(".guide-intro").textContent = "切换分组或密钥不会影响已经提交的任务。";
     const note = find(".guide-note");
     if (!reason && !options.stale && data.custom?.enabled && data.custom?.configured && !data.custom.usable) {
       reason = "之前的自定义连接已不可用。你可以重新设置自定义连接，或选择下方的分组。";
@@ -144,7 +148,7 @@ export function creationGuide(surface, actions) {
       event.preventDefault();
       if (switching) close();
     };
-    const list = find(".guide-options"), select = find("#guide-key"), detail = find(".guide-detail"), next = find(".guide-go");
+    const list = find(".guide-options"), select = find("#guide-key"), next = find(".guide-go");
     const groups = options.groups;
     const count = document.createElement("span");
     count.className = "guide-count";
@@ -169,16 +173,13 @@ export function creationGuide(surface, actions) {
       for (const key of group.keys) {
         select.add(new Option([key.name || "我的密钥", key.hint && "•••• " + key.hint].filter(Boolean).join("  "), String(key.id)));
       }
-      if (group.keys.length) {
-        detail.textContent = "已选用你的密钥。生成图片时按分组计费。";
-        next.textContent = switching ? "确认切换" : "进入" + title;
-      } else if (group.create_blocked) {
-        detail.textContent = "原密钥不可用。请到密钥页检查有效期或创建同组密钥，再回来刷新列表。";
-        next.textContent = "前往管理密钥 ↗";
-      } else {
-        detail.textContent = "确认后会为这个分组创建一把密钥，有效期 30 天，随时可撤销。生成图片时按分组计费。";
-        next.textContent = switching ? "创建密钥并切换" : "创建密钥并进入";
+      const state = group.keys.length ? "existing" : group.create_blocked ? "blocked" : "create";
+      for (const hint of dialog.querySelectorAll("[data-key-state]")) {
+        hint.setAttribute("aria-hidden", String(hint.dataset.keyState !== state));
       }
+      if (state === "existing") next.textContent = switching ? "确认切换" : "进入" + title;
+      else if (state === "blocked") next.textContent = "前往管理密钥 ↗";
+      else next.textContent = switching ? "创建密钥并切换" : "创建密钥并进入";
     }
     for (const group of groups) {
       const label = document.createElement("label");
@@ -192,12 +193,9 @@ export function creationGuide(surface, actions) {
       label.querySelector("b").textContent = group.name;
       label.querySelector("small").textContent = group.custom ? "自定义" : !group.keys.length && group.create_blocked
         ? "需检查密钥" : group.recommended ? "推荐" : group.keys.length ? "已有密钥" : "";
-      const models = group.models || [];
-      const description = group.description?.trim();
-      const modelInfo = models.length > 2 ? `${models[0]} 等 ${models.length} 个模型` : models.join(" · ");
-      label.querySelector(".guide-description").textContent = description || modelInfo || "支持文字生图和参考图创作";
-      if (description && modelInfo) label.querySelector(".guide-models").textContent = modelInfo;
-      if (models.length > 2) label.title = models.join(" · ");
+      const models = group.models?.join(" · ") || "";
+      label.querySelector(".guide-description").textContent = group.description?.trim() || (models ? "" : "支持文字生图和参考图创作");
+      label.querySelector(".guide-models").textContent = models;
       list.append(label);
     }
     update();

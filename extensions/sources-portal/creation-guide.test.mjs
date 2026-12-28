@@ -71,9 +71,11 @@ test('legacy selections only preselect eligible connections and custom choices u
   assert.equal(legacy.groups[0].id, 2);
   assert.equal(legacy.resume, null);
   assert.equal(boundConnection({ groups }, 2), null);
-  const custom = { enabled: true, configured: true, usable: true, group_id: CUSTOM_ID, key: guideKey(99) };
+  const custom = { enabled: true, configured: true, usable: true, group_id: CUSTOM_ID, key: guideKey(99), models: ['custom-image'] };
   const fresh = await helpers({ saved: { group: CUSTOM_ID, key: 99 } });
-  assert.deepEqual({ ...fresh.choices({ user_id: 9, groups, custom }, 'studio').resume }, { group_id: CUSTOM_ID });
+  const current = fresh.choices({ user_id: 9, groups, custom }, 'studio');
+  assert.deepEqual({ ...current.resume }, { group_id: CUSTOM_ID });
+  assert.deepEqual(current.groups[0].models, ['custom-image']);
   const unusable = fresh.choices({ user_id: 9, groups, custom: { ...custom, usable: false } }, 'studio');
   assert.equal(unusable.resume, null);
   assert.equal(unusable.stale, true);
@@ -133,7 +135,7 @@ test('the creation action appears only for an eligible group without a key', asy
   get('input[value="3"]').click();
   assert.equal(get('#guide-key').hidden, true);
   assert.equal(get('#guide-key').options.length, 0);
-  assert.match(get('.guide-detail').textContent, /30 天/);
+  assert.match(get('.guide-detail[aria-hidden="false"]').textContent, /30 天/);
   assert.equal(selected.length, 0);
   get('.guide-go').click();
   assert.deepEqual(selected, [{ group_id: 3, create_key: true }]);
@@ -147,6 +149,28 @@ test('a picker can be dismissed while switching and is removed on session lock',
     assert.equal(picker.open, !switching);
     window.dispatchEvent(new window.Event('sources:locked'));
     assert.equal(get('dialog'), null);
+    assert.deepEqual(selected, []);
+    window.close();
+  }
+});
+
+test('every model and description stays in place before and after selecting another group', async () => {
+  for (const switching of [false, true]) {
+    const { window, get, selected } = await openGuide([
+      group(1, [guideKey(11)], { models: ['image-a', 'image-b', 'image-c'] }),
+      group(2, [], { description: '', models: ['image-d', 'image-e', 'image-f', 'image-g'] }),
+      group(3, [], { description: 'First line\nSecond line\nThird line', models: ['image-h'], create_blocked: true }),
+    ], { switching });
+    const cards = [...window.document.querySelectorAll('.guide-option')];
+    const original = cards.map(card => card.innerHTML);
+    for (const [id, hint] of [[1, undefined], [3, 'blocked'], [2, 'create'], [1, undefined]]) {
+      get('input[value="' + id + '"]').click();
+      assert.deepEqual(cards.map(card => card.innerHTML), original);
+      assert.deepEqual(cards.map(card => card.querySelector('.guide-models').textContent),
+        ['image-a · image-b · image-c', 'image-d · image-e · image-f · image-g', 'image-h']);
+      assert.equal(get('.guide-detail[aria-hidden="false"]')?.dataset.keyState, hint);
+      assert.equal(get('#guide-key').hidden, id !== 1);
+    }
     assert.deepEqual(selected, []);
     window.close();
   }
