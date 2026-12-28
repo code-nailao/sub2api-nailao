@@ -54,13 +54,20 @@ describe('key group change hints', () => {
     })
   }
 
+  it.each([0.07, 0.1])('uses the original lowercase x and proportional digits at %s', rate => {
+    const wrapper = render({ rate_multiplier: rate })
+    const pill = wrapper.get('.rounded-full')
+    expect(pill.text()).toBe(`${rate}x 倍率`)
+    expect(pill.classes()).not.toContain('tabular-nums')
+  })
+
   it('keeps the delta next to the current multiplier without making it a second choice', async () => {
     const wrapper = render({ recent_rate_change: change })
     const hint = wrapper.get('[data-group-signal="down"]')
     expect(hint.text()).toBe('0.09')
     expect(hint.attributes('aria-label')).toContain('倍率下调 0.09')
-    expect(hint.attributes('aria-label')).toContain('0.95× → 0.86×')
-    expect(hint.element.nextElementSibling?.textContent).toContain('0.86× 倍率')
+    expect(hint.attributes('aria-label')).toContain('0.95x → 0.86x')
+    expect(hint.element.nextElementSibling?.textContent).toContain('0.86x 倍率')
     expect(wrapper.get('.groupOptionItemBadge').text()).toBe('Example')
     expect(wrapper.text()).toContain('Details')
     expect(wrapper.find('button').exists()).toBe(false)
@@ -72,8 +79,8 @@ describe('key group change hints', () => {
     expect(selected).toHaveBeenCalledOnce()
     await wrapper.setProps({ rates: { 5: 0.65 } })
     expect(wrapper.find('[data-group-signal]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('0.65')
-    expect(wrapper.find('.line-through').exists()).toBe(true)
+    expect(wrapper.get('.line-through').text()).toBe('0.86x')
+    expect(wrapper.get('.rounded-full .font-bold').text()).toBe('0.65x')
   })
 
   it('hands off a single detail from pointer to keyboard and ignores delayed closes from older rows', async () => {
@@ -110,9 +117,15 @@ describe('key group change hints', () => {
     })
     const hint = wrapper.get(`[data-group-signal="${direction}"]`)
     expect(hint.text()).toBe(delta)
+    const color = direction === 'up' ? 'amber' : 'emerald'
+    expect(hint.classes()).toEqual(expect.arrayContaining([
+      `bg-${color}-500/15`, `text-${color}-800`, `dark:text-${color}-300`, `hover:bg-${color}-500/20`
+    ]))
+    expect(hint.classes()).not.toContain('font-mono')
+    expect(hint.classes()).not.toContain('tabular-nums')
     expect(hint.attributes('aria-label')).toContain(direction === 'up' ? '倍率上调' : '倍率下调')
-    expect(hint.attributes('aria-label')).toContain(`${previous}× → ${current}×`)
-    expect(wrapper.text()).toContain(`${current}× 倍率`)
+    expect(hint.attributes('aria-label')).toContain(`${previous}x → ${current}x`)
+    expect(wrapper.text()).toContain(`${current}x 倍率`)
   })
 
   it.each(['anthropic', 'openai', 'gemini', 'deepseek', 'minimax', 'composite'] as const)(
@@ -142,11 +155,13 @@ describe('key group change hints', () => {
     })
     const hint = wrapper.get('[data-group-signal="new"]')
     expect(hint.text()).toBe('NEW')
+    expect(hint.classes()).toEqual(expect.arrayContaining(['bg-primary/10', 'text-primary-700', 'ring-primary/25']))
+    expect(hint.classes()).not.toContain('font-mono')
     expect(hint.attributes('aria-label')).toContain('新上线')
     expect(hint.find('svg').exists()).toBe(false)
     expect(wrapper.text()).toContain('12:00-14:00 ×2')
     await wrapper.setProps({ group: group() })
     expect(wrapper.find('[data-group-signal]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('0.86× 倍率')
+    expect(wrapper.text()).toContain('0.86x 倍率')
   })
 })
