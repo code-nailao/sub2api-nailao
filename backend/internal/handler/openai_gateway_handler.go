@@ -535,6 +535,18 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by this OpenAI-compatible endpoint for composite groups")
 		return
 	}
+	miniMaxStateless := false
+	if !legacyCompact && !nativeV2 && c.Request.Method == http.MethodPost && c.Request.URL.Path == EndpointResponses {
+		body, miniMaxStateless, err = h.gatewayService.PrepareMiniMaxResponsesBody(c.Request.Context(), apiKey, body)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+		if miniMaxStateless {
+			ingressFields.PreviousResponseID = ""
+			sessionHashBody = body
+		}
+	}
 	ingressBodyChanged := false
 	// A public alias can map to or away from Astra on each attempt.
 	deferEffort := deferResponsesEffortPolicy(c, apiKey, body)
@@ -1139,6 +1151,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		account = selection.Account
+		// A refreshed account or failover must still allow the stateless request.
+		if miniMaxStateless && !account.PreservesMiniMaxBody(service.APIProtocolResponses) {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", "This account requires the full input without response state and store=false", streamStarted)
+			return
+		}
 
 		// Forward request
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
