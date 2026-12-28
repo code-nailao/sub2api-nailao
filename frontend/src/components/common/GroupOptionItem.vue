@@ -39,15 +39,15 @@
           <span
             v-if="rateMultiplier !== undefined"
             class="inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold"
-            :class="[ratePillClass, wrap && 'min-w-0 flex-wrap justify-end tabular-nums @max-[19rem]:px-2']"
+            :class="[ratePillClass, wrap && 'min-w-0 flex-wrap justify-end @max-[19rem]:px-2']"
           >
             <template v-if="hasCustomRate">
-              <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}{{ wrap ? '×' : 'x' }}</span>
-              <span class="font-bold">{{ userRateMultiplier }}{{ wrap ? '×' : 'x' }}</span>
+              <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}x</span>
+              <span class="font-bold">{{ userRateMultiplier }}x</span>
             </template>
-            <template v-else-if="wrap">
-              {{ rateMultiplier }}× <span class="ml-1 @max-[17rem]:sr-only">{{ t('admin.groups.rateLabel') }}</span>
-            </template>
+            <span v-else-if="wrap">
+              {{ rateMultiplier }}x <span class="@max-[17rem]:sr-only">{{ t('admin.groups.rateLabel') }}</span>
+            </span>
             <template v-else>
               {{ rateMultiplier }}x {{ t('admin.groups.rateLabel') }}
             </template>
