@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
-import { boundKey, CUSTOM_ID, SETUP_ID, MANAGE_ID, initialGroups, storageFixture, guideData, fixtureConnectionId, settingsFetch, guideFixture } from './creation-guide.fixture.mjs';
+import { boundKey, CUSTOM_ID, SETUP_ID, MANAGE_ID, initialGroups, storageFixture, guideData, fixtureConnectionId, guideFixture } from './creation-guide.fixture.mjs';
 
 const roundSource = await readFile(new URL("./internal/portal/web/frame-round.js", import.meta.url), "utf8");
 const source = await readFile(new URL('./internal/portal/web/studio.js', import.meta.url), 'utf8');
@@ -10,7 +10,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 export { CUSTOM_ID, SETUP_ID, MANAGE_ID };
 
 // custom: 'off' | 'available' | 'configured'; admin adds the group settings entry.
-export async function createStudioFixture({ remembered, saved = remembered ? null : { group: 26, key: boundKey(26) }, otherSaved, recommended, groupList = initialGroups, connection, session, groupsResponse, custom = 'off', admin = false,
+export async function createStudioFixture({ remembered, saved = remembered ? null : { group: 26, key: boundKey(26) }, otherSaved, groupList = initialGroups, connection, session, groupsResponse, custom = 'off', admin = false,
   origin = 'https://main.example', studioOrigin = 'https://studio.example' } = {}) {
   const window = new EventTarget();
   const parentMessages = [], studioMessages = [], calls = [];
@@ -34,7 +34,7 @@ export async function createStudioFixture({ remembered, saved = remembered ? nul
   let timerID = 0, locked = false;
   const context = vm.createContext({ window, document, URL, URLSearchParams, crypto: webcrypto,
     location: Object.assign(new URL(origin + '/studio?ui_mode=embedded'), { reload: () => { state.reloads++; } }),
-    localStorage, fetch: settingsFetch(recommended),
+    localStorage,
     setInterval: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; },
     clearInterval: (id) => timers.delete(id),
     setTimeout: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; },

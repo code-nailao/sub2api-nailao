@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
-import { boundKey, CUSTOM_ID, initialGroups, storageFixture, guideData, fixtureConnectionId, settingsFetch, guideFixture } from './creation-guide.fixture.mjs';
+import { boundKey, CUSTOM_ID, initialGroups, storageFixture, guideData, fixtureConnectionId, guideFixture } from './creation-guide.fixture.mjs';
 
 const roundSource = await readFile(new URL("./internal/portal/web/frame-round.js", import.meta.url), "utf8");
 const source = await readFile(new URL('./internal/portal/web/canvas.js', import.meta.url), 'utf8');
@@ -13,7 +13,7 @@ export { CUSTOM_ID };
 export async function createCanvasFixture({
   groups = initialGroups, videoGroups = [], textGroups = [],
   saved = { group: 26, key: boundKey(26) }, savedVideo, savedText, savedEnabled, otherSaved,
-  recommended, connection, session, groupsResponse, standalone = false, custom = 'off', admin = false,
+  connection, session, groupsResponse, standalone = false, custom = 'off', admin = false,
 } = {}) {
   const origin = 'https://main.example', canvasOrigin = 'https://canvas.example';
   const parentMessages = [], canvasMessages = [], calls = [], frames = [];
@@ -42,7 +42,7 @@ export async function createCanvasFixture({
   }
   const timers = new Map(); let timerID = 0, locked = false;
   const context = vm.createContext({ window, document, URL, URLSearchParams, crypto: webcrypto, location: new URL(origin + '/canvas?ui_mode=embedded'),
-    localStorage, fetch: settingsFetch(recommended),
+    localStorage,
     setInterval: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; }, clearInterval: (id) => timers.delete(id),
     setTimeout: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; }, clearTimeout: (id) => timers.delete(id),
   });

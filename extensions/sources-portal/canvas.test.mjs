@@ -377,9 +377,9 @@ test('Canvas ignores metadata and settings completions from before the latest re
 });
 
 test('a new Canvas confirms its recommended group before requesting a new key', async () => {
-  const f = await fixture({ saved: null, recommended: [27], groups: [
+  const f = await fixture({ saved: null, groups: [
     { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
-    { id: 27, name: 'Grok', keys: [], bound_key_id: 0 },
+    { id: 27, name: 'Grok', keys: [], bound_key_id: 0, recommended: true },
   ] });
   assert.equal(f.guide.open, true);
   assert.equal(connections(f).length, 0);
@@ -992,4 +992,31 @@ test('a child restart dismisses a pending dialog and ignores its late metadata',
   assert.equal(f.guide.open, false);
   assert.equal(f.frame.hidden, false);
   assert.equal(requests(f).length, 1);
+});
+
+test('refreshing admin recommendations keeps the current Canvas tab and acknowledged grants without reconnecting', async () => {
+  const saved = [imageA, videoA, textA];
+  const f = await fixture({ admin: true, videoGroups, textGroups, savedEnabled: saved });
+  f.send(ready);
+  await f.ack();
+  const initial = payload(f);
+  f.send(openText);
+  await flush();
+  f.guide.manage('display');
+  const edit = f.settings.at(-1);
+  assert.equal(edit.mode, 'display');
+  assert.equal(edit.mediaType, 'text');
+  f.state.textGroups = textGroups.map(row => ({ ...row, recommended: row.id === textB.group_id }));
+  f.state.groups = f.state.groups.map(row => ({ ...row, recommended: row.id === imageB.group_id }));
+  edit.onSaved();
+  await flush();
+  assert.equal(f.guide.view.mediaType, 'text');
+  assert.equal(f.guide.view.textOptions.groups.find(row => row.id === textB.group_id).recommended, true);
+  assert.equal(f.guide.options.groups.find(row => row.id === imageB.group_id).recommended, true);
+  assert.equal(f.guide.view.videoOptions.groups[0].recommended, false);
+  assert.equal(f.guide.view.textOptions.initialId, textA.group_id);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.guide.view.selectedChoices)), saved);
+  assert.deepEqual(savedEnabled(f), saved);
+  assert.equal(payload(f), initial);
+  assert.deepEqual(requests(f), saved);
 });

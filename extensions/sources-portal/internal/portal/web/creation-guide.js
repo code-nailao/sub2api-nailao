@@ -25,35 +25,26 @@ function previous(user, surface) {
   return null;
 }
 
-export function recommendedGroups() {
-  // Recommendations are a display preference, never a prerequisite for access.
-  // The embedded Main shell usually has this public data already.
-  if (window.parent !== window && window.frameElement) {
-    const picks = window.parent.__APP_CONFIG__?.key_recommended_group_ids;
-    if (Array.isArray(picks)) return picks;
-  }
-  return fetch("/api/v1/settings/public", { credentials: "omit", redirect: "error",
-    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout?.(3000) || undefined })
-    .then(response => response.ok ? response.json() : null)
-    .then(result => result?.data?.key_recommended_group_ids)
-    .catch(() => []);
+// The guide has already scoped each flag to this account and media type.
+// A recommendation describes the group, never which Key the user must use.
+function isRecommended(group) {
+  return group.recommended === true && !group.custom && !group.create_blocked;
 }
 
-export function choices(data, surface, recommended = []) {
+export function choices(data, surface) {
   const media = surface === "canvas-video" ? "video" : surface === "canvas-text" ? "text" : null;
   const saved = previous(data.user_id, surface);
   const recent = saved || (!media && previous(data.user_id, surface === "studio" ? "canvas" : "studio"));
-  const picks = new Set(Array.isArray(recommended) ? recommended : []);
   let legacyGroup;
   try { legacyGroup = Number(localStorage.getItem(`sources:studio:last-group:${data.user_id}`)); } catch { /* optional */ }
   const groups = (media ? data[media + "_groups"] || [] : data.groups).map(group => ({
-    ...group, recommended: picks.has(group.id),
+    ...group, recommended: isRecommended(group),
     keys: [...group.keys].sort((a, b) => Number(b.id === group.bound_key_id) - Number(a.id === group.bound_key_id)
       || (Date.parse(b.last_used_at) || 0) - (Date.parse(a.last_used_at) || 0)),
   }));
   const custom = !media && data.custom;
   if (custom?.enabled && custom.configured && custom.usable && custom.key) {
-    groups.push({ id: custom.group_id, platform: custom.platform, custom: true, name: custom.group_name || "自定义连接",
+    groups.push({ id: custom.group_id, platform: custom.platform, custom: true, recommended: false, name: custom.group_name || "自定义连接",
       description: "使用你在自定义连接里保存的模型和接口。", models: custom.models, keys: [custom.key] });
   }
   const exact = groups.find(g => g.id === recent?.group && g.keys.some(key => key.id === recent.key));
@@ -61,14 +52,13 @@ export function choices(data, surface, recommended = []) {
   // Sort a copy. Keep the operator's order within each priority tier.
   function rank(g) {
     if (g === preferred) return 0;
-    if (g.keys.length) return g.keys.some(key => key.id === g.bound_key_id) ? 1 : g.recommended ? 2 : 3;
-    if (g.create_blocked) return 6;
-    return g.recommended ? 4 : 5;
+    if (g.keys.length) return g.keys.some(key => key.id === g.bound_key_id) ? 1 : 2;
+    return g.create_blocked ? 4 : 3;
   }
   // Explicit order is shared between users. Personal history still chooses
   // the initial radio and key, without moving the administrator's rows.
-  if (!data.display_ordered) groups.sort((a, b) => rank(a) - rank(b));
-  const initial = preferred || groups.find(g => g.keys.length) || groups.find(g => !g.create_blocked);
+  if (!data.display_ordered) groups.sort((a, b) => rank(a) - rank(b) || Number(b.recommended) - Number(a.recommended));
+  const initial = preferred || groups.find(g => g.keys.length) || groups.find(g => g.recommended) || groups.find(g => !g.create_blocked);
   if (exact) exact.keys.sort((a, b) => Number(b.id === recent.key) - Number(a.id === recent.key));
   const stale = saved ? !exact : surface === "studio" && !!legacyGroup && !preferred;
   const resume = saved && exact ? connectionBody(exact, saved.key) : null;
@@ -102,7 +92,7 @@ function groupCategory(platform) {
   return ["deepseek", "kimi", "zhipu", "minimax"].includes(platform) ? "domestic" : "other";
 }
 
-function platformMark(platform) {
+export function platformMark(platform) {
   const mark = document.createElement("span");
   mark.className = "guide-mark";
   mark.dataset.platform = platformLabels.has(platform) ? platform : "generic";
@@ -118,11 +108,23 @@ function platformMark(platform) {
   return mark;
 }
 
-function setGroupName(row, group) {
+function setGroupName(row, group, showKeyBadge = false) {
   const name = row.querySelector(".guide-name b");
   const mark = platformMark(group.platform);
   if (group.custom && !group.platform) mark.title = "自定义连接";
   name.append(mark, group.name);
+  function badge(text, className = "") {
+    const item = document.createElement("small");
+    item.textContent = text;
+    item.className = className;
+    name.parentElement.append(item);
+  }
+  if (group.custom) return badge("自定义");
+  if (isRecommended(group)) badge("推荐", "guide-recommended");
+  if (showKeyBadge) {
+    if (group.keys.length) badge("已有密钥", "guide-has-key");
+    else if (group.create_blocked) badge("需检查密钥");
+  }
 }
 
 // All three lists share one draft, but a group has a separate Key per use.
@@ -209,19 +211,18 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
         kind === "image" && data.custom?.enabled ? "使用我的密钥" : "刷新列表";
     }
   }
-  function add(group, suggested) {
+  function add(group) {
     const id = slot(kind, group.id);
     const row = document.createElement("div");
     row.className = "guide-option";
     row.innerHTML = `<label><input type="checkbox"><span class="guide-summary">
-      <span class="guide-name"><b></b><small></small></span><span class="guide-description"></span>
+      <span class="guide-name"><b></b></span><span class="guide-description"></span>
       </span></label><div class="guide-row-key"></div>`;
     const check = row.querySelector("input"), field = row.querySelector(".guide-row-key");
     check.value = String(group.id);
     check.checked = selected.has(id);
     check.disabled = !group.keys.length && !!group.create_blocked;
     setGroupName(row, group);
-    row.querySelector("small").textContent = group.custom ? "自定义" : suggested ? "推荐" : "";
     row.querySelector(".guide-description").textContent = group.description?.trim() || "";
     function change() {
       suggesting = false;
@@ -321,7 +322,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
       data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
   }
   function render() {
-    const { groups, stale, initialId } = catalogs[kind];
+    const { groups, stale } = catalogs[kind];
     list.replaceChildren();
     list.setAttribute("aria-label", labels[kind] + "分组");
     action("custom").hidden = kind !== "image" || !data.custom?.enabled;
@@ -333,7 +334,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     note.hidden = !note.textContent;
     suggest();
     entries = groups.map(group => ({
-      row: add(group, group.id === initialId && group.recommended && !group.create_blocked),
+      row: add(group),
       category: groupCategory(group.platform), id: slot(kind, group.id),
       text: [group.name, group.description, platformLabels.get(group.platform), ...(group.models || [])].join(" ").toLowerCase(),
     }));
@@ -430,7 +431,7 @@ export function creationGuide(surface, actions) {
       <div class="guide-content">
         <div class="guide-heading">
           <h2 id="guide-title" tabindex="-1" autofocus></h2>
-          <button type="button" class="guide-link guide-display" data-action="display" hidden>排序与描述</button>
+          <button type="button" class="guide-link guide-display" data-action="display" hidden>推荐与排序</button>
           <button type="button" class="guide-link guide-close" aria-label="取消切换" hidden>×</button>
         </div>
         <p class="guide-intro">选择适合你的分组，进入后可以随时切换。</p>
@@ -487,7 +488,8 @@ export function creationGuide(surface, actions) {
     action("admin").onclick = () => actions.manage();
     action("video-admin").onclick = () => actions.manage("video");
     action("display").hidden = !data.can_manage;
-    action("display").onclick = () => actions.manage("display");
+    const currentType = () => find('[data-media][aria-pressed="true"]')?.dataset.media || "image";
+    action("display").onclick = () => actions.manage("display", currentType());
     action("lock").hidden = !switching;
     action("lock").onclick = actions.lock;
     if (standaloneUrl) {
@@ -498,7 +500,7 @@ export function creationGuide(surface, actions) {
     action("refresh").onclick = async event => {
       const button = event.currentTarget;
       button.disabled = true;
-      try { await actions.refresh(selected?.id, dialog.querySelector('[data-media][aria-pressed="true"]')?.dataset.media || "image"); }
+      try { await actions.refresh(selected?.id, currentType()); }
       finally { button.disabled = false; }
     };
     if (canvas) {
@@ -521,8 +523,7 @@ export function creationGuide(surface, actions) {
       action("custom").hidden = !data.custom?.enabled || !groups.length;
       action("refresh").hidden = !groups.length && !data.custom?.enabled;
       action("admin").hidden = !data.can_manage;
-      const suggestion = groups.find(item => item.recommended && !item.create_blocked && !item.keys.length);
-      for (const group of groups) addGroup(group, suggestion);
+      for (const group of groups) addGroup(group);
       update();
       next.onclick = () => {
         if (!selected) return data.custom?.enabled ? actions.custom() : actions.refresh();
@@ -562,22 +563,17 @@ export function creationGuide(surface, actions) {
       else if (state === "blocked") next.textContent = "前往管理密钥 ↗";
       else next.textContent = switching ? "创建密钥并切换" : "创建密钥并进入";
     }
-    function addGroup(group, suggestion) {
+    function addGroup(group) {
       const label = document.createElement("label");
       label.className = "guide-option";
       label.innerHTML = `<input type="radio" name="creation-group"><span class="guide-summary">
-        <span class="guide-name"><b></b><small></small></span>
+        <span class="guide-name"><b></b></span>
         <span class="guide-description"></span></span>`;
       const radio = label.querySelector("input");
       radio.checked = selected === group;
       radio.value = String(group.id);
       radio.onchange = () => { selected = group; update(); };
-      setGroupName(label, group);
-      const badge = label.querySelector("small");
-      if (group.custom) badge.textContent = "自定义";
-      else if (!group.keys.length && group.create_blocked) badge.textContent = "需检查密钥";
-      else if (group.recommended && (!compact || group === suggestion)) badge.textContent = "推荐";
-      else if (group.keys.length) badge.textContent = "已有密钥";
+      setGroupName(label, group, true);
       label.querySelector(".guide-description").textContent = group.description?.trim() || "";
       list.append(label);
     }

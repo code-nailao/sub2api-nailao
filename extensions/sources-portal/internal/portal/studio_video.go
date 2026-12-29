@@ -64,7 +64,7 @@ func (s *Server) saveCanvasVideoGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	groups, err := studioVideoGroups(in.Groups)
 	if err == nil && len(groups) > 0 {
-		var mainGroups []studioMainGroup
+		var mainGroups []StudioGroup
 		if err = s.mainAPI(r, http.MethodGet, mainGroupListPath, nil, "", &mainGroups); err != nil {
 			status := http.StatusServiceUnavailable
 			if errors.Is(err, ErrCredential) {

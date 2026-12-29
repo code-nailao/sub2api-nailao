@@ -44,14 +44,6 @@ export function fixtureConnectionId(groupId, keyId, restore = false) {
   return keyId && (restore || keyId !== boundKey(groupId)) ? `group-${groupId}-key-${keyId}` : `group-${groupId}`;
 }
 
-export function settingsFetch(recommended) {
-  return async (path, { credentials }) => {
-    assert.equal(path, '/api/v1/settings/public');
-    assert.equal(credentials, 'omit');
-    return { ok: true, json: async () => ({ data: { key_recommended_group_ids: recommended } }) };
-  };
-}
-
 export function guideFixture(context) {
   let actions;
   const guide = {
@@ -66,14 +58,15 @@ export function guideFixture(context) {
       return actions.choose(body);
     },
     custom() { return actions.custom(); },
-    manage() { return actions.manage(); },
+    manage(mode) { return actions.manage(mode, this.mediaType); },
+    get mediaType() { return this.view?.mediaType || "image"; },
     refresh(groupId) { return actions.refresh(groupId); },
   };
   const actualModule = new vm.SourceTextModule(source, { context });
   // Keep all production metadata and preference logic. Stub the DOM surface to
   // make the connection tests drive the same callbacks the picker buttons use.
   const module = new vm.SourceTextModule(`
-    export { choices, recommendedGroups, rememberChoice, boundConnection, parseConnection, guideError } from './actual-creation-guide.js';
+    export { choices, rememberChoice, boundConnection, parseConnection, guideError } from './actual-creation-guide.js';
     import { fixtureGuide } from './fixture-guide.js';
     export const creationGuide = fixtureGuide;
   `, { context });

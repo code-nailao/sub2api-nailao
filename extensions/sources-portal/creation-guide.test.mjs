@@ -23,15 +23,15 @@ test('the picker favors a reusable key and keeps the group order within each rec
   const { choices } = await helpers();
   const data = { user_id: 9, groups: [
     group(1),
-    group(2),
+    group(2, [], { recommended: true }),
     group(3, [guideKey(32), guideKey(31)], { bound_key_id: 31 }),
-    group(4),
+    group(4, [], { recommended: true }),
     group(5, [{ ...guideKey(51), last_used_at: '2026-12-21T00:00:00Z' }, { ...guideKey(52), last_used_at: '2026-12-22T00:00:00Z' }]),
-    group(6, [], { create_blocked: true, bound_key_id: 61 }),
+    group(6, [], { create_blocked: true, bound_key_id: 61, recommended: true }),
   ] };
-  const result = choices(data, 'studio', [4, 99, 2, 6]);
+  const result = choices(data, 'studio');
   assert.deepEqual(Array.from(result.groups, item => item.id), [3, 5, 2, 4, 1, 6]);
-  assert.deepEqual(Array.from(result.groups.filter(item => item.recommended), item => item.id), [2, 4, 6]);
+  assert.deepEqual(Array.from(result.groups.filter(item => item.recommended), item => item.id), [2, 4]);
   assert.deepEqual(Array.from(result.groups[0].keys, key => key.id), [31, 32]);
   assert.deepEqual(Array.from(result.groups[1].keys, key => key.id), [52, 51]);
   assert.deepEqual(data.groups[2].keys.map(key => key.id), [32, 31]);
@@ -43,15 +43,15 @@ test('only this account and surface can reconnect automatically with a still-usa
     saved: { group: 2, key: 22 }, otherSaved: { group: 1, key: 11 },
   });
   const groups = [group(1, [guideKey(11)]), group(2, [guideKey(21), guideKey(22)], { bound_key_id: 21 })];
-  const resumed = choices({ user_id: 9, groups }, 'studio', []);
+  const resumed = choices({ user_id: 9, groups }, 'studio');
   assert.deepEqual({ ...resumed.resume }, { group_id: 2, key_id: 22 });
   assert.deepEqual(Array.from(resumed.groups[0].keys, key => key.id), [22, 21]);
 
-  const stale = choices({ user_id: 9, groups: [groups[0], group(2, [guideKey(21)])] }, 'studio', []);
+  const stale = choices({ user_id: 9, groups: [groups[0], group(2, [guideKey(21)])] }, 'studio');
   assert.equal(stale.resume, null);
   assert.equal(stale.stale, true);
 
-  const otherUser = choices({ user_id: 10, groups }, 'studio', []);
+  const otherUser = choices({ user_id: 10, groups }, 'studio');
   assert.equal(otherUser.resume, null);
   assert.equal(otherUser.stale, false);
 
@@ -67,7 +67,7 @@ test('only this account and surface can reconnect automatically with a still-usa
 test('legacy selections only preselect eligible connections and custom choices use their reserved ID', async () => {
   const { choices, boundConnection } = await helpers({ remembered: '2' });
   const groups = [group(1, [guideKey(11)]), group(2, [guideKey(21)])];
-  const legacy = choices({ user_id: 9, groups }, 'studio', []);
+  const legacy = choices({ user_id: 9, groups }, 'studio');
   assert.equal(legacy.groups[0].id, 2);
   assert.equal(legacy.resume, null);
   assert.equal(boundConnection({ groups }, 2), null);
@@ -107,10 +107,10 @@ async function openGuide(groups, { admin = false, initialId, surface = 'studio',
   const entry = new vm.SourceTextModule(source, { context: dom.getInternalVMContext() });
   await entry.link(() => assert.fail('unexpected import'));
   await entry.evaluate();
-  const selected = [], refreshed = [];
+  const selected = [], refreshed = [], managed = [];
   const picker = entry.namespace.creationGuide(surface, {
     choose: body => selected.push(JSON.parse(JSON.stringify(body))),
-    manage: mode => selected.push(mode),
+    manage: (mode, type) => { selected.push(mode); managed.push([mode, type]); },
     refresh: (_, type) => refreshed.push(type),
   });
   picker.show({ custom: { enabled: true }, can_manage: admin, ...data }, { groups, initialId }, view);
@@ -120,7 +120,7 @@ async function openGuide(groups, { admin = false, initialId, surface = 'studio',
   const check = id => get('input[type=checkbox][value="' + id + '"]');
   const key = id => check(id).closest('.guide-option').querySelector('select');
   const tab = type => get('[data-media="' + type + '"]').click();
-  return { window, picker, selected, refreshed, get, check, key, tab };
+  return { window, picker, selected, refreshed, managed, get, check, key, tab };
 }
 
 test('the displayed personal key is selected by ID and untrusted labels are text', async () => {
@@ -129,7 +129,8 @@ test('the displayed personal key is selected by ID and untrusted labels are text
   assert.equal(get('img,script'), null);
   assert.equal(get('.guide-name b').textContent, '<img src=x>');
   assert.equal(get('.guide-description').textContent, '<script>untrusted</script>');
-  assert.equal(get('.guide-name small').textContent, '推荐');
+  assert.equal(get('.guide-name small.guide-recommended').textContent, '推荐');
+  assert.equal(get('.guide-name small.guide-has-key').textContent, '已有密钥');
   assert.equal(get('.guide-go').textContent, '进入图片工作台');
   assert.equal(get('[data-action=admin]').hidden, true);
   const key = get('#guide-key');
@@ -449,8 +450,9 @@ test('a long list keeps all group names and descriptions visible, with the selec
     assert.deepEqual(options.map(option => option.querySelector('.guide-description').textContent),
       groups.map(group => group.description));
     assert.doesNotMatch(list.textContent, /private-model/);
-    assert.equal(options.filter(option => option.querySelector('small').textContent === '推荐').length, 1);
-    assert.equal(get('.guide-name small').textContent, '已有密钥');
+    assert.deepEqual(options.filter(row => row.querySelector('.guide-recommended')).map(row => row.querySelector('input').value),
+      ['1', '2', '3', '4', '5']);
+    assert.equal(options[0].querySelector('small.guide-has-key').textContent, '已有密钥');
     assert.equal(get('.guide-selection').textContent, groups[0].name);
     const initial = list.innerHTML;
     options[5].click();
@@ -467,17 +469,20 @@ test('a long list keeps all group names and descriptions visible, with the selec
 });
 
 test('manual display order is independent of the preselected and restored personal key', async () => {
-  const groups = [group(4), group(3, [guideKey(31)]), group(2, [guideKey(21), guideKey(22)]), group(1)];
+  const groups = [group(4), group(3, [guideKey(31)], { recommended: true }), group(2, [guideKey(21), guideKey(22)]), group(1, [], { recommended: true })];
   const data = { user_id: 9, display_ordered: true, groups };
   const { choices } = await helpers({ saved: { group: 2, key: 22 } });
-  const options = choices(data, 'studio', [1, 3]);
+  const options = choices(data, 'studio');
   assert.deepEqual(Array.from(options.groups, g => g.id), [4, 3, 2, 1]);
   assert.equal(options.initialId, 2);
   assert.deepEqual({ ...options.resume }, { group_id: 2, key_id: 22 });
   const other = await helpers();
-  assert.equal(other.choices(data, 'canvas', [3]).initialId, 3);
-  assert.equal(other.choices({ ...data, groups: [group(4), group(1)] }, 'canvas', [1]).initialId, 4);
-  assert.equal(other.choices({ ...data, display_ordered: false }, 'canvas', [1, 3]).groups[0].id, 3);
+  assert.equal(other.choices(data, 'canvas').initialId, 3);
+  const noKeys = other.choices({ ...data, groups: [groups[0], groups[3]] }, 'studio');
+  assert.equal(noKeys.initialId, 1);
+  assert.deepEqual(Array.from(noKeys.groups, g => g.id), [4, 1]);
+  assert.equal(noKeys.resume, null);
+  assert.equal(other.choices({ ...data, display_ordered: false }, 'canvas').groups[0].id, 3);
 });
 
 
@@ -486,6 +491,7 @@ test('only admins see the display editor and ordering does not change the key be
     const { window, get, selected } = await openGuide([group(4), group(3, [guideKey(31)])], { admin, initialId: 3 });
     const edit = get('[data-action=display]');
     assert.equal(edit.hidden, !admin);
+    assert.equal(edit.textContent, '推荐与排序');
     assert.equal(get('input:checked').value, '3');
     assert.equal(get('#guide-key').value, '31');
     if (admin) {
@@ -629,5 +635,107 @@ test('one Canvas modal hosts the pending and ready states, while a stale exit ca
   window.dispatchEvent(new window.Event('sources:locked'));
   assert.equal(get('dialog'), null);
   assert.deepEqual(selected, []);
+  window.close();
+});
+
+test('global picks, obsolete flags, blocked creation and custom rows never manufacture a recommendation', async () => {
+  const { choices } = await helpers();
+  const data = {
+    user_id: 9, key_recommended_group_ids: [1, 2, 3, 4],
+    groups: [
+      group(1, [guideKey(11)]),
+      group(2, [], { recommended: 'true' }),
+      group(3, [], { recommended: true, create_blocked: true }),
+      group(4, [], { recommended: false }),
+    ],
+    custom: { enabled: true, configured: true, usable: true, recommended: true,
+      group_id: CUSTOM_ID, key: guideKey(99) },
+  };
+  for (const surface of ['studio', 'canvas']) {
+    const options = choices(data, surface);
+    assert.equal(options.groups.some(row => row.recommended), false);
+    assert.equal(options.initialId, 1);
+    assert.equal(options.resume, null);
+    const { window, get, selected } = await openGuide(options.groups, { surface, initialId: options.initialId });
+    assert.equal(get('.guide-recommended'), null);
+    assert.doesNotMatch(get('.guide-options').textContent, /推荐/);
+    assert.equal(get('input:checked').value, '1');
+    assert.deepEqual(selected, []);
+    window.close();
+  }
+});
+
+test('an exact saved key wins over other recommendations, even when another key is bound', async () => {
+  const groups = [
+    group(1, [], { recommended: true }),
+    group(2, [guideKey(21), guideKey(22)], { bound_key_id: 21 }),
+    group(3, [guideKey(31)], { recommended: true }),
+  ];
+  const { choices } = await helpers({ saved: { group: 2, key: 22 } });
+  for (const display_ordered of [true, false]) {
+    const options = choices({ user_id: 9, groups, display_ordered }, 'studio');
+    assert.equal(options.initialId, 2);
+    assert.deepEqual({ ...options.resume }, { group_id: 2, key_id: 22 });
+    const { window, get, selected } = await openGuide(options.groups, { initialId: options.initialId });
+    assert.equal(get('input:checked').value, '2');
+    assert.equal(get('#guide-key').value, '22');
+    assert.equal(window.document.querySelectorAll('.guide-recommended').length, 2);
+    assert.equal(get('input[value="3"]').closest('label').querySelector('.guide-has-key').textContent, '已有密钥');
+    assert.deepEqual(selected, []);
+    window.close();
+  }
+});
+
+test('bound, unbound and new-key groups keep distinct priority tiers with a recommendation in each', async () => {
+  const { choices } = await helpers();
+  const data = { user_id: 9, groups: [
+    group(1),
+    group(2, [guideKey(21)]),
+    group(3, [guideKey(31)], { bound_key_id: 31 }),
+    group(4, [], { recommended: true }),
+    group(5, [guideKey(51)], { recommended: true }),
+    group(6, [guideKey(61)], { bound_key_id: 61, recommended: true }),
+  ] };
+  const options = choices(data, 'studio');
+  assert.deepEqual(Array.from(options.groups, g => g.id), [6, 3, 5, 2, 4, 1]);
+  assert.equal(options.initialId, 6);
+  assert.equal(options.resume, null);
+  const manual = choices({ ...data, display_ordered: true }, 'studio');
+  assert.deepEqual(Array.from(manual.groups, g => g.id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(manual.initialId, 2);
+});
+
+test('Canvas shows every recommendation for the current use and keeps unrelated selected keys untouched', async () => {
+  const { choices } = await helpers();
+  const same = group(1, [guideKey(11), guideKey(12)]);
+  const data = {
+    user_id: 9,
+    groups: [{ ...same, recommended: true }, group(2, [], { recommended: true })],
+    video_groups: [same, group(3, [guideKey(31)], { recommended: true })],
+    text_groups: [same],
+  };
+  const image = choices(data, 'canvas');
+  const selectedChoices = [{ group_id: 1, key_id: 12 }, { group_id: 1, key_id: 11, media_type: 'video' }];
+  const { window, get, tab, selected, key, managed } = await openGuide(image.groups, {
+    surface: 'canvas', switching: true, admin: true, initialId: image.initialId, selectedChoices,
+    videoOptions: choices(data, 'canvas-video'), textOptions: choices(data, 'canvas-text'),
+  });
+  const marked = () => [...window.document.querySelectorAll('.guide-recommended')].map(
+    badge => badge.closest('.guide-option').querySelector('input').value);
+  for (const [type, ids] of [['image', ['1', '2']], ['video', ['3']], ['text', []]]) {
+    tab(type);
+    assert.deepEqual(marked(), ids);
+    assert.equal(get('.guide-has-key'), null);
+    assert.equal(get('[data-action=display]').textContent, '推荐与排序');
+    get('[data-action=display]').click();
+    assert.deepEqual(managed.at(-1), ['display', type]);
+  }
+  tab('video');
+  assert.equal(key(1).value, '11');
+  tab('image');
+  assert.equal(key(1).value, '12');
+  assert.deepEqual(selected, ['display', 'display', 'display']);
+  get('.guide-go').click();
+  assert.deepEqual(selected.at(-1), selectedChoices);
   window.close();
 });

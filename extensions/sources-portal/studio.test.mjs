@@ -553,9 +553,9 @@ test('Studio restart retires a pending metadata poll and an old settings callbac
 });
 
 test('a new Studio enters the guide and asks for a key only after confirmation', async () => {
-  const f = await fixture({ saved: null, recommended: [27, 999], groupList: [
+  const f = await fixture({ saved: null, groupList: [
     { id: 26, name: 'Images', keys: [], bound_key_id: 0 },
-    { id: 27, name: 'Grok', description: 'For reference images', keys: [], bound_key_id: 0 },
+    { id: 27, name: 'Grok', description: 'For reference images', keys: [], bound_key_id: 0, recommended: true },
   ] });
   assert.equal(f.guide.open, true);
   assert.equal(f.frameSets, 0);
@@ -685,5 +685,29 @@ test('Studio reopens the picker after an unknown key-create result without repea
   f.retry.onclick();
   await flush();
   assert.equal(f.guide.open, true);
+  assert.equal(connections(f), 1);
+});
+
+test('Studio admin recommendation edits refresh badges without replacing the selected key or publishing a switch', async () => {
+  const saved = { group: 26, key: 2699 };
+  const f = await fixture({ admin: true, saved, groupList: [
+    { id: 26, name: 'Images', keys: [guideKey(boundKey(26)), guideKey(2699)] },
+    { id: 27, name: 'Other' },
+  ] });
+  const shell = await f.integrate();
+  f.send({ type: 'sub2api:open-creation-guide', version: 1, revision: shell.revision });
+  await flush();
+  f.guide.manage('display');
+  const edit = f.settings.at(-1);
+  assert.equal(edit.mode, 'display');
+  assert.equal(edit.mediaType, 'image');
+  f.state.groupList = f.state.groupList.map(group => ({ ...group, recommended: group.id === 27 }));
+  edit.onSaved();
+  await flush();
+  assert.equal(f.guide.options.groups.find(group => group.id === 27).recommended, true);
+  assert.equal(f.guide.options.initialId, 26);
+  assert.equal(f.guide.options.groups[0].keys[0].id, saved.key);
+  assert.deepEqual(JSON.parse(f.values.get('sources:creation:9:studio')), saved);
+  assert.equal(f.last('sub2api:image-studio-request-group'), undefined);
   assert.equal(connections(f), 1);
 });

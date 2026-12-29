@@ -1,6 +1,6 @@
 import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
-import { creationGuide, choices, recommendedGroups, rememberChoice, boundConnection, parseConnection, guideError } from "./creation-guide.js";
+import { creationGuide, choices, rememberChoice, boundConnection, parseConnection, guideError } from "./creation-guide.js";
 import { frameRounds } from "./frame-round.js";
 
 const params = new URLSearchParams(location.search);
@@ -35,8 +35,8 @@ let catalog, pickerRead;
 const kinds = ["image", "video", "text"];
 const preferenceKey = user => "sources:creation:" + user + ":canvas-enabled";
 const kindOf = body => body.media_type || "image";
-function optionsByType(data, picks) {
-  return { image: choices(data, "canvas", picks), video: choices(data, "canvas-video", picks), text: choices(data, "canvas-text", picks) };
+function optionsByType(data) {
+  return { image: choices(data, "canvas"), video: choices(data, "canvas-video"), text: choices(data, "canvas-text") };
 }
 // A stored preference is never a creation request. Reconstruct each body
 // from the live user's visible groups and exact, usable Key IDs.
@@ -85,8 +85,8 @@ const guide = creationGuide("canvas", {
   lock: () => document.querySelector("#lock").onclick(),
   refresh: (id, mediaType) => openPicker("", id, mediaType),
 });
-function showPicker(data, picks, reason, preferredId, mediaType) {
-  const { image: options, video: videoOptions, text: textOptions } = optionsByType(data, picks);
+function showPicker(data, reason, preferredId, mediaType) {
+  const { image: options, video: videoOptions, text: textOptions } = optionsByType(data);
   mediaType ??= options.groups.length ? "image" : videoOptions.groups.length ? "video" : textOptions.groups.length || data.text_groups_unavailable ? "text" : "image";
   clearTimeout(startupTimer);
   const switching = ack && !!confirmedConfiguration && !resaveHint;
@@ -101,7 +101,7 @@ async function openPicker(reason = "", preferredId, mediaType) {
   const read = pickerRead = rounds.capture();
   const isCurrent = () => !locked && read === pickerRead && read();
   try {
-    const [data, picks] = await Promise.all([api("/api/canvas/guide", undefined, isCurrent), recommendedGroups()]);
+    const data = await api("/api/canvas/guide", undefined, isCurrent);
     if (!isCurrent()) return;
     if (data.user_id !== catalog.user_id) {
       lock("主站账号已变更，请重新进入画布。");
@@ -109,7 +109,7 @@ async function openPicker(reason = "", preferredId, mediaType) {
     }
     catalog = data;
     renderGroups(data, select.value);
-    showPicker(data, picks, reason, preferredId, mediaType);
+    showPicker(data, reason, preferredId, mediaType);
   } catch (error) {
     if (!isCurrent()) return;
     guide.close();
@@ -562,8 +562,7 @@ async function reloadGroups(selectId) {
     if (selectId && select.value === selectId) {
       if (await connect()) watchSession();
     } else if ((select.value !== previous && configuration?.activeConnections.image) || !configuration || guide.open) {
-      const picks = await recommendedGroups();
-      if (isCurrent()) showPicker(data, picks, "", undefined, guide.mediaType);
+      showPicker(data, "", undefined, guide.mediaType);
     }
   } catch (error) {
     if (isCurrent()) recover(error.message);
@@ -624,11 +623,11 @@ function openCustomConnectionSettings() {
 }
 customButton.onclick = ownKeyButton.onclick = openCustomConnectionSettings;
 manageButton.onclick = () => openManagement();
-function openManagement(mode) {
+function openManagement(mode, mediaType = "image") {
   if (locked) return;
   connectionMenu.open = false;
   const isCurrent = rounds.capture();
-  openGroupSettings({ isCurrent, mode, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
+  openGroupSettings({ isCurrent, mode, mediaType, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
 }
 async function bootstrap() {
   if (locked || bootstrapping) return;
@@ -636,7 +635,7 @@ async function bootstrap() {
   showState("loading", "正在连接画布，请稍候…");
   armStartupTimeout();
   try {
-    const [data, picks] = await Promise.all([api("/api/canvas/guide"), recommendedGroups()]);
+    const data = await api("/api/canvas/guide");
     if (locked) return;
     if (data.main_origin !== location.origin) throw Error("请从主站打开无限画布。");
     catalog = data;
@@ -653,9 +652,9 @@ async function bootstrap() {
       return;
     }
     select.onchange = () => connect();
-    const saved = savedChoices(data, optionsByType(data, picks));
+    const saved = savedChoices(data, optionsByType(data));
     if (saved.length) await chooseConnection(saved, true);
-    else showPicker(data, picks);
+    else showPicker(data);
   } catch (error) {
     if (!locked) recover(error.message);
   } finally {

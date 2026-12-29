@@ -28,6 +28,7 @@ type studioGuideKey struct {
 
 type studioGuideGroup struct {
 	StudioGroup
+	Recommended   bool             `json:"recommended"`
 	Models        []string         `json:"models"`
 	Keys          []studioGuideKey `json:"keys"`
 	BoundKeyID    int64            `json:"bound_key_id,omitempty"`
@@ -146,7 +147,8 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 			binding := st.bindings[studioBindingIndex(user.ID, group.ID)]
 			guide = append(guide, studioGuideGroup{
 				StudioGroup: group, Models: catalog.ByID[group.ID].Models, Keys: []studioGuideKey{},
-				BoundKeyID: binding.KeyID, CreateBlocked: st.failed != nil || (binding.Attempted && binding.KeyID == 0),
+				Recommended: slices.Contains(catalog.recommended, group.ID),
+				BoundKeyID:  binding.KeyID, CreateBlocked: st.failed != nil || (binding.Attempted && binding.KeyID == 0),
 			})
 		}
 	}

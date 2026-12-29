@@ -1,6 +1,6 @@
 import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
-import { creationGuide, choices, recommendedGroups, rememberChoice, boundConnection, guideError } from "./creation-guide.js";
+import { creationGuide, choices, rememberChoice, boundConnection, guideError } from "./creation-guide.js";
 import { frameRounds } from "./frame-round.js";
 
 const frame = document.querySelector("#studio");
@@ -55,11 +55,11 @@ async function openPicker(reason = "", preferredId) {
   const read = guideRead = rounds.capture();
   const isCurrent = () => !locked && read === guideRead && read();
   try {
-    const [data, picks] = await Promise.all([api("/api/studio/guide", undefined, isCurrent), recommendedGroups()]);
+    const data = await api("/api/studio/guide", undefined, isCurrent);
     if (!isCurrent() || data.user_id !== catalog.user_id) return;
     catalog = data;
     updateMetadata(data);
-    showPicker(data, choices(data, "studio", picks), reason, preferredId);
+    showPicker(data, choices(data, "studio"), reason, preferredId);
   } catch (error) {
     if (!isCurrent()) return;
     guide.close();
@@ -227,7 +227,7 @@ function openSettings(kind, mode) {
   document.querySelector("#connection-menu").open = false;
   const isCurrent = rounds.capture();
   if (kind === "manage") {
-    openGroupSettings({ isCurrent, mode, onSaved: () => { if (isCurrent()) void (guide.open ? openPicker() : refreshMetadata()); } });
+    openGroupSettings({ isCurrent, mode, mediaType: "image", onSaved: () => { if (isCurrent()) void (guide.open ? openPicker() : refreshMetadata()); } });
     return;
   }
   openCustomSettings({ isCurrent, onSaved: (configured, keyId) => {
@@ -595,7 +595,7 @@ async function bootstrap() {
   showState("loading", "正在连接工作台，请稍候…");
   startStartupTimer();
   try {
-    const [data, picks] = await Promise.all([api("/api/studio/guide"), recommendedGroups()]);
+    const data = await api("/api/studio/guide");
     if (!locked) {
       const candidate = new URL(data.studio_url);
       if (data.main_origin !== location.origin || !["https:", "http:"].includes(candidate.protocol) || candidate.username || candidate.password) throw Error("工作台配置暂不可用。");
@@ -609,7 +609,7 @@ async function bootstrap() {
       document.querySelector("#keys").href = mainOrigin + "/keys";
       catalog = data;
       updateMetadata(data);
-      const options = choices(data, "studio", picks);
+      const options = choices(data, "studio");
       select.onchange = () => {
         if (shellRevision > 0) { recoverShell(); return; }
         const id = Number(select.value);

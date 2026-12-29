@@ -416,3 +416,15 @@ body[data-surface] .guide-wait button.guide-link { color: var(--studio-accent); 
     transition-duration: 120ms;
   }
 }
+
+/* A group can be recommended and already have a personal Key. */
+.guide-name small.guide-recommended { background: light-dark(#fff1cf, #3a2b18); color: light-dark(#925807, #ffcc78); }
+.guide-name small.guide-has-key { background: var(--studio-soft); color: var(--studio-muted); }
+.guide-name small { white-space: nowrap; }
+.guide-name:has(.guide-recommended):has(.guide-has-key) { column-gap: 5px; }
+
+@media (min-width: 761px) {
+  .guide-many:not(.guide-dual):has(.guide-name .guide-recommended + .guide-has-key) .guide-summary {
+    grid-template-columns: 39% minmax(0,1fr);
+  }
+}

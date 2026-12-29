@@ -178,8 +178,9 @@ func OpenStudio(dir, origin string, capabilities []StudioCapability, mediaEngine
 // Each list has its own capability for a group. A single ordinary key may
 // be eligible in several lists, but each protocol has its own connection ID.
 type studioCatalog struct {
-	Groups []StudioGroup
-	ByID   map[int64]StudioCapability
+	Groups      []StudioGroup
+	ByID        map[int64]StudioCapability
+	recommended []int64
 }
 
 type studioCatalogSet struct {
@@ -239,6 +240,8 @@ func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet
 	}
 	state.applyDisplay(images.Groups)
 	state.applyDisplay(videos.Groups)
+	images.recommended = state.Recommendations["image"]
+	videos.recommended = state.Recommendations["video"]
 	result := studioCatalogSet{images: images, videos: videos, ordered: len(state.DisplayOrder) > 0}
 	heartbeat := r.URL.Path == "/api/canvas/groups" && r.URL.Query().Get("session_check") == "1"
 	if scope == "text" || canvas && !heartbeat {
@@ -247,6 +250,7 @@ func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet
 			return studioCatalogSet{}, errCanvasTextCatalogUnavailable
 		}
 		state.applyDisplay(texts.Groups)
+		texts.recommended = state.Recommendations["text"]
 		result.texts, result.textUnavailable = texts, err != nil
 	}
 	return result, nil

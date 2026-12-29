@@ -6,10 +6,11 @@ import { createRequire } from 'node:module';
 
 // Portal rechecks all submitted values, independent of the browser rules.
 const source = await readFile(new URL('./internal/portal/web/studio-settings.js', import.meta.url), 'utf8');
+const guideSource = await readFile(new URL('./internal/portal/web/creation-guide.js', import.meta.url), 'utf8');
 const context = vm.createContext({});
 const session = new vm.SyntheticModule(['authorizedJSON'], function () { this.setExport('authorizedJSON', async () => { throw Error('not called'); }); }, { context });
 const module = new vm.SourceTextModule(source, { context });
-await module.link(() => session);
+await module.link(path => path === './creation-guide.js' ? new vm.SourceTextModule(guideSource, { context }) : session);
 await module.evaluate();
 const { sortCandidates, managedGroups, customPathPrefix, customAddressChoice, customPreview, customAPILabelRequest, customRequest } = module.namespace;
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -77,7 +78,7 @@ test('admin address validation requires unique lowercase labels and a listed def
 });
 
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
-async function displayEditor({ conflict = false, manual = false, mode = "display", extra = [] } = {}) {
+async function displayEditor({ conflict = false, manual = false, mode = "display", extra = [], recommendations = {}, mediaType, unavailable = false } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
   const { window } = dom;
   const ctx = dom.getInternalVMContext();
@@ -93,8 +94,8 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
         writes.push({ path, body: plain(options.body) });
         return conflict ? { ok: false, data: { error: 'source_changed_refresh_page' } } : { ok: true };
       }
-      assert.equal(path, '/api/studio/admin/registry');
-      return { ok: true, data: { revision: 3, writable: true, display_order: manual ? [20, 10] : [],
+      assert.equal(path, mode === 'display' ? '/api/studio/admin/registry?display=1' : '/api/studio/admin/registry');
+      return { ok: true, data: { revision: 3, writable: true, recommendations, text_groups_unavailable: unavailable, display_order: manual ? [20, 10] : [],
         video_candidates: ['video-a', 'video-b'], groups: [
           ...extra,
           { name: 'Group A', group_id: 10, description: 'Original', display_description: 'For artists', enabled: true, blockers: [] },
@@ -105,9 +106,9 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
     });
   }, { context: ctx });
   const settings = new vm.SourceTextModule(source, { context: ctx });
-  await settings.link(() => api);
+  await settings.link(path => path === './creation-guide.js' ? new vm.SourceTextModule(guideSource, { context: ctx }) : api);
   await settings.evaluate();
-  settings.namespace.openGroupSettings({ mode, isCurrent: () => true, onSaved: () => { saved = true; } });
+  settings.namespace.openGroupSettings({ mode, mediaType, isCurrent: () => true, onSaved: () => { saved = true; } });
   await new Promise(resolve => setImmediate(resolve));
   return { window, get, writes, get saved() { return saved; },
     async submit() {
@@ -119,6 +120,7 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
 test('display changes submit just order and edited descriptions, including file-managed groups', async () => {
   const editor = await displayEditor();
   const { window, get, writes } = editor;
+  get('.display-tab:last-child').click();
   assert.equal(window.document.querySelectorAll('.display-row').length, 2);
   assert.equal(get('.portal-primary').disabled, true);
   assert.equal(get('.display-source p').textContent, 'Original');
@@ -139,6 +141,7 @@ test('display changes submit just order and edited descriptions, including file-
 test('resetting description retains manual order, and a conflict keeps the draft', async () => {
   const editor = await displayEditor({ conflict: true, manual: true });
   const { window, get, writes } = editor;
+  get('.display-tab:last-child').click();
   assert.equal(get('.display-row strong').textContent, 'Group B');
   get('[aria-label="Group A沿用主站描述"]').click();
   await editor.submit();
@@ -194,11 +197,96 @@ test('unavailable video entries must be removed explicitly and conflicts leave c
 test('display ordering includes video-only groups, with a single row for shared groups', async () => {
   const editor = await displayEditor({ extra: videoRows });
   const { window, get, writes } = editor;
+  get('.display-tab:last-child').click();
   assert.equal(window.document.querySelectorAll('.display-row').length, 4);
   assert.match(get('.display-row-heading').textContent, /仅视频/);
   assert.equal(get('[aria-label="Unregistered的创作区描述"]'), null);
   get('[aria-label="下移 Video only"]').click();
   await editor.submit();
   assert.deepEqual(writes[0].body, { revision: 3, order: [60, 50, 10, 20] });
+  window.close();
+});
+
+const shared = { name: 'All media', group_id: 60, enabled: true, blockers: [], video_models: ['v'], video_eligible: true, text_eligible: true };
+const textGroup = { name: 'Writer', group_id: 80, enabled: false, text_eligible: true, blockers: ['image_generation_disabled'] };
+
+test('admin can recommend a shared group for one use, clear another, and keep the third unchanged', async () => {
+  const editor = await displayEditor({ mediaType: 'video', extra: [shared, textGroup],
+    recommendations: { image: [20], video: [60], text: [80] } });
+  const { window, get, writes } = editor;
+  const toggle = () => get('[aria-label="推荐 All media"]');
+  assert.equal(get('.rec-kind[aria-pressed=true]').dataset.kind, 'video');
+  assert.equal(toggle().getAttribute('aria-pressed'), 'true');
+  get('.rec-tools button').click();
+  assert.equal(toggle().getAttribute('aria-pressed'), 'false');
+  get('[data-kind=image]').click();
+  toggle().click();
+  assert.equal(get('.rec-kind[aria-pressed=true] span').textContent, '2');
+  get('[data-kind=text]').click();
+  assert.equal(toggle().getAttribute('aria-pressed'), 'false');
+  assert.equal(get('[aria-label="推荐 Writer"]').getAttribute('aria-pressed'), 'true');
+  get('.display-tab:last-child').click();
+  assert.equal(get('[aria-label="Writer的创作区描述"]'), null);
+  get('.display-tab:first-child').click();
+  assert.equal(get('.rec-kind[aria-pressed=true]').dataset.kind, 'text');
+  await editor.submit();
+  assert.deepEqual(writes, [{ path: '/api/studio/admin/display',
+    body: { revision: 3, recommendations: { image: [20, 60], video: [] } } }]);
+  assert.equal(editor.saved, true);
+  window.close();
+});
+
+test('recommendation search and only recommended filter never drop hidden selections or trigger writes', async () => {
+  const editor = await displayEditor({ extra: [shared, textGroup], recommendations: { image: [10, 20] } });
+  const { window, get, writes } = editor;
+  const search = get('.rec-tools input[type=search]');
+  const only = get('.rec-tools input[type=checkbox]');
+  const names = () => [...window.document.querySelectorAll('.rec-row:not([hidden]) strong')].map(item => item.textContent);
+  only.click();
+  assert.deepEqual(names(), ['Group A', 'Group B']);
+  search.value = 'artists';
+  search.dispatchEvent(new window.Event('input'));
+  assert.deepEqual(names(), ['Group A']);
+  assert.equal(get('.portal-primary').disabled, true);
+  get('[aria-label="推荐 Group A"]').click();
+  assert.equal(get('.rec-empty').hidden, false);
+  assert.deepEqual(writes, []);
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, recommendations: { image: [20] } });
+  window.close();
+});
+
+test('one save preserves order and description edits across tabs and retains a recommendation draft on conflict', async () => {
+  const editor = await displayEditor({ extra: [textGroup], conflict: true });
+  const { window, get, writes } = editor;
+  get('[data-kind=text]').click();
+  get('[aria-label="推荐 Writer"]').click();
+  get('.display-tab:last-child').click();
+  get('[aria-label="上移 Group B"]').click();
+  get('textarea').value = 'Writing guide';
+  get('textarea').dispatchEvent(new window.Event('input'));
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, order: [20, 10], descriptions: [{ group_id: 20, text: 'Writing guide' }],
+    recommendations: { text: [80] } });
+  assert.equal(editor.saved, false);
+  assert.match(get('.portal-dialog-status').textContent, /重新加载/);
+  get('.display-tab:first-child').click();
+  assert.equal(get('[aria-label="推荐 Writer"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(get('textarea').value, 'Writing guide');
+  window.close();
+});
+
+test('unavailable recommendations survive other edits and can be removed without a live catalog', async () => {
+  const editor = await displayEditor({ mediaType: 'text', unavailable: true, recommendations: { text: [40] } });
+  const { window, get, writes } = editor;
+  const old = get('.rec-unavailable button');
+  assert.match(get('.rec-copy p').textContent, /已保留/);
+  old.click();
+  assert.equal(get('.portal-primary').disabled, false);
+  old.click();
+  assert.equal(get('.portal-primary').disabled, true);
+  old.click();
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, recommendations: { text: [] } });
   window.close();
 });

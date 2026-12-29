@@ -1,4 +1,5 @@
 import { authorizedJSON } from "./session.js";
+import { platformMark } from "./creation-guide.js";
 
 // Settings dialogs of the Portal page that hosts Image Studio and Canvas. They
 // open above the client frame and call only this origin's /api/studio/ routes.
@@ -242,8 +243,8 @@ function modelPicker({ selected, load, onChange = () => {}, preselect = false })
 }
 
 /** Administrator: which groups the workbench and the canvas offer. */
-export function openGroupSettings({ onSaved = () => {}, isCurrent, mode } = {}) {
-  if (mode === "display") return openDisplaySettings(isCurrent, onSaved);
+export function openGroupSettings({ onSaved = () => {}, isCurrent, mode, mediaType } = {}) {
+  if (mode === "display") return openDisplaySettings(isCurrent, onSaved, mediaType);
   if (mode === "video") return openVideoSettings(isCurrent, onSaved);
   const view = openDialog("工作台分组设置", "勾选的分组会出现在图片工作台和无限画布里，仍然只有对该分组有权限的用户能看到它。保存后立即生效，不需要重启。");
   const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
@@ -548,11 +549,126 @@ function openVideoSettings(isCurrent, onSaved) {
   void load();
 }
 
+// Each list has its own draft. Search, switching tabs and changing the
+// presentation order never add or remove a recommendation.
+const uses = { image: "生图", video: "视频", text: "文本" };
+const hasImages = g => g.enabled && !g.blockers.length;
+const hasVideos = g => g.video_eligible && g.video_models?.length;
+const eligible = { image: hasImages, video: hasVideos, text: g => g.text_eligible };
+
+function recommendationEditor(mediaType, onChange) {
+  let kind = Object.hasOwn(uses, mediaType) ? mediaType : "image";
+  let groups = [], textUnavailable = false, initial, chosen, entries = [];
+  const tabs = el("div", { class: "rec-kinds", role: "group", "aria-label": "推荐用途" });
+  const totals = {};
+  const hint = el("p", { class: "rec-hint" });
+  const search = el("input", { type: "search", placeholder: "搜索分组", "aria-label": "搜索推荐分组", oninput: filter });
+  const only = el("input", { type: "checkbox", onchange: filter });
+  const clear = button("", () => {
+    chosen[kind].clear();
+    draw();
+    onChange();
+  }, "display-link");
+  const list = el("ul", { class: "rec-list" });
+  const empty = el("p", { class: "rec-empty", role: "status" });
+  const tools = el("div", { class: "rec-tools" }, search, el("label", {}, only, "只看推荐"), clear);
+  const node = el("section", { class: "rec-settings" }, tabs, hint, tools, list, empty);
+  for (const [type, label] of Object.entries(uses)) {
+    totals[type] = el("span", { "aria-hidden": "true" });
+    const tab = button(label, () => {
+      if (kind === type) return;
+      kind = type;
+      search.value = "";
+      only.checked = false;
+      draw();
+    }, "rec-kind", label);
+    tab.dataset.kind = type;
+    tab.append(totals[type]);
+    tabs.append(tab);
+  }
+  function mark(row) {
+    const active = chosen[kind].has(row.id);
+    row.toggle.setAttribute("aria-pressed", String(active));
+    row.toggle.textContent = row.available ? (active ? "已推荐" : "推荐") : (active ? "移除" : "撤销移除");
+    row.toggle.setAttribute("aria-label", (row.available ? "推荐" : "移除失效推荐") + " " + row.name);
+  }
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    for (const row of entries) {
+      row.node.hidden = (only.checked && !chosen[kind].has(row.id)) || !row.text.includes(query);
+      if (!row.node.hidden) visible++;
+    }
+    empty.hidden = visible > 0;
+    empty.textContent = !entries.length ? "暂无可推荐的" + uses[kind] + "分组。" :
+      query ? "没有匹配的分组。" : "当前没有推荐，取消「只看推荐」可查看全部分组。";
+    if (kind === "text" && textUnavailable && !entries.length) empty.textContent = "暂时读不到文本模型，请稍后重新打开。";
+    for (const type of Object.keys(uses)) totals[type].textContent = String(chosen[type].size);
+    clear.disabled = !chosen[kind].size;
+  }
+  function build(group) {
+    const id = group.group_id;
+    const available = Boolean(eligible[kind](group));
+    const name = group.name || "分组 #" + id;
+    const description = available ? group.display_description || group.description :
+      kind === "text" && textUnavailable ? "暂时无法核对，已保留原推荐" : "当前不可用，用户看不到此推荐";
+    const toggle = button("", () => {
+      const ids = chosen[kind];
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      mark(row);
+      filter();
+      onChange();
+    }, "rec-toggle");
+    const content = el("div", { class: "rec-copy" }, el("strong", { text: name }),
+      description ? el("p", { text: description, title: description }) : null);
+    const item = el("li", { class: "rec-row" + (available ? "" : " rec-unavailable") },
+      platformMark(group.platform), content, toggle);
+    const row = { node: item, toggle, id, name, available, text: [name, description, group.platform].join(" ").toLowerCase() };
+    mark(row);
+    return row;
+  }
+  function draw() {
+    for (const tab of tabs.children) tab.setAttribute("aria-pressed", String(tab.dataset.kind === kind));
+    hint.textContent = (kind === "image" ? "工作台和画布共用生图推荐。" : uses[kind] + "推荐仅用于画布。") + "回访优先用原密钥。";
+    clear.textContent = "清空" + uses[kind] + "推荐";
+    entries = groups.filter(g => eligible[kind](g) || initial[kind].has(g.group_id)).map(build);
+    list.replaceChildren(...entries.map(row => row.node));
+    list.scrollTop = 0;
+    filter();
+  }
+  return {
+    node,
+    load(data) {
+      groups = data.groups;
+      textUnavailable = data.text_groups_unavailable === true;
+      initial = {};
+      chosen = {};
+      for (const type of Object.keys(uses)) {
+        initial[type] = new Set(data.recommendations?.[type] || []);
+        chosen[type] = new Set(initial[type]);
+      }
+      search.value = "";
+      only.checked = false;
+      draw();
+    },
+    changes() {
+      const edits = {};
+      for (const type of Object.keys(uses)) {
+        const ids = chosen[type];
+        if (ids.size !== initial[type].size || [...ids].some(id => !initial[type].has(id))) edits[type] = [...ids];
+      }
+      return Object.keys(edits).length ? edits : undefined;
+    },
+  };
+}
+
 // Editing presentation never submits the registry's enabled flags, model
 // lists or endpoint settings. A locked engine can still have display text.
-function openDisplaySettings(isCurrent, onSaved) {
-  const view = openDialog("创作分组排序与描述", "仅在图片工作台和无限画布中生效。图片和视频共用同一分组的描述，留空沿用主站原文。");
+function openDisplaySettings(isCurrent, onSaved, mediaType) {
+  const view = openDialog("创作分组设置", "仅在创作工具生效，主站分组和推荐名单保持不变。");
   view.node.classList.add("display-settings");
+  const recommendations = recommendationEditor(mediaType, update);
   const list = el("ol", { class: "display-list" });
   const mode = el("span");
   const reset = button("恢复自动排序", () => {
@@ -560,13 +676,28 @@ function openDisplaySettings(isCurrent, onSaved) {
     manual = false;
     draw();
   }, "display-link");
+  const sorting = el("section", { class: "display-sorting", hidden: true },
+    el("div", { class: "display-toolbar" }, mode, reset),
+    el("p", { class: "rec-hint", text: "生图和视频共用排序与描述，描述留空时沿用主站原文。" }), list);
+  const recTab = button("推荐分组", () => switchPage(true), "display-tab");
+  const sortTab = button("排序与描述", () => switchPage(false), "display-tab");
+  const pages = el("div", { role: "group", "aria-label": "展示设置", class: "display-pages" }, recTab, sortTab);
+  function switchPage(showRecommendations) {
+    recommendations.node.hidden = !showRecommendations;
+    sorting.hidden = showRecommendations;
+    recTab.setAttribute("aria-pressed", String(showRecommendations));
+    sortTab.setAttribute("aria-pressed", String(!showRecommendations));
+    view.body.scrollTop = 0;
+  }
   const save = button("保存更改", submit, "portal-primary");
   const reload = button("重新加载", load);
   const cancel = button("取消", view.close);
   const messages = {
     invalid_studio_registry: "分组信息已变化，请重新加载后再试。",
+    studio_registry_unavailable: "暂时读不到主站分组，请稍后重试。",
     persistence_uncertain_restart_required: "保存结果待核对，请重新加载查看当前设置。",
-    source_changed_refresh_page: "另一位管理员已保存设置。你的修改还在这里，请先复制需要保留的文字，再重新加载。",
+    source_changed_refresh_page: "其他管理员已更新设置。当前修改尚未保存，请核对后重新加载。",
+    canvas_text_catalog_unavailable: "暂时无法核对文本模型，请稍后再保存。",
     admin_required: "只有管理员可以编辑分组展示。",
     invalid_json: "保存失败，请检查描述长度和内容。",
   };
@@ -574,6 +705,8 @@ function openDisplaySettings(isCurrent, onSaved) {
   const order = () => manual ? rows.map(row => row.group.group_id) : [];
   function changes() {
     const body = { revision };
+    const edits = recommendations.changes();
+    if (edits) body.recommendations = edits;
     if (order().join() !== initialOrder) body.order = order();
     const descriptions = [];
     for (const { group, input } of rows) {
@@ -586,7 +719,7 @@ function openDisplaySettings(isCurrent, onSaved) {
   function update() {
     const body = changes();
     reset.disabled = !manual;
-    save.disabled = !body.order && !body.descriptions;
+    save.disabled = !body.recommendations && !body.order && !body.descriptions;
     for (const row of rows) row.restore.hidden = !row.input.value.trim();
   }
   function draw() {
@@ -610,8 +743,6 @@ function openDisplaySettings(isCurrent, onSaved) {
     (direction.disabled ? (target === 0 ? row.down : row.up) : direction).focus({ preventScroll: true });
     row.node.scrollIntoView({ block: "nearest" });
   }
-  const hasImages = g => g.enabled && !g.blockers.length;
-  const hasVideos = g => g.video_eligible && g.video_models?.length;
   function buildRow(group) {
     const name = group.name;
     const index = el("span", { class: "display-number", "aria-hidden": "true" });
@@ -662,21 +793,22 @@ function openDisplaySettings(isCurrent, onSaved) {
     save.hidden = true;
     view.body.inert = true;
     say(view, "正在读取分组…");
-    void request("/api/studio/admin/registry", { isCurrent }, messages).then(data => {
+    void request("/api/studio/admin/registry?display=1", { isCurrent }, messages).then(data => {
       if (view.closed) return;
       const positions = new Map((data.display_order || []).map((id, i) => [id, i]));
       revision = data.revision;
+      recommendations.load(data);
       original = data.groups.filter(g => hasImages(g) || hasVideos(g)).map(buildRow);
       rows = [...original];
       manual = positions.size > 0;
       if (manual) rows.sort((a, b) => (positions.get(a.group.group_id) ?? Infinity) - (positions.get(b.group.group_id) ?? Infinity));
       initialOrder = order().join();
       draw();
-      const writable = data.writable === true && rows.length > 0;
+      if (!rows.length) list.append(el("li", { class: "rec-empty", text: "暂无可排序的生图或视频分组。" }));
+      const writable = data.writable === true;
       view.body.inert = !writable;
       save.hidden = !writable;
-      say(view, !rows.length ? "还没有可展示的分组，请先在「分组设置」中启用。" :
-        !writable ? messages.persistence_uncertain_restart_required : "");
+      say(view, !writable ? messages.persistence_uncertain_restart_required : "");
     }).catch(error => {
       if (view.closed) return;
       say(view, error.message, "error");
@@ -703,7 +835,8 @@ function openDisplaySettings(isCurrent, onSaved) {
       say(view, error.message, "error");
     }
   }
-  view.body.append(el("div", { class: "display-toolbar" }, mode, reset), list);
+  view.body.append(pages, recommendations.node, sorting);
+  switchPage(true);
   view.actions.append(reload, cancel, save);
   load();
 }
