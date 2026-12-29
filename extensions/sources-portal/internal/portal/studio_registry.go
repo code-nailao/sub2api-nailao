@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// Group IDs from this value up never name a Main group. The Studio and Canvas
-// clients accept only connections called group-<positive integer>, so entries
-// that are not Main groups use reserved IDs instead of a second naming scheme.
+// These reserved IDs keep custom settings and legacy connections distinct
+// from Main groups, including connections qualified by a personal key ID.
 const (
 	studioReservedGroupID int64 = 9_000_000_000_000_000
 	// studioCustomGroupID is the user's own-key connection.
@@ -42,13 +41,18 @@ type StudioManagedGroup struct {
 }
 
 type studioRegistryState struct {
-	Revision         int64                `json:"revision"`
-	UpdatedAt        time.Time            `json:"updated_at"`
-	UpdatedBy        int64                `json:"updated_by"`
-	CustomAPILabels  []string             `json:"custom_api_labels,omitempty"`
-	CustomAPIDefault string               `json:"custom_api_default,omitempty"`
-	CustomDisabled   bool                 `json:"custom_disabled"`
-	Groups           []StudioManagedGroup `json:"groups"`
+	Revision            int64                `json:"revision"`
+	UpdatedAt           time.Time            `json:"updated_at"`
+	UpdatedBy           int64                `json:"updated_by"`
+	CustomAPILabels     []string             `json:"custom_api_labels,omitempty"`
+	CustomAPIDefault    string               `json:"custom_api_default,omitempty"`
+	CustomDisabled      bool                 `json:"custom_disabled"`
+	Groups              []StudioManagedGroup `json:"groups"`
+	VideoGroups         []StudioVideoGroup   `json:"video_groups,omitempty"`
+	DisplayOrder        []int64              `json:"display_order,omitempty"`
+	DisplayDescriptions map[int64]string     `json:"display_descriptions,omitempty"`
+	Recommendations     map[string][]int64   `json:"recommendations,omitempty"`
+	TextVisibility      canvasTextVisibility `json:"text_visibility,omitzero"`
 }
 
 // studioModels trims and de-duplicates a model list; ok is false when a model
@@ -130,8 +134,14 @@ func (s *StudioService) loadRegistry() error {
 	if state.Groups, e = studioManagedGroups(state.Groups); e != nil {
 		return e
 	}
+	if state.VideoGroups, e = studioVideoGroups(state.VideoGroups); e != nil {
+		return e
+	}
 	if e = validateStudioAPILabels(state.CustomAPILabels, state.CustomAPIDefault); e != nil {
 		return e
+	}
+	if !validStudioDisplay(state.DisplayOrder, state.DisplayDescriptions) || !validStudioRecommendations(state.Recommendations) {
+		return ErrStudioRegistry
 	}
 	s.registry = state
 	s.effective = mergeStudioCapabilities(s.Capabilities, state.Groups)
@@ -178,19 +188,28 @@ func (s *StudioService) saveRegistry(revision int64, customDisabled bool, groups
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	next := s.registry
+	next.CustomDisabled, next.Groups = customDisabled, groups
+	next.CustomAPILabels, next.CustomAPIDefault = labels, defaultLabel
+	return s.commitRegistryLocked(next, revision, admin)
+}
+
+// Capability and presentation edits share a single revision and atomic file.
+// The caller holds s.mu and replaces only the fields it owns.
+func (s *StudioService) commitRegistryLocked(next studioRegistryState, revision, admin int64) error {
 	if s.registryFailed {
 		return ErrPersistenceUncertain
 	}
 	if revision != s.registry.Revision {
 		return ErrConflict
 	}
-	next := studioRegistryState{Revision: revision + 1, UpdatedAt: time.Now().UTC(), UpdatedBy: admin, CustomDisabled: customDisabled, Groups: groups, CustomAPILabels: labels, CustomAPIDefault: defaultLabel}
-	e = writeJSONAtomic(s.registryPath, next)
+	next.Revision, next.UpdatedAt, next.UpdatedBy = revision+1, time.Now().UTC(), admin
+	e := writeJSONAtomic(s.registryPath, next)
 	if e != nil && !writeCommitted(e) {
 		return e
 	}
 	s.registry = next
-	s.effective = mergeStudioCapabilities(s.Capabilities, groups)
+	s.effective = mergeStudioCapabilities(s.Capabilities, next.Groups)
 	if e != nil {
 		// The file was replaced but the directory sync failed. Memory matches the
 		// file; further edits wait for an operator to check and restart.
@@ -200,19 +219,16 @@ func (s *StudioService) saveRegistry(revision int64, customDisabled bool, groups
 	return nil
 }
 
-type studioMainGroup struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Platform    string `json:"platform"`
-	Status      string `json:"status"`
-	AllowImages bool   `json:"allow_image_generation"`
-}
-
 // studioRegistryRow is one group as the settings dialog shows it.
 type studioRegistryRow struct {
-	GroupID  int64  `json:"group_id"`
-	Name     string `json:"name"`
-	Platform string `json:"platform"`
+	TextEligible       bool     `json:"text_eligible"`
+	VideoEligible      bool     `json:"video_eligible"`
+	VideoModels        []string `json:"video_models"`
+	Description        string   `json:"description"`
+	DisplayDescription string   `json:"display_description,omitempty"`
+	GroupID            int64    `json:"group_id"`
+	Name               string   `json:"name"`
+	Platform           string   `json:"platform"`
 	// Source is "file" (registry file only), "managed" (added in the browser),
 	// "override" (file entry changed in the browser) or "none".
 	Source string `json:"source"`
@@ -230,15 +246,25 @@ func studioNativePlatform(platform string) bool {
 	return platform == "openai" || platform == "grok" || platform == "gemini"
 }
 
-func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
-	var groups []studioMainGroup
-	if e := s.mainAPI(r, "GET", mainGroupListPath, nil, "", &groups); e != nil {
-		return nil, e
+// The display editor and save validation use the same Main metadata and
+// eligibility rules. Other registry operations never need the text catalog.
+func (s *Server) studioRegistryRows(r *http.Request, state studioRegistryState, withText bool) ([]studioRegistryRow, bool, error) {
+	var groups []StudioGroup
+	if e := s.mainAPI(r, http.MethodGet, mainGroupListPath, nil, "", &groups); e != nil {
+		return nil, false, e
 	}
-	state, writable := s.Studio.registrySnapshot()
+	var texts studioCatalog
+	var textErr error
+	if withText && s.CanvasURL != "" {
+		texts, textErr = s.canvasTextCatalog(r, groups, true)
+	}
 	managed := make(map[int64]StudioManagedGroup, len(state.Groups))
 	for _, group := range state.Groups {
 		managed[group.GroupID] = group
+	}
+	videos := make(map[int64][]string, len(state.VideoGroups))
+	for _, group := range state.VideoGroups {
+		videos[group.GroupID] = group.Models
 	}
 	file := make(map[int64]StudioCapability, len(s.Studio.Capabilities))
 	for _, c := range s.Studio.Capabilities {
@@ -246,6 +272,10 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 	}
 	row := func(id int64) studioRegistryRow {
 		out := studioRegistryRow{GroupID: id, Source: "none", Models: []string{}, Blockers: []string{}}
+		out.VideoModels = videos[id]
+		if out.VideoModels == nil {
+			out.VideoModels = []string{}
+		}
 		c, inFile := file[id]
 		group, isManaged := managed[id]
 		if inFile {
@@ -268,6 +298,9 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 		listed[g.ID] = true
 		out := row(g.ID)
 		out.Name, out.Platform = g.Name, g.Platform
+		_, out.TextEligible = texts.ByID[g.ID]
+		out.VideoEligible = s.CanvasURL != "" && s.Studio.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages)
+		out.Description, out.DisplayDescription = g.Description, state.DisplayDescriptions[g.ID]
 		if g.Status != "active" {
 			out.Blockers = append(out.Blockers, "group_inactive")
 		}
@@ -294,15 +327,57 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 	for _, group := range state.Groups {
 		missing(group.GroupID)
 	}
+	for _, group := range state.VideoGroups {
+		missing(group.GroupID)
+	}
+	if withText {
+		// Selections survive temporary unavailability. In particular,
+		// text-only groups need not have any entry in the image registry.
+		for _, kind := range []string{"image", "video", "text"} {
+			for _, id := range state.Recommendations[kind] {
+				missing(id)
+			}
+		}
+		for _, id := range state.TextVisibility.GroupIDs {
+			missing(id)
+		}
+	}
+	return rows, textErr != nil, nil
+}
+
+func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
+	state, writable := s.Studio.registrySnapshot()
+	display := r.Method == http.MethodGet && r.URL.Query().Get("display") == "1"
+	rows, unavailable, err := s.studioRegistryRows(r, state, display)
+	if err != nil {
+		return nil, err
+	}
 	_, _, source := s.Studio.customAPISettings()
-	return map[string]any{
-		"revision": state.Revision, "writable": writable, "groups": rows,
-		"custom_disabled": state.CustomDisabled, "api_host": s.Studio.customAPIHost(),
+	out := map[string]any{
+		"revision": state.Revision, "writable": writable, "groups": rows, "display_order": state.DisplayOrder,
+		"video_candidates": studioVideoCandidates,
+		"custom_disabled":  state.CustomDisabled, "api_host": s.Studio.customAPIHost(),
 		"custom_api_labels": state.CustomAPILabels, "custom_api_default": state.CustomAPIDefault,
 		"deployment_api_labels":  s.Studio.deploymentLabels,
 		"deployment_api_default": firstStudioAPILabel(s.Studio.deploymentLabels),
 		"custom_api_source":      source,
-	}, nil
+	}
+	if display {
+		recommendations := map[string][]int64{}
+		for _, kind := range []string{"image", "video", "text"} {
+			recommendations[kind] = append([]int64{}, state.Recommendations[kind]...)
+		}
+		out["recommendations"] = recommendations
+		visibility := state.TextVisibility
+		if visibility.Mode == "" {
+			visibility = canvasTextVisibility{Mode: "all", GroupIDs: []int64{}}
+		}
+		out["text_visibility"] = visibility
+		if unavailable {
+			out["text_groups_unavailable"] = true
+		}
+	}
+	return out, nil
 }
 
 func studioAdmin(w http.ResponseWriter, r *http.Request) (Identity, bool) {
@@ -317,6 +392,7 @@ func studioAdmin(w http.ResponseWriter, r *http.Request) (Identity, bool) {
 // The /api/studio/ prefix is open to every signed-in user, so each of these
 // routes checks the administrator role itself.
 func (s *Server) studioRegistryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/studio/admin/display", s.saveStudioDisplay)
 	view := func(w http.ResponseWriter, r *http.Request) {
 		out, e := s.studioRegistryView(r)
 		if e != nil {

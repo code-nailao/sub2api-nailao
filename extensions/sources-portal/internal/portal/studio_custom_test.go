@@ -376,3 +376,44 @@ func TestGatewayModelsReportsRefusalAndOutage(t *testing.T) {
 		t.Fatal("malformed prefix reached the gateway", e)
 	}
 }
+
+func TestCanvasCustomConnectionRejectsReplacementKey(t *testing.T) {
+	f := newCustomFixture(t, t.TempDir())
+	save := func(key int, protocol string) {
+		t.Helper()
+		if code, _ := f.call("PUT", "/api/studio/custom", fmt.Sprintf(`{"key_id":%d,"protocol":%q,"models":["image"]}`, key, protocol)); code != 200 {
+			t.Fatal("custom binding failed")
+		}
+	}
+	selectKey := func(key int, restore bool) string {
+		return fmt.Sprintf(`{"group_id":%d,"key_id":%d,"restore_only":%t}`, studioCustomGroupID, key, restore)
+	}
+	save(11, "openai_images")
+	id := fmt.Sprintf("group-%d-key-11", studioCustomGroupID)
+	for _, restore := range []bool{false, true} {
+		code, body := f.call("POST", canvasConnectionPath, selectKey(11, restore))
+		if code != 200 || !strings.Contains(body, `"selectedConnectionId":"`+id+`"`) || !strings.Contains(body, `"connectionId":"`+id+`"`) ||
+			!strings.Contains(body, `"image":"`+id+`:image"`) || !strings.Contains(body, fmt.Sprintf(`"selectActive":%t`, !restore)) {
+			t.Fatal("missing exact custom identity")
+		}
+	}
+	for _, in := range []string{
+		selectKey(0, false), selectKey(-1, false), fmt.Sprintf(`{"group_id":%d,"create_key":true}`, studioCustomGroupID),
+	} {
+		if code, _ := f.call("POST", canvasConnectionPath, in); code != 400 {
+			t.Fatal("invalid custom selection accepted")
+		}
+	}
+	if code, _ := f.call("POST", "/api/studio/connection", selectKey(11, false)); code != 400 {
+		t.Fatal("image studio custom request changed")
+	}
+	save(12, "gemini_native")
+	for _, restore := range []bool{false, true} {
+		if code, body := f.call("POST", canvasConnectionPath, selectKey(11, restore)); code != 403 || strings.Contains(body, "credentialRef") {
+			t.Fatal("old custom request authorized a replacement key")
+		}
+	}
+	if code, _ := f.call("POST", canvasConnectionPath, selectKey(12, false)); code != 200 || f.created != 0 {
+		t.Fatal("replacement requires explicit choice without creation")
+	}
+}

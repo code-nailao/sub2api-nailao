@@ -193,11 +193,16 @@ func (s *Server) studioOwnKey(r *http.Request, id int64) (studioKey, error) {
 }
 
 // studioCustomConnection returns the resolved origin and the client base path.
-func (s *Server) studioCustomConnection(r *http.Request, canvas bool) (studioKey, StudioCapability, string, string, map[string]any, error) {
+func (s *Server) studioCustomConnection(r *http.Request, canvas bool, requestedKeyID int64) (studioKey, StudioCapability, string, string, map[string]any, error) {
 	user := r.Context().Value(identityKey{}).(Identity)
 	binding, ok := s.Studio.customBinding(user.ID)
 	if !ok || !s.Studio.customAllowed() {
 		return studioKey{}, StudioCapability{}, "", "", nil, errStudioCustomNone
+	}
+	// Reject a pinned node before fetching a replacement key. studioOwnKey
+	// also verifies the returned native key ID against this same binding.
+	if requestedKeyID > 0 && binding.KeyID != requestedKeyID {
+		return studioKey{}, StudioCapability{}, "", "", nil, ErrCredential
 	}
 	key, e := s.studioOwnKey(r, binding.KeyID)
 	if e != nil {
@@ -246,7 +251,7 @@ func (s *Server) studioCustomKeys(r *http.Request) ([]studioCustomKey, error) {
 		if item.ID < 1 || item.UserID != user.ID || item.Status != "active" || item.ExpiresAt != nil && !item.ExpiresAt.After(time.Now()) {
 			continue
 		}
-		key := studioCustomKey{ID: item.ID, Name: item.Name, GroupID: item.GroupID}
+		key := studioCustomKey{ID: item.ID, Name: item.displayName(), GroupID: item.GroupID}
 		if n := len(item.Key); n >= 12 {
 			key.Hint = item.Key[n-4:]
 		}

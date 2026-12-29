@@ -1,5 +1,6 @@
 import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
+import { creationGuide, choices, rememberChoice, boundConnection, guideError } from "./creation-guide.js";
 import { frameRounds } from "./frame-round.js";
 
 const frame = document.querySelector("#studio");
@@ -33,10 +34,76 @@ let connectionPending, shellPending, connectionTimer, shellTimer, checkTimer;
 let connectionApplied = false, confirmedConfig, bootstrapPending = false, initialGroupId = null;
 let startupTimer, resaveHint = false, clearHintOnNextShellAck = false;
 let recoveringPeer = false;
+let catalog, requestedChoice, lastAttempt, guideRead;
+const guide = creationGuide("studio", {
+  choose: chooseConnection,
+  cancel: () => { guideRead = null; },
+  custom: () => openSettings("custom"),
+  manage: mode => openSettings("manage", mode),
+  lock: () => document.querySelector("#lock").onclick(),
+  refresh: id => openPicker("", id),
+});
+function showPicker(data, options, reason, preferredId) {
+  clearTimeout(startupTimer);
+  const switching = integrated && !!confirmedConfig && !resaveHint;
+  if (!switching) showState("guide");
+  guide.show(data, options, { reason, preferredId, switching,
+    standaloneUrl: hostConfig?.shellMode === "embedded" ? hostConfig.standaloneUrl : null });
+  notifyHost(true);
+}
+async function openPicker(reason = "", preferredId) {
+  if (locked || connectionPending) return;
+  const read = guideRead = rounds.capture();
+  const isCurrent = () => !locked && read === guideRead && read();
+  try {
+    const data = await api("/api/studio/guide", undefined, isCurrent);
+    if (!isCurrent()) return;
+    if (data.user_id !== catalog.user_id) {
+      lock("主站账号已变更，请重新进入工作台。");
+      return;
+    }
+    catalog = data;
+    updateMetadata(data);
+    showPicker(data, choices(data, "studio"), reason, preferredId);
+  } catch (error) {
+    if (!isCurrent()) return;
+    if (guide.refreshFailed()) return;
+    guide.close();
+    recoverView(error.message);
+  }
+}
+function requestSwitch() {
+  if (!requestedChoice || shellPending || !appliedShellRevision) return;
+  postStudio({ type: "sub2api:image-studio-request-group", version: 1,
+    revision: appliedShellRevision, groupId: requestedChoice.group_id, keyId: requestedChoice.key_id });
+}
+function chooseConnection(body) {
+  if (locked || connectionPending) return;
+  guideRead = null;
+  if (shellRevision && integrated) {
+    if (selectionUncertain && appliedShellRevision) {
+      // The client rejected/timed out a previous change and will not apply a
+      // new shell until it receives an explicit selection at its old revision.
+      requestedChoice = body;
+      requestSwitch();
+      return;
+    }
+    requestedChoice = body;
+    // The child owns request IDs. Refresh the shell first so it also knows
+    // about a group added while the picker was open.
+    publishShell();
+    return;
+  }
+  initialGroupId = body.group_id;
+  showState("loading", "正在准备你的工作台…");
+  startStartupTimer();
+  if (!frame.src) frame.src = studioURL.href;
+  void connect(body.group_id, undefined, body);
+}
 function showState(state, text) {
   document.body.dataset.state = state;
   document.body.setAttribute("aria-busy", String(state === "loading"));
-  loadingPanel.hidden = state === "ready";
+  loadingPanel.hidden = state === "ready" || state === "guide";
   connectionBar.hidden = state !== "recovery" || locked;
   recoveryActions.hidden = state !== "recovery";
   statusTitle.textContent = state === "loading" ? "正在打开图片工作台" : locked ? "请重新进入工作台" : "工作台连接需要处理";
@@ -83,6 +150,7 @@ function setIntegrated(ready) {
 function lock(text) {
   if (locked) return;
   locked = true;
+  guide.close();
   rounds.restart();
   connectionPending = shellPending = confirmedConfig = null;
   viewer = { displayName: "", balance: null };
@@ -108,6 +176,10 @@ async function api(path, body, isCurrent) {
   if (path === "/api/studio/connection" && result.status === 409 && result.data?.error === CUSTOM_CONNECTION_NEEDS_UPDATE) {
     throw Error(typeof result.data.message === "string" && result.data.message
       ? result.data.message : "密钥所在的分组已经变化，请重新保存自定义连接。", { cause: CUSTOM_CONNECTION_NEEDS_UPDATE });
+  }
+  if (!result.ok) {
+    const error = guideError(result);
+    if (error) throw error;
   }
   if (!result.ok) throw Error(result.status === 401
     ? "登录已失效，请重新登录主站后打开。"
@@ -157,20 +229,24 @@ function shellGroups() {
   if (manageId) entries.push({ id: manageId, name: "⚙ 管理工作台分组…" });
   return entries;
 }
-function openSettings(kind) {
+function openSettings(kind, mode) {
   if (locked) return;
   document.querySelector("#connection-menu").open = false;
   const isCurrent = rounds.capture();
   if (kind === "manage") {
-    openGroupSettings({ isCurrent, onSaved: () => { if (isCurrent()) void refreshMetadata(); } });
+    openGroupSettings({ isCurrent, mode, mediaType: "image", onSaved: () => { if (isCurrent()) void (guide.open ? openPicker() : refreshMetadata()); } });
     return;
   }
-  openCustomSettings({ isCurrent, onSaved: (configured) => {
+  openCustomSettings({ isCurrent, onSaved: (configured, keyId) => {
     if (!isCurrent()) return;
-    // The client changes group only on its own request, so the page starts
-    // again on the saved connection. Drafts and submitted tasks are kept.
+    // Saving is an explicit choice. The old client grant is dropped on
+    // reload. A one-use flag refers only to this account and key ID.
     try {
-      if (configured) localStorage.setItem(storageKey, String(custom.groupId));
+      localStorage.removeItem(`sources:creation:${catalog.user_id}:studio`);
+      if (configured) {
+        localStorage.setItem(storageKey, String(custom.groupId));
+        if (Number.isSafeInteger(keyId)) sessionStorage.setItem(storageKey, String(keyId));
+      }
       else if (localStorage.getItem(storageKey) === String(custom.groupId)) localStorage.removeItem(storageKey);
     } catch { /* Storage is optional. */ }
     location.reload();
@@ -189,6 +265,7 @@ retry.onclick = () => {
   if (locked || connectionPending || bootstrapPending) return;
   if (resaveHint) { openSettings("custom"); return; }
   if (!studioURL) { void bootstrap(); return; }
+  if (!confirmedConfig && (!lastAttempt || lastAttempt.create_key)) { void openPicker(); return; }
   if (selectionUncertain || !connectionApplied) {
     const groupId = selectedGroupId ?? initialGroupId;
     if (groups.some((group) => group.id === groupId)) { void connect(groupId); return; }
@@ -221,12 +298,16 @@ function updateMetadata(data) {
 }
 function publishShell() {
   if (!shellReady || !studioURL || !mainOrigin || locked || connectionPending || selectionUncertain) return;
+  // A late ready from the client must not turn a failed first connection
+  // into an apparently healthy workspace with no model or usable key.
+  if (!connectionApplied && !confirmedConfig) return;
   clearInterval(shellTimer);
   shellPending = {
     type: "sub2api:image-studio-shell-config", version: 1,
     requestId: crypto.randomUUID(), revision: ++shellRevision,
     shellMode: hostConfig?.shellMode || (window.parent === window ? "standalone" : "embedded"),
     groups: shellGroups(), selectedGroupId, viewer, mainOrigin, authorizationName,
+    creationGuide: true, selectedConnectionId: confirmedConfig?.selectedConnectionId,
     ...(hostConfig?.standaloneUrl ? { standaloneUrl: hostConfig.standaloneUrl } : {}),
     theme: hostConfig?.theme || initialTheme,
     lang: hostConfig?.lang || params.get("lang") || "zh",
@@ -264,18 +345,27 @@ function sendConnection() {
   postStudio({ type: "sub2api:image-studio-config", payload: pending.config,
     ...(pending.requestId ? { requestId: pending.requestId, revision: pending.revision } : {}) });
 }
-async function connect(groupId, request) {
+async function connect(groupId, request, choice) {
   if (locked || connectionPending || !groups.some((group) => group.id === groupId)) return;
+  const body = request?.restoreOnly === true
+    ? { group_id: groupId, restore_only: true, ...(request.keyId ? { key_id: request.keyId } : {}) }
+    : choice || (lastAttempt?.group_id === groupId && !lastAttempt.create_key ? lastAttempt : boundConnection(catalog, groupId));
+  if (!body) {
+    selectionResult(request, "error", null);
+    void openPicker("", groupId);
+    return;
+  }
+  if (!body.restore_only) lastAttempt = body;
   rounds.connectionChanged();
   const pending = connectionPending = { groupId,
     requestId: request?.requestId, revision: request?.revision,
-    bootstrap: shellRevision === 0,
+    bootstrap: shellRevision === 0 && !shellReady,
     restoreOnly: request?.restoreOnly === true, config: null };
   const isCurrent = () => !locked && connectionPending === pending;
   select.disabled = true;
   message.textContent = "正在连接所选分组…";
   try {
-    const config = await api("/api/studio/connection", { group_id: groupId, ...(pending.restoreOnly ? { restore_only: true } : {}) }, isCurrent);
+    const config = await api("/api/studio/connection", body, isCurrent);
     if (!isCurrent()) return;
     pending.config = config;
     sendConnection();
@@ -301,7 +391,12 @@ async function connect(groupId, request) {
     if (!isCurrent()) return;
     connectionPending = null;
     const resave = error.cause === CUSTOM_CONNECTION_NEEDS_UPDATE;
-    selectionResult(pending, "error", resave ? null : error.message);
+    selectionResult(pending, "error", !pending.restoreOnly && (resave || error.cause === "choose_key") ? null : error.message);
+    if (!pending.restoreOnly && error.cause === "choose_key") {
+      lastAttempt = null;
+      void openPicker(error.message);
+      return;
+    }
     message.textContent = error.message;
     if (resave) {
       resaveHint = true;
@@ -324,7 +419,7 @@ async function connect(groupId, request) {
 // client sends both startup notices before it can select a group.
 function studioReady() {
   shellReady = true;
-  if (!shellRevision) {
+  if (!shellRevision && (!connectionPending || connectionPending.bootstrap)) {
     sendConnection();
     publishShell();
     return;
@@ -337,6 +432,7 @@ function studioReady() {
   // result must not reach a new receiver or renew/clear that receiver's session.
   const abandonedConnection = connectionPending && !connectionPending.bootstrap;
   const abandonedSelection = Boolean(abandonedConnection || selectionUncertain);
+  requestedChoice = null;
   rounds.restart();
   if (abandonedConnection) {
     connectionPending = null;
@@ -379,10 +475,17 @@ window.addEventListener("message", async (event) => {
     hostConfig = { requestId: data.requestId, revision: data.revision, shellMode: data.shellMode,
       standaloneUrl: standalone.href, theme: data.theme, lang: typeof data.lang === "string" ? data.lang.slice(0, 20) : "zh" };
     document.documentElement.dataset.theme = data.theme;
+    if (guide.open) notifyHost(true);
     publishShell();
     return;
   }
   if (!studioURL || event.source !== frame.contentWindow || event.origin !== studioURL.origin || !data) return;
+  if (data.type === "sub2api:open-creation-guide" && data.version === 1 && integrated &&
+      data.revision === appliedShellRevision && !guide.open && !connectionPending) {
+    requestedChoice = null;
+    void openPicker(data.reason === "reconnect" ? "请确认当前分组和密钥，再次连接。已有作品会保留。" : "");
+    return;
+  }
   if (data.type === "sub2api:image-studio-lock" && data.version === 1 && appliedShellRevision > 0 && data.revision === appliedShellRevision) {
     clearSession();
     lock("工作台已锁定，请从主站重新打开。");
@@ -406,6 +509,7 @@ window.addEventListener("message", async (event) => {
     // A stale custom connection keeps its hint instead of revealing the page.
     if (!resaveHint) { frame.hidden = false; message.textContent = ""; }
     setIntegrated(!resaveHint);
+    requestSwitch();
     return;
   }
   if (data.type === "sub2api:image-studio-select-group" && data.version === 1) {
@@ -426,13 +530,23 @@ window.addEventListener("message", async (event) => {
       openSettings(settings);
       return;
     }
-    void connect(data.groupId, data);
+    const choice = requestedChoice;
+    requestedChoice = null;
+    if (choice && (choice.group_id !== data.groupId || choice.key_id !== data.keyId || data.restoreOnly)) {
+      selectionResult(data, "error", "选择已变化，请重新选择密钥。");
+      return;
+    }
+    if (data.keyId !== undefined && (!Number.isSafeInteger(data.keyId) || data.keyId < 1 || !choice && !data.restoreOnly)) {
+      selectionResult(data, "error", "请在分组列表中选择密钥。");
+      return;
+    }
+    void connect(data.groupId, data, choice);
     return;
   }
   if (data.type !== "sub2api:image-studio-config-applied" || data.payload?.status !== "applied") return;
   const pending = connectionPending;
   if (!pending?.config) return;
-  if (!pending.restoreOnly && data.payload.profileId !== `sub2api-image-studio-group-${pending.groupId}`) return;
+  if (data.payload.profileId !== `sub2api-image-studio-${pending.config.selectedConnectionId}`) return;
   if (data.payload.requestId !== pending.requestId || data.payload.revision !== pending.revision) return;
   const isCurrent = rounds.capture();
   try { await currentToken(); } catch { return; }
@@ -444,6 +558,7 @@ window.addEventListener("message", async (event) => {
     selectedGroupId = pending.groupId;
     authorizationName = typeof pending.config.authorizationName === "string" ? pending.config.authorizationName : "";
     confirmedConfig = pending.config;
+    rememberChoice(catalog.user_id, "studio", pending.config);
     try { localStorage.setItem(storageKey, String(selectedGroupId)); } catch { /* Storage is optional. */ }
   }
   connectionApplied = true;
@@ -466,7 +581,7 @@ frame.addEventListener("load", () => {
 if (window.parent !== window) window.parent.postMessage({ type: "sources:studio-host-ready", version: 1 }, location.origin);
 
 async function refreshMetadata() {
-  if (locked || connectionPending) return;
+  if (locked || connectionPending || guide.open || requestedChoice) return;
   const read = metadataRead = rounds.capture();
   const isCurrent = () => !locked && metadataRead === read && read();
   try {
@@ -487,7 +602,7 @@ async function bootstrap() {
   showState("loading", "正在连接工作台，请稍候…");
   startStartupTimer();
   try {
-    const data = await api("/api/studio/groups");
+    const data = await api("/api/studio/guide");
     if (!locked) {
       const candidate = new URL(data.studio_url);
       if (data.main_origin !== location.origin || !["https:", "http:"].includes(candidate.protocol) || candidate.username || candidate.password) throw Error("工作台配置暂不可用。");
@@ -499,24 +614,26 @@ async function bootstrap() {
       studioURL.searchParams.set("src_host", location.origin);
       studioURL.searchParams.set("theme", hostConfig?.theme || initialTheme);
       document.querySelector("#keys").href = mainOrigin + "/keys";
+      catalog = data;
       updateMetadata(data);
-      let remembered;
-      try { remembered = localStorage.getItem(storageKey); } catch { /* Storage is optional. */ }
-      const initial = remembered ? groups.find((group) => group.id === Number(remembered)) : groups[0];
-      initialGroupId = initial?.id ?? null;
+      const options = choices(data, "studio");
       select.onchange = () => {
         if (shellRevision > 0) { recoverShell(); return; }
         const id = Number(select.value);
         if (id > 0) void connect(id);
       };
-      frame.src = studioURL.href;
-      if (initial) void connect(initial.id);
-      else recoverView(groups.length ? "上次使用的分组已不可用，请重新选择。"
-        : custom.enabled ? "当前账号没有已登记的生图分组。可以点“使用我的密钥”，用自己的 API 密钥连接。"
-        : "当前账号没有可用的生图分组，请联系管理员。");
-      publishShell();
+      let justSavedKey;
+      try {
+        justSavedKey = Number(sessionStorage.getItem(storageKey));
+        sessionStorage.removeItem(storageKey);
+      } catch { /* Fallback to explicit selection. */ }
+      if (data.custom?.usable && data.custom.key?.id === justSavedKey && justSavedKey) chooseConnection({ group_id: custom.groupId });
+      else if (options.resume) chooseConnection(options.resume);
+      else if (options.groups.length || custom.enabled || manageId) showPicker(data, options);
+      else recoverView("当前账号没有可用的生图分组，请联系管理员开通，或刷新列表。");
+      clearInterval(checkTimer);
       checkTimer = setInterval(async () => {
-        if (document.visibilityState === "visible") await refreshMetadata();
+        if (document.visibilityState === "visible" && !guide.open && integrated) await refreshMetadata();
       }, 30000);
     }
   } catch (error) {

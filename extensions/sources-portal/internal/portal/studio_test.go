@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestStudioOrdinaryKeysOwnershipRevokeRestart(t *testing.T) {
@@ -42,7 +43,7 @@ func TestStudioOrdinaryKeysOwnershipRevokeRestart(t *testing.T) {
 				var payload map[string]any
 				b, _ := io.ReadAll(r.Body)
 				_ = json.Unmarshal(b, &payload)
-				if len(payload) != 3 || payload["expires_in_days"] != float64(30) || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "studio-") {
+				if len(payload) != 2 || payload["group_id"] != float64(26) || payload["name"] == nil || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "studio-") {
 					t.Error("not ordinary minimal key", payload)
 				}
 				count++
@@ -111,6 +112,54 @@ func TestStudioOrdinaryKeysOwnershipRevokeRestart(t *testing.T) {
 		t.Fatal("API key persisted")
 	}
 }
+
+func TestStudioAndCanvasCreateWithoutExpiryAndHonorExistingLimits(t *testing.T) {
+	for _, path := range []string{"/api/studio/connection", "/api/canvas/connection"} {
+		t.Run(path, func(t *testing.T) {
+			creates := 0
+			key := studioGuideFixtureKey(33, 26)
+			s := setupStudioGuide(t, func(r *http.Request) (*http.Response, error) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/keys":
+					if r.URL.Query().Has("search") {
+						return studioGuideNativeReply(map[string]any{"items": []studioKey{}})
+					}
+					return studioGuidePage(r, nil)
+				case "POST /api/v1/keys":
+					creates++
+					var body map[string]any
+					if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 2 || body["name"] == nil || body["group_id"] != float64(26) {
+						t.Fatal("creation must send only the name and selected group")
+					}
+				case "GET /api/v1/keys/33":
+				default:
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				return studioGuideNativeReply(key)
+			})
+			connect := func(body string) *httptest.ResponseRecorder {
+				return request(s, http.MethodPost, path, body, "fixture-user", s.PublicOrigin)
+			}
+			fresh := connect(`{"group_id":26,"create_key":true}`)
+			if fresh.Code != 200 || strings.Contains(fresh.Body.String(), `"expiresAt"`) || creates != 1 {
+				t.Fatal("expected a newly issued key without an expiry")
+			}
+
+			// Main may set an expiry after creation. Portal must keep enforcing it.
+			deadline := time.Now().Add(time.Hour)
+			key.ExpiresAt = &deadline
+			existing := connect(`{"group_id":26,"key_id":33}`)
+			if existing.Code != 200 || !strings.Contains(existing.Body.String(), fmt.Sprintf(`"expiresAt":%d`, deadline.Unix())) {
+				t.Fatal("existing expiry was not forwarded")
+			}
+			deadline = time.Now().Add(-time.Hour)
+			if connect(`{"group_id":26,"key_id":33}`).Code != 403 || creates != 1 {
+				t.Fatal("expired key accepted or replaced")
+			}
+		})
+	}
+}
+
 func TestIdentityBindingForwardingAndNativeEnforcement(t *testing.T) {
 	s := testServer(t, "admin")
 	s.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}

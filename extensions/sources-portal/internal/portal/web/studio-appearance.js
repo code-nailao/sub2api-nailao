@@ -19,6 +19,7 @@
         if (CSS.supports("color", value)) root.style.setProperty(key, value);
         else root.style.removeProperty(key);
       }
+      window.dispatchEvent(new Event("sources:studio-palette"));
     }
     const observer = new MutationObserver(sync);
     function start() {

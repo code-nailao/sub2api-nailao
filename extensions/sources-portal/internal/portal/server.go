@@ -199,6 +199,11 @@ func (s *Server) Handler() http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		// The static mark sheet is shared across picker tabs. Guide responses
+		// and user-specific connection metadata must never share its cache.
+		if r.Method == http.MethodGet && r.URL.Path == "/ops-assets/creation-platforms.svg" {
+			w.Header().Set("Cache-Control", "private, max-age=86400")
+		}
 		if (r.Method == "GET" || r.Method == "HEAD") && s.HomeFiles != nil && hashedPortalAsset.MatchString(r.URL.Path) {
 			if info, err := fs.Stat(s.HomeFiles, strings.TrimPrefix(r.URL.Path, "/home-assets/")); err == nil && info.Mode().IsRegular() {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
