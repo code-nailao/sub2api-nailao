@@ -85,8 +85,8 @@ def unpack(archive, digest, dest):
                 shutil.copyfileobj(source, out)
 
 
-def verify_origin(directory, repo, sha, version, scope, run):
-    manifest = verify(directory, sha)
+def verify_origin(directory, manifest, repo, sha, version, scope, run):
+    """Check provenance on the manifest just verified in this phase."""
     builder = {'GITHUB_REPOSITORY': repo, 'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': sha,
                'GITHUB_EVENT_NAME': 'push', 'GITHUB_RUN_ID': str(run['id']),
                'GITHUB_RUN_ATTEMPT': str(run['run_attempt'])}
@@ -122,7 +122,8 @@ def restore(repo, sha, version, scope, directory, shadow=False):
             subprocess.run(['gh', 'api', f"repos/{repo}/actions/artifacts/{item['id']}/zip"],
                            stdout=sink, timeout=300, check=True)
         unpack(archive, item['digest'], bundle)
-        verify_origin(bundle, repo, sha, version, scope, run)
+        manifest = verify(bundle, sha, version=version)
+        verify_origin(bundle, manifest, repo, sha, version, scope, run)
         latest = candidate_run(repo, sha)
         require(latest and latest['status'] == 'completed' and
                 (latest['id'], latest['run_attempt']) == (run['id'], run['run_attempt']),
@@ -146,13 +147,14 @@ def main():
         sha = env['SOURCE_SHA']
         require(env['GITHUB_REPOSITORY'] == repo and sha == output('git', 'rev-parse', 'HEAD'),
                 'publication checkout changed')
-        manifest = verify(args.directory, sha)
+        version = (ROOT / VERSION).read_text().strip()
+        manifest = verify(args.directory, sha, version=version)
         if 'candidate' in manifest:
-            version = (ROOT / VERSION).read_text().strip()
             run = candidate_run(repo, sha)
             require(run and run['status'] == 'completed', 'candidate is no longer complete')
-            require(env['COMPONENTS'].split(',') == list(selected_components(version)), 'scope changed')
-            verify_origin(args.directory, repo, sha, version, selected_components(version), run)
+            scope = selected_components(version)
+            require(env['COMPONENTS'].split(',') == list(scope), 'scope changed')
+            verify_origin(args.directory, manifest, repo, sha, version, scope, run)
         return
     policy = env.get('CANDIDATE_POLICY') or 'shadow'
     require(policy in ('off', 'shadow', 'reuse'), 'unknown candidate policy')

@@ -209,6 +209,7 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 		if state == "settled" {
 			return out, nil
 		}
+		out.Command.RestoreUsageEvidence(out.Usage)
 		applied, err := r.claimUsageBillingKey(ctx, tx, out.Command)
 		if err != nil {
 			return nil, err

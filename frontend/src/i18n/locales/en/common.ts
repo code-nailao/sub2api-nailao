@@ -241,6 +241,7 @@ export default {
     noticesOperations: 'Account notifications',
     automationOperations: 'Account automation',
     healthOperations: 'Credential health',
+    privateConsole: 'External admin console',
     accountOperations: 'Account operations',
     upstreamBalances: 'Upstream balances',
     plugins: 'Plugins',

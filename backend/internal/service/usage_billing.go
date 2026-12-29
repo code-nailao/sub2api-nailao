@@ -17,6 +17,9 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
+	// Never part of fingerprints, stored tickets, or checksummed receipts.
+	Evidence *UsageEvidence `json:"-"`
+
 	PersonalSpendID         string    `json:"-"`
 	PersonalDispatchSeq     int64     `json:"-"`
 	TeamHold                *TeamHold `json:"-"`
