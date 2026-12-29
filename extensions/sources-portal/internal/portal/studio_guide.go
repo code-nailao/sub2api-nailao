@@ -177,6 +177,7 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 					custom["models"] = customBinding.Models
 					if key.Group != nil {
 						custom["group_name"] = key.Group.Name
+						custom["platform"] = key.Group.Platform
 					}
 				}
 			}

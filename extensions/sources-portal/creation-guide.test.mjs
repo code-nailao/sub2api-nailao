@@ -509,3 +509,95 @@ test('Canvas does not add a second creation request for an untouched recommendat
   assert.deepEqual(selected, [[{ group_id: 2, create_key: true }]]);
   window.close();
 });
+
+test('Canvas categories match the Main key picker and use platform metadata instead of group names', async () => {
+  const main = await readFile(new URL('../../frontend/src/utils/keyGroupProviders.ts', import.meta.url), 'utf8');
+  const rules = [...main.matchAll(/^  (\w+): '(anthropic|openai|domestic|other)'/gm)];
+  assert.ok(rules.length >= 14);
+  const groups = rules.map(([, platform], i) => group(i + 1, [guideKey(i + 1)], {
+    platform, name: 'Same name OpenAI', models: ['model-' + i],
+  }));
+  const { window, get, selected } = await openGuide(groups, { surface: 'canvas' });
+  const buttons = [...window.document.querySelectorAll('.guide-providers button')];
+  assert.deepEqual(buttons.map(button => button.dataset.provider), ['all', 'anthropic', 'openai', 'domestic', 'other']);
+  const rows = [...window.document.querySelectorAll('.guide-option')];
+  for (const button of buttons) {
+    button.click();
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    const visible = rules.filter(([, , category]) => button.dataset.provider === 'all' || category === button.dataset.provider);
+    assert.deepEqual(rows.filter(row => !row.hidden).map(row => row.querySelector('input').value),
+      visible.map(rule => String(rules.indexOf(rule) + 1)));
+    assert.equal(button.querySelector('.guide-provider-count').textContent, String(visible.length));
+  }
+  for (const [i, row] of rows.entries()) {
+    const key = groups[i].platform;
+    const icon = row.querySelector('.guide-name use');
+    assert.equal(icon.getAttribute('href'), '/ops-assets/creation-platforms.svg#' + (key === 'typesafe' ? 'generic' : key));
+  }
+  assert.equal(get('.guide-go').disabled, true);
+  assert.deepEqual(selected, []);
+  window.close();
+});
+
+test('category and model search keep checked rows, the chosen Key and other media intact', async () => {
+  const { window, tab, get, selected, key, check } = await openGuide(
+    [group(1, [guideKey(10)], { platform: 'gemini' })], {
+      surface: 'canvas', switching: true, selectedChoices: [{ group_id: 1, key_id: 10 }],
+      textOptions: { groups: [
+        group(2, [guideKey(20), guideKey(21)], { platform: 'openai', models: ['Alpha-1'] }),
+        group(3, [guideKey(30)], { platform: 'deepseek', models: ['Alpha-1'] }),
+        group(4, [guideKey(40)], { platform: 'kimi' }),
+        group(5, [guideKey(50)], { platform: 'grok' }),
+        group(6, [guideKey(60)], { platform: 'anthropic' }),
+      ] },
+    });
+  const provider = name => get('[data-provider="' + name + '"]').click();
+  const visible = () => [...window.document.querySelectorAll('.guide-option:not([hidden]) input')].map(input => input.value);
+  assert.equal(get('.guide-providers').hidden, true);
+  tab('text');
+  provider('openai');
+  key(2).value = '21';
+  key(2).dispatchEvent(new window.Event('change'));
+  provider('domestic');
+  assert.deepEqual(visible(), ['3', '4']);
+  assert.equal(get('.guide-reset-filter').hidden, false);
+  const search = get('.guide-search');
+  search.value = '  alpha-1  ';
+  search.dispatchEvent(new window.Event('input'));
+  assert.deepEqual(visible(), ['3']);
+  check(3).click();
+  assert.equal(get('[data-media=text] span').textContent, '2');
+  assert.doesNotMatch(get('.guide-options').textContent, /Alpha-1/);
+  get('.guide-reset-filter').click();
+  assert.equal(search.value, '');
+  assert.equal(visible().length, 5);
+  assert.equal(key(2).value, '21');
+  tab('image');
+  assert.ok(check(1).checked);
+  tab('text');
+  assert.equal(get('[data-provider=all]').getAttribute('aria-pressed'), 'true');
+  assert.equal(key(2).value, '21');
+  assert.equal(get('.guide-reset-filter').hidden, true);
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 10 }, { group_id: 2, key_id: 21, media_type: 'text' },
+    { group_id: 3, key_id: 30, media_type: 'text' }]]);
+  window.close();
+});
+
+test('unknown platforms use a safe local fallback and cannot add markup or control the icon path', async () => {
+  for (const surface of ['canvas', 'studio']) {
+    const { window, get } = await openGuide([group(1, [guideKey(10)], { platform: 'https://external.example/x#injected' }),
+      group(2, [], { platform: '__proto__' }), group(3, [], { platform: 'openai' })], { surface });
+    const icons = [...window.document.querySelectorAll('.guide-option use')];
+    assert.deepEqual(icons.map(icon => icon.getAttribute('href').split('#').at(-1)), ['generic', 'generic', 'openai']);
+    assert.equal(get('use[href^="https"]'), null);
+    if (surface === 'canvas') {
+      get('[data-provider=other]').click();
+      assert.equal(window.document.querySelectorAll('.guide-option:not([hidden])').length, 2);
+    } else {
+      assert.equal(get('.guide-providers').hidden, true);
+    }
+    window.close();
+  }
+});

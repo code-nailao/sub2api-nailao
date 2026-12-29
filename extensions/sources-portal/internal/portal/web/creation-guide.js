@@ -53,7 +53,7 @@ export function choices(data, surface, recommended = []) {
   }));
   const custom = !media && data.custom;
   if (custom?.enabled && custom.configured && custom.usable && custom.key) {
-    groups.push({ id: custom.group_id, custom: true, name: custom.group_name || "自定义连接",
+    groups.push({ id: custom.group_id, platform: custom.platform, custom: true, name: custom.group_name || "自定义连接",
       description: "使用你在自定义连接里保存的模型和接口。", models: custom.models, keys: [custom.key] });
   }
   const exact = groups.find(g => g.id === recent?.group && g.keys.some(key => key.id === recent.key));
@@ -82,6 +82,49 @@ function connectionBody(group, keyID) {
   return { group_id: group.id, ...(keyID ? { key_id: keyID } : { create_key: true }) };
 }
 
+// Keep these categories aligned with Main's keyGroupProviders.ts. Only the
+// configured platform determines membership, never the name or model aliases.
+const categories = [
+  { id: "all", name: "全部" },
+  { id: "anthropic", name: "Anthropic", marks: ["anthropic"] },
+  { id: "openai", name: "OpenAI", marks: ["openai"] },
+  { id: "domestic", name: "国产模型", marks: ["deepseek", "kimi"] },
+  { id: "other", name: "其他", marks: ["gemini", "grok"] },
+];
+const platformLabels = new Map([
+  ["anthropic", "Anthropic"], ["openai", "OpenAI"], ["deepseek", "DeepSeek"], ["kimi", "Kimi"],
+  ["zhipu", "智谱 GLM"], ["minimax", "MiniMax"], ["gemini", "Gemini"], ["grok", "Grok"],
+  ["antigravity", "Antigravity"], ["composite", "混合分组"], ["opencode_go", "OpenCode"],
+  ["command_code", "Command Code"], ["cline", "Cline"], ["ollama_cloud", "Ollama Cloud"],
+]);
+function groupCategory(platform) {
+  if (platform === "anthropic" || platform === "openai") return platform;
+  return ["deepseek", "kimi", "zhipu", "minimax"].includes(platform) ? "domestic" : "other";
+}
+
+function platformMark(platform) {
+  const mark = document.createElement("span");
+  mark.className = "guide-mark";
+  mark.dataset.platform = platformLabels.has(platform) ? platform : "generic";
+  mark.title = platformLabels.get(platform) || "其他平台";
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "/ops-assets/creation-platforms.svg#" + mark.dataset.platform);
+  svg.append(use);
+  mark.append(svg);
+  return mark;
+}
+
+function setGroupName(row, group) {
+  const name = row.querySelector(".guide-name b");
+  const mark = platformMark(group.platform);
+  if (group.custom && !group.platform) mark.title = "自定义连接";
+  name.append(mark, group.name);
+}
+
 // All three lists share one draft, but a group has a separate Key per use.
 // Only the confirm action sends the draft to the trusted host.
 function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType, selectedChoices, reason, preferredId, switching }) {
@@ -94,6 +137,8 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   const summary = find(".guide-credentials"), search = find(".guide-search");
   const slot = (type, id) => type + ":" + id;
   const selected = new Map(), keys = new Map();
+  const providers = find(".guide-providers");
+  let category = "all";
   const missing = [];
   for (const body of selectedChoices) {
     const type = body.media_type || "image";
@@ -127,12 +172,21 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   find(".guide-media").hidden = false;
   action("admin").textContent = "生图分组设置";
   find("#guide-title").textContent = switching ? "管理画布分组" : "选择画布分组";
-  find(".guide-intro").textContent = "可多选。每个节点单独选模型和分组，互不影响。";
+  find(".guide-intro").textContent = "可多选，每个节点单独选择模型和分组。";
   list.setAttribute("role", "group");
   summary.innerHTML = `<div class="guide-field"><strong></strong>
     <a class="guide-link" href="/keys" target="_blank" rel="noopener">管理密钥 ↗</a></div>
     <p class="guide-detail"></p>`;
   const status = summary.querySelector("strong"), detail = summary.querySelector("p");
+  const resetFilter = document.createElement("button");
+  resetFilter.type = "button";
+  resetFilter.className = "guide-link guide-reset-filter";
+  resetFilter.onclick = () => {
+    search.value = "";
+    applyCategory("all");
+    search.focus();
+  };
+  status.after(resetFilter);
   function update() {
     const rows = [...selected.values()];
     for (const tab of tabs) {
@@ -141,6 +195,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
       const count = rows.filter(body => (body.media_type || "image") === type).length;
       tab.querySelector("span").textContent = count || "";
     }
+    showHiddenCount();
     const creates = new Set(rows.filter(body => body.create_key).map(body => body.group_id)).size;
     status.textContent = rows.length ? "已选 " + rows.length + " 项" : "请选择至少一个分组";
     detail.textContent = creates ? "将为 " + creates + " 个分组各创建一把密钥，可在「API 密钥」中撤销。"
@@ -165,7 +220,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     check.value = String(group.id);
     check.checked = selected.has(id);
     check.disabled = !group.keys.length && !!group.create_blocked;
-    row.querySelector("b").textContent = group.name;
+    setGroupName(row, group);
     row.querySelector("small").textContent = group.custom ? "自定义" : suggested ? "推荐" : "";
     row.querySelector(".guide-description").textContent = group.description?.trim() || "";
     function change() {
@@ -209,15 +264,58 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   let entries = [];
   const empty = document.createElement("p");
   empty.className = "guide-media-empty";
+  function showHiddenCount() {
+    const hidden = entries.filter(({ row, id }) => row.hidden && selected.has(id)).length;
+    resetFilter.hidden = !hidden;
+    resetFilter.textContent = hidden ? "含隐藏 " + hidden + " 项 · 显示全部" : "";
+  }
+  function applyCategory(id) {
+    category = id;
+    for (const button of providers.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.provider === id));
+    }
+    filter();
+  }
+  function buildCategories() {
+    for (const { id, name, marks } of categories) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.provider = id;
+      button.setAttribute("aria-label", name);
+      const icons = document.createElement("span");
+      icons.className = "guide-provider-marks";
+      icons.setAttribute("aria-hidden", "true");
+      if (marks) icons.append(...marks.map(platformMark));
+      else icons.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor"><rect width="6" height="6" x="1" y="1" rx="1.25"/><rect width="6" height="6" x="9" y="1" rx="1.25"/><rect width="6" height="6" x="1" y="9" rx="1.25"/><rect width="6" height="6" x="9" y="9" rx="1.25"/></svg>`;
+      const count = document.createElement("span");
+      count.className = "guide-provider-count";
+      button.append(icons, name, count);
+      button.onclick = () => applyCategory(id);
+      providers.append(button);
+    }
+  }
+  function renderCategories() {
+    const counts = new Map();
+    for (const entry of entries) counts.set(entry.category, (counts.get(entry.category) || 0) + 1);
+    providers.hidden = counts.size < 2;
+    for (const button of providers.children) {
+      const id = button.dataset.provider;
+      const count = id === "all" ? entries.length : counts.get(id);
+      button.hidden = !count;
+      button.querySelector(".guide-provider-count").textContent = String(count || 0);
+    }
+  }
   function filter() {
     const query = search.value.trim().toLowerCase();
     let visible = 0;
-    for (const { row, text } of entries) {
-      row.hidden = !text.includes(query);
-      if (!row.hidden) visible++;
+    for (const entry of entries) {
+      entry.row.hidden = (category !== "all" && entry.category !== category) || !entry.text.includes(query);
+      if (!entry.row.hidden) visible++;
     }
+    list.scrollTop = 0;
+    showHiddenCount();
     empty.hidden = !!visible;
-    if (!visible) empty.textContent = entries.length ? "没有匹配的分组，请换个关键词。" :
+    if (!visible) empty.textContent = entries.length ? "没有匹配的分组，请换个关键词或类别。" :
       kind === "text" ? data.text_groups_unavailable ? "暂时读不到主站的文本模型，请刷新列表。" : "暂无可用的文本分组。请检查主站分组权限和可用的文本模型。" :
       kind === "video" ? data.can_manage ? "暂无视频分组。请在「视频分组设置」中选择分组和模型。" : "暂无可用的视频分组，请联系管理员开通。" :
       data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
@@ -236,14 +334,15 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     suggest();
     entries = groups.map(group => ({
       row: add(group, group.id === initialId && group.recommended && !group.create_blocked),
-      text: [group.name, group.description].join(" ").toLowerCase(),
+      category: groupCategory(group.platform), id: slot(kind, group.id),
+      text: [group.name, group.description, platformLabels.get(group.platform), ...(group.models || [])].join(" ").toLowerCase(),
     }));
     list.append(empty);
     search.value = "";
     search.hidden = !Object.values(catalogs).some(item => item.groups.length >= 5);
-    filter();
+    renderCategories();
+    applyCategory("all");
     update();
-    list.scrollTop = 0;
     list.querySelector("input:checked")?.closest(".guide-option").scrollIntoView({ block: "nearest" });
   }
   for (const tab of tabs) tab.onclick = () => {
@@ -251,6 +350,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     kind = tab.dataset.media;
     render();
   };
+  buildCategories();
   search.oninput = filter;
   next.onclick = () => {
     if (!selected.size) {
@@ -303,7 +403,8 @@ export function creationGuide(surface, actions) {
             <button type="button" data-media="video">视频<span></span></button>
             <button type="button" data-media="text">文本<span></span></button>
           </div>
-          <input type="search" class="guide-search" aria-label="搜索分组" placeholder="搜索分组" hidden>
+          <input type="search" class="guide-search" aria-label="搜索分组或模型" placeholder="搜索分组或模型" hidden>
+          <div class="guide-providers" role="group" aria-label="模型类别" hidden></div>
         </div>
         <div class="guide-options" role="radiogroup" aria-label="生图分组"></div>
         <div class="guide-credentials" aria-live="polite">
@@ -433,7 +534,7 @@ export function creationGuide(surface, actions) {
       radio.checked = selected === group;
       radio.value = String(group.id);
       radio.onchange = () => { selected = group; update(); };
-      label.querySelector("b").textContent = group.name;
+      setGroupName(label, group);
       const badge = label.querySelector("small");
       if (group.custom) badge.textContent = "自定义";
       else if (!group.keys.length && group.create_blocked) badge.textContent = "需检查密钥";

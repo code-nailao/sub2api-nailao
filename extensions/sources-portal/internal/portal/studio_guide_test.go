@@ -375,6 +375,9 @@ func TestStudioExplicitCreationChecksForKeysAndDoesNotRepeatUncertainWrite(t *te
 
 func TestStudioGuideListsModelsOnlyForUsableCustomConnection(t *testing.T) {
 	key := studioGuideFixtureKey(100, 32)
+	if err := json.Unmarshal([]byte(`{"group":{"name":"Custom","platform":"openai"}}`), &key); err != nil {
+		t.Fatal(err)
+	}
 	s := setupStudioGuide(t, func(r *http.Request) (*http.Response, error) {
 		return studioGuidePage(r, []studioKey{key})
 	})
@@ -389,15 +392,33 @@ func TestStudioGuideListsModelsOnlyForUsableCustomConnection(t *testing.T) {
 		response := request(s, http.MethodGet, "/api/studio/guide", "", "fixture-user", s.PublicOrigin)
 		var out struct {
 			Custom struct {
-				Usable bool     `json:"usable"`
-				Models []string `json:"models"`
+				Usable   bool     `json:"usable"`
+				Models   []string `json:"models"`
+				Platform string   `json:"platform"`
 			} `json:"custom"`
 		}
 		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &out) != nil || out.Custom.Usable != usable {
 			t.Fatal("unexpected custom connection state")
 		}
+		if (usable && out.Custom.Platform != "openai") || (!usable && out.Custom.Platform != "") {
+			t.Fatal("only a usable custom connection should expose its platform")
+		}
 		if (usable && !slices.Equal(out.Custom.Models, binding.Models)) || (!usable && out.Custom.Models != nil) {
 			t.Fatal("guide model list did not follow saved connection availability")
+		}
+	}
+}
+
+func TestStudioGuidePlatformSprite(t *testing.T) {
+	s := testServer(t, "user")
+	sprite := request(s, http.MethodGet, "/ops-assets/creation-platforms.svg", "", "", "")
+	if sprite.Code != 200 || sprite.Header().Get("Content-Type") != "image/svg+xml" ||
+		!strings.Contains(sprite.Header().Get("Cache-Control"), "private") || !strings.Contains(sprite.Body.String(), `<symbol id="generic"`) {
+		t.Fatal("missing local platform marks")
+	}
+	for _, path := range []string{"/ops-assets/creation-guide.js", "/api/canvas/guide", "/api/studio/guide"} {
+		if got := request(s, http.MethodGet, path, "", "", ""); got.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected cache policy on %s", path)
 		}
 	}
 }
