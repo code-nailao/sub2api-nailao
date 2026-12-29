@@ -149,6 +149,7 @@ type usageLogBestEffortWriter interface {
 
 // postUsageBillingParams 统一扣费所需的参数
 type postUsageBillingParams struct {
+	Evidence                       *UsageEvidence
 	DeepSeekTools                  *DeepSeekToolUsage
 	UpstreamRejectionReservationID string
 
@@ -380,6 +381,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
+		Evidence:                       p.Evidence,
 		RequestID:                      requestID,
 		APIKeyID:                       p.APIKey.ID,
 		UserID:                         p.User.ID,
@@ -411,6 +413,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	if p.SimpleModeKeyRateLimitOnly {
+		cmd.Evidence = nil // Rate-limit counters alone do not confirm a bill.
 		if p.Cost.ActualCost > 0 && p.APIKey.HasRateLimits() {
 			cmd.APIKeyRateLimitCost = p.Cost.ActualCost
 		}
@@ -975,7 +978,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	if result.FixedUpstreamRequestTier == "" && account != nil && account.Platform == PlatformOpenAI && account.Type == AccountTypeAPIKey {
 		result.FixedUpstreamRequestTier = RequestSpeedServiceTierFromContext(ctx)
 	}
-	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
+	tier := ApplyForwardServiceTierBillingResolution(result)
+	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, tier)
+	reportedTokens := result.Usage.billingUsageTokens()
 
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
@@ -1064,6 +1069,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	requestID := usageLog.RequestID
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
+		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false),
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,

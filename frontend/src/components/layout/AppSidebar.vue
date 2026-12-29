@@ -130,6 +130,21 @@
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
           </router-link>
         </template>
+        <a
+          v-if="isAdmin && section === sections[0] && privateConsoleLink"
+          :href="privateConsoleLink"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+          class="sidebar-link mb-1"
+          :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
+          :aria-label="t('nav.privateConsole')"
+          :title="sidebarCollapsed ? t('nav.privateConsole') : undefined"
+          @click="closeMobile"
+        >
+          <Icon name="externalLink" size="md" aria-hidden="true" />
+          <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }">{{ t('nav.privateConsole') }}</span>
+        </a>
       </div>
     </nav>
 
@@ -174,6 +189,7 @@ import { settingsReaderKey } from '@/features/sources/console/settingsRead'
 import { useSupportModes } from '@/features/sources/console/supportModes'
 import { useTeams } from '@/features/sources/teams/state'
 import ConsoleSearch from '@/features/sources/console/ConsoleSearch.vue'
+import { usePrivateConsoleLink } from '@/features/sources/console/usePrivateConsoleLink'
 import SidebarBalance from '@/features/sources/console/SidebarBalance.vue'
 import AdminSidebarMetrics from '@/features/sources/console/AdminSidebarMetrics.vue'
 import type { CustomMenuItem } from '@/types'
@@ -249,6 +265,7 @@ watch(desktop, isDesktop => {
   if (isDesktop && mobileOpen.value) closeMobile()
 })
 const isAdmin = computed(() => authStore.isAdmin)
+const privateConsoleLink = usePrivateConsoleLink()
 const sidebarRef = ref<HTMLElement | null>(null)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 const showAdminMetrics = computed(() => isAdmin.value && !sidebarCollapsed.value && (desktop.value || mobileOpen.value))
