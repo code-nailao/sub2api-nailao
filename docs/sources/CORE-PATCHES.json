@@ -19166,8 +19166,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "5db67e52e873f8c55a2c474a63982112fa49672a02d7e57850e345e995c473c6",
-      "reason": "Verifies isolated schedule actions, races, receipts, field preservation and page recovery against PostgreSQL. Loads existing expiry and cooldown fields in the shared fixture."
+      "sha256": "51c633d222fd5f36d581796bcecaf8732c2719b0132f1dd08615aabf1a2b3312",
+      "reason": "Verifies isolated schedule actions, races, receipts, field preservation and page recovery against PostgreSQL. Loads existing expiry and cooldown fields in the shared fixture. Includes the optional probe metering table in isolated batch integration coverage."
     },
     {
       "path": "backend/internal/service/sources_account_probe_bulk_test.go",
@@ -19210,13 +19210,37 @@
       "reason": "Validates independent blank and final messages, reasoning identities and positions, lifecycle snapshots and terminal output."
     },
     {
+      "path": "backend/internal/service/sources_account_probe_meter.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "c79c1b67a54b7004757c4ab419c7255312498e7950a84d170b13b1957f73d050",
+      "reason": "Reads bounded final usage counts without retaining raw payloads or inferring missing cache fields."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_meter_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "918074505ebe9cabc015a4163bbe41f05b74e72a6b80ed570dc7c5f0d8699b0a",
+      "reason": "Checks validation of inclusive counts, optional cache details, duplicate fields, numeric boundaries and malformed input."
+    },
+    {
+      "path": "backend/internal/service/sources_account_probe_usage_test.go",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "f93f3c41489506c7b171ce3237cedb4d7c95c720706c28c280eb2975d1126a48",
+      "reason": "Exercises terminal-only extraction across supported synthetic probe streams, including conflicting and interrupted completions."
+    },
+    {
       "path": "backend/internal/service/sources_account_probe_plans.go",
       "features": [
         "account_operations",
         "account_quality_probes"
       ],
-      "sha256": "e77dfd90c17040ed89699cfbfddaad00a43a08f2d773bc299cfa37cf9c2fa144",
-      "reason": "Protects account plan edits and unknown-result review, enforcing group enrollment settings on activation. Rechecks scheduling eligibility inside the write transaction, protecting plan enrollment and unknown-result review. Allows reviewing individual timeout failures without changing plan state. Carries a stable cutoff across due pages. Shares the paid probe stop and revision fence across manual and operational scheduling changes."
+      "sha256": "97c0837792bc32b871bcb793db34463dfbf39d4a7f9a35de8910dbc377dc7e3d",
+      "reason": "Protects account plan edits and unknown-result review, enforcing group enrollment settings on activation. Rechecks scheduling eligibility inside the write transaction, protecting plan enrollment and unknown-result review. Allows reviewing individual timeout failures without changing plan state. Carries a stable cutoff across due pages. Shares the paid probe stop and revision fence across manual and operational scheduling changes. Loads only validated counts for the original probe run, account and start instant."
     },
     {
       "path": "backend/internal/service/sources_account_probe_pools.go",
@@ -19248,8 +19272,8 @@
         "account_operations",
         "account_quality_probes"
       ],
-      "sha256": "22b40e0e6e7d97ad44e46aee8edc719a187c3fc5a207a29054cc295f3f49ddbb",
-      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay. Fences scheduled probe claims against concurrent routing stops and preserves the result of a previously accepted request. Counts dispatched timeouts as failures for matching routing guards while leaving subsequent draws eligible. Includes HTTP 408 and 504 in the same failure streak as local timeouts. Rechecks hard stops and temporary windows under lock and defers eligible plans without consuming a draw. Associates eligible admission evidence with a native probe claim before dispatch."
+      "sha256": "ecff44383bad9bcabc4f4bbeb891fe0fa521396d5da0a94eb56bcc7cbb649cf1",
+      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay. Fences scheduled probe claims against concurrent routing stops and preserves the result of a previously accepted request. Counts dispatched timeouts as failures for matching routing guards while leaving subsequent draws eligible. Includes HTTP 408 and 504 in the same failure streak as local timeouts. Rechecks hard stops and temporary windows under lock and defers eligible plans without consuming a draw. Associates eligible admission evidence with a native probe claim before dispatch. Saves validated counts once on the final grade and isolates optional metering errors from scheduling."
     },
     {
       "path": "backend/internal/service/sources_account_probe_scheduling.go",
@@ -19272,16 +19296,16 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "051228fe12b8109e61c387d98f7d7acd7440cdcb93c49d40d9d6f84e4c45bc15",
-      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers. Uses delivery evidence to avoid freezing probes known not to have been sent."
+      "sha256": "8b51f0fb23176b95785edb47dd245e6c9023be5e41d6299e76cc65f3b4fe2257",
+      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers. Uses delivery evidence to avoid freezing probes known not to have been sent. Publishes the optional usage snapshot only for a completed safe answer."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream.go",
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "8521441d1a09769e885c60e579fc71e23a06970e33704c3602dd32093a6496e5",
-      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response. Accepts only type-only client heartbeats before tracking Responses state."
+      "sha256": "fb5d8fcaf30df41b7a4911bdb364707b436d8c034c450921ea1b1e8b2c2e98da",
+      "reason": "Validates text snapshots and message boundaries. Requires an identified stream and complete assistant snapshot after an exact queued silence marker. Selects scoped Responses content validation when multiple text blocks are present and keeps existing single-block, queued and independent padding checks. Resets scoped state only when the existing placeholder identity exception accepts a replacement response. Accepts only type-only client heartbeats before tracking Responses state. Accepts final Responses usage and unambiguous post-stop Chat usage without changing grading."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream_test.go",
@@ -19305,8 +19329,8 @@
         "account_quality_probes",
         "account_operations"
       ],
-      "sha256": "175f01cdc70e209549a7fef923e40cb3a3846c6bb8c3fe694c0862a8c670dd83",
-      "reason": "Validates administrator question banks, normalizes answer boundaries and exposes local model choices. Connects native probe claims to admission checks."
+      "sha256": "a5c462a9763078a9c273cdcc972824d679e2f16af1612c979b98c81cad6fbdca",
+      "reason": "Validates administrator question banks, normalizes answer boundaries and exposes local model choices. Connects native probe claims to admission checks. Exposes optional upstream token counts on the administrative history record."
     },
     {
       "path": "backend/internal/service/sources_account_quality_batch.go",
@@ -19329,8 +19353,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "05134a80320893e8a4336680897705420a9e99b10d164512d9b0766d41f309d9",
-      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery. Checks the next scheduled draw after a proven unsent attempt and prevents duplicate dispatch."
+      "sha256": "6da87cc444bb33dfe46efaab55af5261eaf2becf19cfe5804fce2dc9c7af1725",
+      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery. Checks the next scheduled draw after a proven unsent attempt and prevents duplicate dispatch. Checks independent probe metering, write failures, replay, rotation and unchanged customer usage."
     },
     {
       "path": "backend/internal/service/sources_account_quality_visibility.go",
@@ -19379,6 +19403,14 @@
       ],
       "sha256": "ee927f3feb69c717a7bfe90092101dce0bce3841f49e181665d86393c772ee12",
       "reason": "Adds an indexed change history and transactional post-update trigger for real base multiplier edits. Does not infer or backfill history."
+    },
+    {
+      "path": "backend/migrations/320_sources_account_probe_usage.sql",
+      "features": [
+        "account_quality_probes"
+      ],
+      "sha256": "a7566aa386b11afff1ffdff6f830e0d802e283b09bfb60811518acb8aa14769c",
+      "reason": "Adds separate numeric probe metering retained independently of short-lived question snapshots."
     },
     {
       "path": "backend/migrations/306_sources_account_probes.sql",
@@ -19497,8 +19529,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "1355969126a675a8ec7efaa3086f0f203766131d6f1455ad67f3d222ead911ec",
-      "reason": "Shows sanitized explanations and binds single-click review to the selected immutable run. Shows failed timeouts and optional per-run charge review. Restricts optional timeout review to local failures. Displays durations truncated to zero milliseconds as sub-millisecond."
+      "sha256": "70b8471aa22f6d9ed83c8edd5acb33066c247dd1cb7d47e206507ad22d18f8af",
+      "reason": "Shows sanitized explanations and binds single-click review to the selected immutable run. Shows failed timeouts and optional per-run charge review. Restricts optional timeout review to local failures. Displays durations truncated to zero milliseconds as sub-millisecond. Shows upstream token counts only in expanded administrator history and keeps absent cache counts unknown."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
@@ -19561,8 +19593,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "cb9bfc9f73190c6f31e5718de2b2f32342378523e3915acb836191f2bff67756",
-      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions. Tests the scheduling interlock, manual use, historical access and preserved review and hold controls. Checks optional timeout review and failure streak wording. Checks HTTP timeout verdicts and rejects stale review events for those rows. Checks the displayed eligibility time against the saved plan. Checks unsent history without review or retry and sub-millisecond duration."
+      "sha256": "5384f3fcfd17aff9964aa7b8e09a1dc747975179be406a25399ffca43641bc10",
+      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions. Tests the scheduling interlock, manual use, historical access and preserved review and hold controls. Checks optional timeout review and failure streak wording. Checks HTTP timeout verdicts and rejects stale review events for those rows. Checks the displayed eligibility time against the saved plan. Checks unsent history without review or retry and sub-millisecond duration. Checks metering visibility, missing counters, explicit zero and locale changes."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
@@ -19625,8 +19657,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "310d702fa1c465549e094022416495cae38ecc6f7dc68dbda40ae661f50f7c08",
-      "reason": "Defines grouped batch requests, preview receipts, per-row metric status and the manual probe deadline. Types the optional timeout marker in list summaries. Allows upstream HTTP timeout codes in recent outcomes. Provide the metrics-only batch request and typed per-row sampling and visibility fields. Sends and validates typed metrics window fields."
+      "sha256": "c92f5904302a7041c7f2881e6f51abf173e0af27e6ff5c0b53aae0f1e6ad7203",
+      "reason": "Defines grouped batch requests, preview receipts, per-row metric status and the manual probe deadline. Types the optional timeout marker in list summaries. Allows upstream HTTP timeout codes in recent outcomes. Provide the metrics-only batch request and typed per-row sampling and visibility fields. Sends and validates typed metrics window fields. Types optional upstream probe usage independently of account quality metrics."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeBank.ts",
@@ -19657,8 +19689,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "4d5818acc38045d58d95dc918c191980a4e934548782846da47761ea3e894af5",
-      "reason": "Localizes direct actions, in-place cost estimates, failure and recovery messaging. Explains the account scheduling prerequisite for probe and isolation controls in both languages. Describes consecutive wrong answers or timeouts as failures. Specifies the HTTP timeout codes included in isolation. Explains the scan cadence and skipped slots."
+      "sha256": "8d7051976fbd00e4250f3de923a6c609c89846d36aceaeac98566099262dcd9b",
+      "reason": "Localizes direct actions, in-place cost estimates, failure and recovery messaging. Explains the account scheduling prerequisite for probe and isolation controls in both languages. Describes consecutive wrong answers or timeouts as failures. Specifies the HTTP timeout codes included in isolation. Explains the scan cadence and skipped slots. Adds bilingual labels and inclusive-input guidance for probe token counts."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probePending.css",

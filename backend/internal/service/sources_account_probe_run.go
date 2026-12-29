@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"slices"
 	"strings"
@@ -254,6 +255,7 @@ func (s *AccountQualityService) claim(ctx context.Context, a *Account, pool []in
 }
 
 func gradeProbe(r *ProbeRun, obs AccountProbeObservation) {
+	r.Usage = nil
 	r.ActualModel = obs.Model
 	r.Format = obs.Format
 	r.FirstTokenMS = obs.FirstTokenMS
@@ -278,6 +280,9 @@ func gradeProbe(r *ProbeRun, obs AccountProbeObservation) {
 			r.Status = "passed"
 		default:
 			r.Status = "incorrect"
+		}
+		if r.Output != "" && obs.Usage != nil && obs.Usage.valid() {
+			r.Usage = obs.Usage
 		}
 	}
 }
@@ -362,6 +367,14 @@ func (s *AccountQualityService) finish(ctx context.Context, c *probeClaim, obs A
 	if n != 1 {
 		return nil, errProbeConflict
 	}
+	// Bind only to the successful running -> final transition. The compact
+	// meter survives question history rotation, without storing answers,
+	// upstream response IDs or charging the user.
+	if r.Usage != nil {
+		if err = saveProbeUsage(ctx, tx, r); err != nil {
+			return nil, err
+		}
+	}
 	// Retire manual operation keys in the same transaction as deleting the
 	// snapshot. A scheduled request is already fenced by revision/next_run_at.
 	_, err = tx.ExecContext(ctx, `WITH retired AS (
@@ -382,6 +395,30 @@ func (s *AccountQualityService) finish(ctx context.Context, c *probeClaim, obs A
 		s.invalidateRouting()
 	}
 	return r, nil
+}
+
+// A row-level meter error cannot invalidate a finished answer or change the
+// isolation decision. A broken transaction still follows the usual error path.
+func saveProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun) error {
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT store_probe_usage"); err != nil {
+		return err
+	}
+	u := run.Usage
+	_, err := tx.ExecContext(ctx, `INSERT INTO sources_account_probe_usage
+        (run_id,account_id,started_at,model,format,input_tokens,output_tokens,total_tokens,
+         cache_read_tokens,cache_write_tokens)
+        SELECT id,account_id,started_at,actual_model,format,$2,$3,$4,$5,$6
+        FROM sources_account_probe_runs WHERE id=$1`,
+		run.ID, u.InputTokens, u.OutputTokens, u.TotalTokens, u.CacheReadTokens, u.CacheWriteTokens)
+	if err != nil {
+		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT store_probe_usage"); rollbackErr != nil {
+			return rollbackErr
+		}
+		run.Usage = nil
+		slog.WarnContext(ctx, "probe.usage_write_failed")
+	}
+	_, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT store_probe_usage")
+	return err
 }
 
 func pauseUncertainProbe(ctx context.Context, tx *sql.Tx, id int64) error {

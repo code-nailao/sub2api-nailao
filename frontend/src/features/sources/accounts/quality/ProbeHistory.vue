@@ -2,6 +2,7 @@
 import { ref, useId, watch } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
 import { cancelDisclosure, collapseHeight, disposeDisclosure, expandHeight } from '@/features/sources/key-settings/disclosureMotion'
+import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import type { ProbeRun } from './api'
 import { failedTimeout, localTimeout, probeDiagnostic, timeoutHint, timeoutLabel } from './probeDiagnostics'
@@ -16,6 +17,7 @@ const props = defineProps<{
   loading: boolean
 }>()
 const emit = defineEmits<{ refresh: []; review: [runId: number] }>()
+const auth = useAuthStore()
 const { tr, locale } = useProbeText()
 const uid = useId()
 const vDisposeDisclosure = { beforeUnmount: disposeDisclosure }
@@ -26,6 +28,10 @@ watch(() => props.runs, rows => {
 const tone = {
   running: 'text-muted', passed: 'text-success', incorrect: 'text-error', error: 'text-warning', unknown: 'text-warning'
 } satisfies Record<ProbeRun['status'], string>
+const usageFields = ['input_tokens', 'output_tokens', 'total_tokens', 'cache_read_tokens', 'cache_write_tokens'] as const
+function tokens(value?: number) {
+  return value != null && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString(locale.value) : '—'
+}
 function ms(value: number | null) {
   return value == null ? '—' : value + ' ms'
 }
@@ -79,7 +85,7 @@ function ms(value: number | null) {
         >
           <!-- A stable, unpadded node can reverse at any height. The divider stays on the row. -->
           <div v-show="expanded === row.id" :id="uid + '-run-' + row.id" v-dispose-disclosure :inert="expanded !== row.id || undefined">
-            <div class="space-y-3 p-3 [overflow-wrap:anywhere] sm:p-4">
+            <div class="history-detail space-y-3 p-3 [overflow-wrap:anywhere] sm:p-4">
               <div v-if="row.id === reviewId || (localTimeout(row) && !row.reviewed_at)" class="flex flex-wrap items-center justify-between gap-2">
                 <p :id="uid + '-review-' + row.id" class="min-w-40 flex-1 text-xs leading-5 text-muted">{{ tr('reviewMessage') }}</p>
                 <button type="button" class="btn btn-secondary btn-sm ml-auto" :disabled="disabled || !canReview?.(row) || expanded !== row.id"
@@ -93,6 +99,14 @@ function ms(value: number | null) {
                 <div><dt>{{ tr('format') }}</dt><dd>{{ row.format || '—' }}</dd></div>
                 <div><dt>{{ tr('ttft') }}</dt><dd>{{ ms(row.first_token_ms) }}</dd></div>
                 <div><dt>{{ tr('duration') }}</dt><dd>{{ row.duration_ms === 0 ? '< 1 ms' : ms(row.duration_ms) }}</dd></div>
+              </dl>
+              <dl v-if="auth.isAdmin && expanded === row.id && row.usage"
+                class="history-usage flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums sm:gap-x-5"
+                :aria-label="tr('usage.hint')" :title="tr('usage.hint')">
+                <div v-for="key in usageFields" :key="key" class="flex items-baseline gap-1">
+                  <dt class="text-muted">{{ tr('usage.' + key) }}</dt>
+                  <dd class="font-medium text-highlighted">{{ tokens(row.usage[key]) }}</dd>
+                </div>
               </dl>
               <div class="space-y-1 border-t border-default pt-3">
                 <p class="text-xs leading-5 text-muted">
@@ -149,6 +163,11 @@ function ms(value: number | null) {
   .history-row { grid-template-columns: minmax(0, 1fr) auto 1rem; padding: .75rem; gap: .25rem .5rem; }
   .history-row time { font-size: 12px; }
   .history-row .indicator { grid-column: 3; grid-row: 1 / 3; }
+}
+.history-detail { container: probe-detail / inline-size; }
+@container probe-detail (max-width: 17.5rem) {
+  .history-usage { column-gap: .375rem; font-size: 11px; letter-spacing: -.025em; }
+  .history-usage > div { gap: .125rem; }
 }
 @media (max-width: 460px) {
   .history-row { grid-template-columns: minmax(0, 1fr) 1rem; }

@@ -17,6 +17,7 @@ import (
 // AccountProbeObservation contains no upstream diagnostics. Output is populated
 // only after an unambiguous completion; never grade a prefix of a failed stream.
 type AccountProbeObservation struct {
+	Usage        *ProbeUsage
 	Format       string
 	Model        string
 	Output       string
@@ -224,6 +225,9 @@ func (obs *AccountProbeObservation) readProbeResponse(ctx context.Context, start
 		obs.ErrorCode = "unsafe_output"
 	default:
 		obs.Output = answer
+		// Parsing a complete answer and parsing its meter are independent.
+		// Never publish a partial count when the stream failed to terminate.
+		obs.Usage = stream.usage
 		if obs.FirstTokenMS == nil {
 			ms := time.Since(started).Milliseconds()
 			obs.FirstTokenMS = &ms
