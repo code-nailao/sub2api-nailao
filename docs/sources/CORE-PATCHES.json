@@ -1278,6 +1278,14 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that task ids are routed by the configured prefix."
     },
     {
+      "path": "backend/internal/handler/sources_private_console.go",
+      "features": [
+        "private_console_link"
+      ],
+      "sha256": "d3df98898590d83936fb295ad7d9b33b67eb5dbd825386c17eca1a24c7ae5713",
+      "reason": "Returns a non-cacheable, validated HTTPS console link only for the configured current administrator. Keeps it out of persisted profiles and public settings. Allows only the canonical HTTPS IPv4 loopback root with an explicit unprivileged port as an exception to the DNS policy."
+    },
+    {
       "path": "backend/internal/handler/sources_responses_size_test.go",
       "features": [
         "responses_stream_limits"
@@ -2801,6 +2809,14 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds manual ordering of V1 channel monitors through a sort_order column with a stable list order, append-on-create and a transactional batch reorder, which changes the Ent schema and generated code and adds a migration. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Registers full-administrator GET/PUT routes for the independent model-plaza reference-price document; existing billing routes and policies are unchanged. It also routes the read-only wallet overview endpoint and the overview display-name rename. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Registers the separate capacity summary under the existing administrator authentication guard. Registers the read-only site activity route inside the administrator dashboard group. Register support operations behind administrative authentication and compliance checks. Adds a read-only view of current capability results at the existing administrator account test path. Binds the optional diagnostic resolver only to the authenticated admin usage list. Registers the account quality, bank and schedule endpoints under existing admin authentication. Registers authenticated group visibility endpoints for probe and metric settings. Mounts authenticated console and administrator team actions with the existing session, verification and cache services. Registers operations inside the authenticated and audited administrator route group. Registers the metrics-only account read behind the existing admin middleware."
     },
     {
+      "path": "backend/internal/server/routes/auth.go",
+      "features": [
+        "private_console_link"
+      ],
+      "sha256": "f6f35f81c6d0d57fd0d9d0eb11fff224e98ae516ae3682c7f6708a3509d9ea6e",
+      "reason": "Mounts the optional console link on the JWT-authenticated group with the existing account checks and rate limiter."
+    },
+    {
       "path": "backend/internal/server/routes/gateway.go",
       "features": [
         "api_key_smart_routing",
@@ -2860,6 +2876,14 @@
         "deepseek_image_search"
       ],
       "reason": "Covers one ingress rejection on the actual Chat and standalone tool routes, allowed OCR and ASR uploads, and tool eligibility and size checks before prereading. Verifies that reserved standalone labels are rejected by actual DeepSeek Chat, Responses, Codex Responses, Messages and token-count routes with the appropriate 404 format and endpoint guidance, and that normal models and other platforms retain existing ingress handling. Exercises image input, long text and conflicting nested keys through the real gateway middleware."
+    },
+    {
+      "path": "backend/internal/server/routes/sources_private_console_test.go",
+      "features": [
+        "private_console_link"
+      ],
+      "sha256": "12e6ff9c4430c1552061153ebe9453dcca901b16aa1e7493824f35863244cb4a",
+      "reason": "Exercises console link isolation and revocation with signed test sessions, invalid settings, role changes and disabled accounts. Checks both loopback port boundaries, administrator isolation, invalid address forms and existing DNS behavior."
     },
     {
       "path": "backend/internal/server/routes/upstream_rejection_user_routes_test.go",
@@ -6512,6 +6536,7 @@
         "local_theme_preferences",
         "media_engine_native_boundary",
         "model_plaza_model_first",
+        "private_console_link",
         "sources_support",
         "sources_support_modes",
         "sources_ui_v2",
@@ -6521,8 +6546,8 @@
         "user_console_navigation_and_keys",
         "user_console_order_history"
       ],
-      "sha256": "d56ed070a3fef22beb0411a25505e69fab2021cf63cb4b61e4ef118dc4c77c2f",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent. Keep the rail mounted, synchronize search, active link and drawer with route changes and coalesce cold settings reads. Expose role-appropriate ticket and billing destinations in the existing sidebar. Use the existing site artwork for management and custom destinations, keep author-provided icons first and reserve Lucide for new billing and support entries. Omit disabled personal links from navigation and search without hiding staff tools. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Uses the embedded plaza and channel status switches in simple mode without restoring duplicate legacy links or changing the full sidebar order. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation. Links the operations workspace alongside the existing wallet overview."
+      "sha256": "598f4b317e690ebc1ce0292320fc012a694002a366823184a9f7901ca48069a7",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Renders the model plaza model-first: one row per model across groups, a group-rate lens built from the existing public /api/v1/model-plaza payload, and client-side CSV/API export. Upstream plaza components and the backend stay unchanged; only the route entry and one sidebar item point at the Sources page. It also links the read-only upstream balance overview page. Provides the account menu target in the rail and mobile drawer, groups and searches authorized links, and keeps the active destination clear of the footer. Hides the batch image shortcut and its access query while retaining the existing route. The balance card follows order history visibility, while the recharge shortcut respects the balance payment switch. Mounts the version badge only for administrators and passes grouped, authorized links to a search dialog in both sidebar widths. Displays admin operations directly after the dashboard and groups personal entries at the same level as user navigation. Preserves role filters and tour targets, and indexes authorized child pages by parent label. Keeps the drawer expanded independently of the desktop rail, prevents focus on hidden links and lets Escape dismiss the drawer after nested menus. Applies the saved management and user orders to authorized links before building the sidebar and matching search results. Shows site-wide counters only for administrators using an expanded rail or open mobile drawer. Prefer existing Sources glyphs and explicitly configured artwork in navigation and search, with separate fallbacks for known workspace destinations. Share the pending settings read with the parent. Keep the rail mounted, synchronize search, active link and drawer with route changes and coalesce cold settings reads. Expose role-appropriate ticket and billing destinations in the existing sidebar. Use the existing site artwork for management and custom destinations, keep author-provided icons first and reserve Lucide for new billing and support entries. Omit disabled personal links from navigation and search without hiding staff tools. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Uses the embedded plaza and channel status switches in simple mode without restoring duplicate legacy links or changing the full sidebar order. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation. Links the operations workspace alongside the existing wallet overview. Shows the authorized console link in the administrator sidebar as a separate window with no opener or referrer."
     },
     {
       "path": "frontend/src/components/layout/__tests__/AppSidebar.operations.spec.ts",
@@ -6532,14 +6557,15 @@
         "console_history_access",
         "console_sidebar_order",
         "media_engine_native_boundary",
+        "private_console_link",
         "sources_support",
         "sources_ui_v2",
         "team_collaboration",
         "team_funds_recovery",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "994cf0c97d5b998efbef89e327695b933537215e516eed1ea5b5f904c0da36b0",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence. Test support links and role-appropriate active menu states. Check the circuit mark in search and collapsed mode, site overrides, isolated external links, and restored administrative icons. Tests the following behavior. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation."
+      "sha256": "276ee5e964d6d4ac57967c0a9ea8a21bb54126f6aaf974394dd4211659b4b7c1",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence. Test support links and role-appropriate active menu states. Check the circuit mark in search and collapsed mode, site overrides, isolated external links, and restored administrative icons. Tests the following behavior. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation. Checks external link safety, account changes, late responses, logout and periodic revalidation in the mounted sidebar. Verifies canonical loopback links, rejected aliases and paths, and unchanged DNS navigation."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -7304,6 +7330,7 @@
         "console_history_access",
         "local_theme_preferences",
         "media_engine_native_boundary",
+        "private_console_link",
         "sources_credits",
         "sources_invoice_options",
         "sources_support",
@@ -7311,8 +7338,8 @@
         "team_collaboration",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "a01cf97e0717a6f09565d317a1d6b90ff511d3cfa1eb613dd49f75544a61ea8c",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles."
+      "sha256": "7cc0ba92d8896d3c326266e0b146b8f3e929e58bd16353959ec281e0e8e9697b",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -7507,6 +7534,7 @@
         "console_history_access",
         "local_theme_preferences",
         "media_engine_native_boundary",
+        "private_console_link",
         "sources_credits",
         "sources_invoice_options",
         "sources_support",
@@ -7514,8 +7542,8 @@
         "team_collaboration",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "1889d40ff926afe3bfee7f187a7c29a5d03f7fbe55e273edf0c9fed3f3ae0216",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles."
+      "sha256": "270bd8c2c2711ce332def585a75c67c3ffc037a1692d114ec442d8643dea5f3f",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -10412,6 +10440,14 @@
       ],
       "sha256": "d11d92d6e151b553bb322b62935e225417fc384047b560c874152dacd5d8fd82",
       "reason": "Reads paginated redemption history on demand, masks voucher previews and protects the current page against stale results. Show invoice adjustments without code management controls in the personal history list. Combines payment, redemption and balance history within the same workspace, retaining confirmed panels during asynchronous updates and displaying amounts to cents. Exposes the confirmed redemption count for the narrow order toolbar."
+    },
+    {
+      "path": "frontend/src/features/sources/console/usePrivateConsoleLink.ts",
+      "features": [
+        "private_console_link"
+      ],
+      "sha256": "086bf8108e2af79711fd5bd7928a8004f375082603a05f1cdb00330c1a72a66e",
+      "reason": "Reads the private link only for a signed-in administrator, checks the destination, and discards stale or failed reads without persisting the address. Requires exact browser serialization for the HTTPS loopback root to reject numeric host aliases and noncanonical ports."
     },
     {
       "path": "frontend/src/features/sources/console/useRedeemHistoryDisplay.ts",

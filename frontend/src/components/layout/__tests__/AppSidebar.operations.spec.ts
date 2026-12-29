@@ -3,6 +3,7 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import type { CustomMenuItem, SidebarOrder } from '@/types'
 import { sidebarDraft } from '@/features/sources/console/sidebarOrder'
+import apiClient from '@/api/client'
 import AppSidebar from '../AppSidebar.vue'
 
 const customMenuItems: CustomMenuItem[] = [
@@ -25,7 +26,7 @@ const state = reactive({
     },
     toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed }, setMobileOpen: vi.fn(),
   },
-  auth: { isAdmin: true, isSimpleMode: true, user: null as { id: number } | null },
+  auth: { token: null as string | null, isAdmin: true, isSimpleMode: true, user: null as { id: number } | null },
   admin: { opsMonitoringEnabled: true, paymentEnabled: false, adminSidebarOrder: {} as SidebarOrder, customMenuItems, fetch: vi.fn() },
 })
 
@@ -99,6 +100,117 @@ beforeEach(() => {
   state.admin.opsMonitoringEnabled = true
 })
 afterEach(() => { wrapper?.unmount(); vi.clearAllMocks(); vi.restoreAllMocks() })
+
+describe('private console link', () => {
+  const url = 'https://console.example.test/tools/'
+  const selector = 'a[aria-label="nav.privateConsole"]'
+
+  function signIn(id: number) {
+    state.auth.user = { id }
+    state.auth.token = crypto.randomUUID()
+    localStorage.setItem('auth_token', state.auth.token)
+    localStorage.setItem('auth_user', JSON.stringify(state.auth.user))
+  }
+
+  beforeEach(() => signIn(1))
+  afterEach(() => {
+    vi.useRealTimers()
+    state.auth.token = null
+    localStorage.removeItem('auth_token')
+    localStorage.removeItem('auth_user')
+  })
+
+  it.each([url, 'https://console.example.test:443/tools/', 'https://127.0.0.1:1024/', 'https://127.0.0.1:65535/'])(
+    'opens the exact authorized link without credentials, opener or referrer (%s)', async url => {
+      const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url } })
+      render()
+      await flushPromises()
+      expect(get).toHaveBeenCalledWith('/auth/private-console-link', { signal: expect.any(AbortSignal) })
+      const link = wrapper.get(selector)
+      expect(link.attributes()).toMatchObject({
+        href: url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
+      })
+      expect(localStorage.getItem('auth_user')).not.toContain(url)
+      state.app.sidebarCollapsed = true
+      await nextTick()
+      expect(link.attributes('title')).toBe('nav.privateConsole')
+      expect(link.classes()).toContain('sidebar-link-collapsed')
+      state.auth.isAdmin = false
+      await nextTick()
+      expect(wrapper.find(selector).exists()).toBe(false)
+    })
+
+  it('never asks for a link for a regular user', async () => {
+    state.auth.isAdmin = false
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url } })
+    render()
+    await flushPromises()
+    expect(get).not.toHaveBeenCalled()
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
+
+  it.each([undefined, 'javascript:void(0)', 'http://console.test', 'https://user@console.test',
+    url + '?secret', url + '#fragment', url + '%0a', url + '../', '//console.test', 'https://bad..test', 'https://console.localhost'])(
+    'hides an absent or unsafe response (%s)', async value => {
+      vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url: value } })
+      render()
+      await flushPromises()
+      expect(wrapper.find(selector).exists()).toBe(false)
+    })
+
+  it.each([
+    'https://127.0.0.1/', 'https://127.0.0.1:443/', 'https://127.0.0.1:1023/',
+    'https://127.0.0.1:65536/', 'https://127.0.0.1:01024/', 'https://127.0.0.1:1024',
+    'http://127.0.0.1:1024/', 'HTTPS://127.0.0.1:1024/', 'https://user@127.0.0.1:1024/',
+    'https://127.0.0.2:1024/', 'https://[::1]:1024/', 'https://192.0.2.1:1024/',
+    'https://127.1:1024/', 'https://0177.0.0.1:1024/', 'https://127.0.0.1.:1024/',
+    'https://0x7f000001:1024/', 'https://2130706433:1024/', 'https://localhost:1024/',
+    ...['/', 'tools', './', '%2f', '?', '?next=other', '#', '#fragment'].map(suffix => 'https://127.0.0.1:1024/' + suffix),
+  ])('rejects noncanonical or unsafe local destinations (%s)', async value => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url: value } })
+    render()
+    await flushPromises()
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
+
+  it('drops a late response after switching to another admin', async () => {
+    let finish!: () => void
+    const get = vi.spyOn(apiClient, 'get')
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ data: { url } }) }))
+      .mockResolvedValue({ data: {} })
+    render()
+    signIn(2)
+    await flushPromises()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls[0][1]?.signal?.aborted).toBe(true)
+    finish()
+    await flushPromises()
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
+
+  it.each(['auth_token', 'auth_user'])('removes the link when another tab clears %s', async key => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url } })
+    render()
+    await flushPromises()
+    expect(wrapper.find(selector).exists()).toBe(true)
+    localStorage.removeItem(key)
+    window.dispatchEvent(new StorageEvent('storage', { key }))
+    await nextTick()
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
+
+  it.each(['revoked', 'unavailable'])('clears the visible link if the next check is %s', async result => {
+    vi.useFakeTimers()
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: { url } })
+    if (result === 'revoked') get.mockResolvedValueOnce({ data: {} })
+    else get.mockRejectedValueOnce(new Error('unavailable'))
+    render()
+    await flushPromises()
+    expect(wrapper.find(selector).exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
+})
 
 describe('mobile drawer', () => {
   it('keeps the hidden drawer inert and the open drawer full width without changing the desktop preference', async () => {
