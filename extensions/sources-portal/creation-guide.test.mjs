@@ -143,6 +143,49 @@ test('the displayed personal key is selected by ID and untrusted labels are text
   window.close();
 });
 
+test('Studio remembers draft keys per group through refresh, but never replaces a revoked key', async () => {
+  const data = { user_id: 9 };
+  const groups = [group(1, [guideKey(11), guideKey(12)]), group(2, [guideKey(21)])];
+  const { window, get, picker, selected } = await openGuide(groups, { data });
+  const choose = value => {
+    get('#guide-key').value = value;
+    get('#guide-key').dispatchEvent(new window.Event('change'));
+  };
+  choose('12');
+  get('input[value="2"]').click();
+  assert.equal(get('#guide-key').value, '21');
+  get('input[value="1"]').click();
+  assert.equal(get('#guide-key').value, '12');
+  get('[data-action=refresh]').click();
+  picker.show(data, { groups }, { preferredId: 1 });
+  assert.equal(get('#guide-key').value, '12');
+  get('[data-action=refresh]').click();
+  picker.show(data, { groups: [group(1, [guideKey(11)])] }, { preferredId: 1 });
+  get('.guide-go').click();
+  assert.deepEqual(selected, []);
+  choose('11');
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 1, key_id: 11 }]);
+  window.close();
+});
+
+test('Studio waits for a new choice if a refresh loses the current group or its last key', async () => {
+  for (const remaining of [[group(2)], [group(1), group(2)]]) {
+    const data = { user_id: 9 };
+    const { window, get, picker, selected } = await openGuide([group(1, [guideKey(11)]), group(2)], { data });
+    picker.show(data, { groups: remaining, initialId: 2 });
+    assert.equal(get('input:checked'), null);
+    assert.equal(get('.guide-note').hidden, false);
+    get('.guide-go').click();
+    assert.deepEqual(selected, []);
+    get('input[value="2"]').click();
+    assert.equal(get('.guide-go').disabled, false);
+    get('.guide-go').click();
+    assert.deepEqual(selected, [{ group_id: 2, create_key: true }]);
+    window.close();
+  }
+});
+
 test('Studio stays single-select and image-only even when passed all Canvas options', async () => {
   const { window, get, selected } = await openGuide([group(1, [guideKey(11)]), group(4, [guideKey(41)])], {
     admin: true, mediaType: 'text', videoOptions: { groups: [group(2)] }, textOptions: { groups: [group(3)] },
@@ -228,6 +271,94 @@ test('Canvas confirms multiple groups and distinct keys for each use of the same
     { group_id: 2, key_id: 22, media_type: 'video' }, { group_id: 2, key_id: 23, media_type: 'text' },
     { group_id: 3, key_id: 31, media_type: 'text' },
   ]]);
+  window.close();
+});
+
+test('Canvas refresh keeps the draft across media, including an explicit key creation and text filters', async () => {
+  const data = { user_id: 9 };
+  const groups = [group(1, [guideKey(11), guideKey(12)]), group(2)];
+  const view = {
+    videoOptions: { groups: [group(3, [guideKey(31)])] },
+    textOptions: { groups: [group(4, [guideKey(41)], { platform: 'openai' }), group(5), group(6), group(7), group(8)] },
+  };
+  const { window, get, picker, selected, check, key, tab } = await openGuide(groups, { surface: 'canvas', data, ...view });
+  key(1).value = '12';
+  key(1).dispatchEvent(new window.Event('change'));
+  check(2).click();
+  tab('video');
+  check(3).click();
+  tab('text');
+  check(4).click();
+  get('[data-provider=openai]').click();
+  get('.guide-search').value = 'Group 4';
+  get('.guide-search').dispatchEvent(new window.Event('input'));
+  get('[data-action=refresh]').click();
+  picker.show(data, { groups }, { ...view, mediaType: picker.mediaType });
+  assert.equal(picker.mediaType, 'text');
+  assert.equal(get('.guide-search').value, 'Group 4');
+  assert.equal(get('[data-provider=openai]').getAttribute('aria-pressed'), 'true');
+  assert.equal(check(4).checked, true);
+  tab('image');
+  assert.equal(key(1).value, '12');
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 12 }, { group_id: 2, create_key: true },
+    { group_id: 3, key_id: 31, media_type: 'video' }, { group_id: 4, key_id: 41, media_type: 'text' }]]);
+  window.close();
+});
+
+test('Canvas refresh honors deselection and never substitutes a missing key or turns it into a creation', async () => {
+  const data = { user_id: 9 };
+  const options = { groups: [group(1, [guideKey(11)]), group(2, [guideKey(21)])], initialId: 1 };
+  const { window, picker, get, check, selected } = await openGuide(options.groups, { surface: 'canvas', data, initialId: 1 });
+  check(1).click();
+  get('[data-action=refresh]').click();
+  picker.show(data, options);
+  assert.equal(get('.guide-go').disabled, true);
+  check(1).click();
+  check(2).click();
+  get('[data-action=refresh]').click();
+  picker.show(data, { groups: [group(1, [guideKey(12)]), group(2)], initialId: 1 });
+  assert.equal(check(1).checked, false);
+  assert.equal(check(2).checked, false);
+  get('.guide-go').click();
+  assert.deepEqual(selected, []);
+  window.close();
+});
+
+test('Canvas keeps a draft during an interrupted refresh and revalidates text when the catalog returns', async () => {
+  const data = { user_id: 9 };
+  const textOptions = { groups: [group(3, [guideKey(31)])] };
+  const options = { groups: [group(1, [guideKey(11)])] };
+  const { window, get, picker, selected, check, tab } = await openGuide(options.groups, { surface: 'canvas', data, textOptions });
+  check(1).click();
+  tab('text');
+  check(3).click();
+  assert.equal(picker.refreshFailed(), true);
+  assert.match(get('.guide-note').textContent, /已保留/);
+  assert.equal(check(3).checked, true);
+  picker.show({ ...data, text_groups_unavailable: true }, options);
+  assert.equal(check(3), null);
+  assert.match(get('.guide-media-empty').textContent, /刷新/);
+  picker.show(data, options, { textOptions });
+  assert.equal(check(3).checked, true);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 11 }, { group_id: 3, key_id: 31, media_type: 'text' }]]);
+  window.close();
+});
+
+test('Canvas draft stays inside one open dialog and one account', async () => {
+  const data = { user_id: 9 };
+  const options = { groups: [group(1), group(2)] };
+  const { window, get, check, picker } = await openGuide(options.groups, { surface: 'canvas', data, switching: true });
+  check(1).click();
+  get('.guide-close').click();
+  picker.show(data, options, { switching: true });
+  assert.equal(check(1).checked, false);
+  check(2).click();
+  get('[data-action=refresh]').click();
+  picker.show({ user_id: 10 }, options, { switching: true });
+  assert.equal(check(2).checked, false);
   window.close();
 });
 

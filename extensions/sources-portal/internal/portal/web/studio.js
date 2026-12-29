@@ -37,6 +37,7 @@ let recoveringPeer = false;
 let catalog, requestedChoice, lastAttempt, guideRead;
 const guide = creationGuide("studio", {
   choose: chooseConnection,
+  cancel: () => { guideRead = null; },
   custom: () => openSettings("custom"),
   manage: mode => openSettings("manage", mode),
   lock: () => document.querySelector("#lock").onclick(),
@@ -56,12 +57,17 @@ async function openPicker(reason = "", preferredId) {
   const isCurrent = () => !locked && read === guideRead && read();
   try {
     const data = await api("/api/studio/guide", undefined, isCurrent);
-    if (!isCurrent() || data.user_id !== catalog.user_id) return;
+    if (!isCurrent()) return;
+    if (data.user_id !== catalog.user_id) {
+      lock("主站账号已变更，请重新进入工作台。");
+      return;
+    }
     catalog = data;
     updateMetadata(data);
     showPicker(data, choices(data, "studio"), reason, preferredId);
   } catch (error) {
     if (!isCurrent()) return;
+    if (guide.refreshFailed()) return;
     guide.close();
     recoverView(error.message);
   }
@@ -73,6 +79,7 @@ function requestSwitch() {
 }
 function chooseConnection(body) {
   if (locked || connectionPending) return;
+  guideRead = null;
   if (shellRevision && integrated) {
     if (selectionUncertain && appliedShellRevision) {
       // The client rejected/timed out a previous change and will not apply a

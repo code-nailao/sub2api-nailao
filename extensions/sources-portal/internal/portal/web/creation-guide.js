@@ -129,33 +129,43 @@ function setGroupName(row, group, showKeyBadge = false) {
 
 // All three lists share one draft, but a group has a separate Key per use.
 // Only the confirm action sends the draft to the trusted host.
-function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType, selectedChoices, reason, preferredId, switching }) {
+function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType, selectedChoices, reason, preferredId, switching }, draft) {
   const find = selector => dialog.querySelector(selector);
   const action = name => find('[data-action="' + name + '"]');
   const labels = { image: "生图", video: "视频", text: "文本" };
-  let kind = mediaType;
+  let kind = draft.kind || mediaType;
   const tabs = [...dialog.querySelectorAll("[data-media]")];
   const list = find(".guide-options"), next = find(".guide-go"), note = find(".guide-note");
   const summary = find(".guide-credentials"), search = find(".guide-search");
   const slot = (type, id) => type + ":" + id;
-  const selected = new Map(), keys = new Map();
+  const selected = new Map(), keys = draft.keys;
   const providers = find(".guide-providers");
   let category = "all";
   const missing = [];
-  for (const body of selectedChoices) {
+  const deferred = [];
+  for (const body of draft.choices ?? selectedChoices) {
     const type = body.media_type || "image";
+    if (type === "text" && data.text_groups_unavailable) {
+      deferred.push(body);
+      continue;
+    }
     const group = catalogs[type].groups.find(row => row.id === body.group_id);
-    if (!group || !group.keys.some(key => key.id === body.key_id)) {
+    // Only an explicit check in this dialog can carry a pending creation.
+    // Never turn a missing key into another key or a creation request.
+    const valid = group && (body.create_key
+      ? draft.choices !== undefined && !group.keys.length && !group.create_blocked
+      : group.keys.some(key => key.id === body.key_id));
+    if (!valid) {
       missing.push(type);
       continue;
     }
     const id = slot(type, group.id);
-    keys.set(id, body.key_id);
+    if (body.key_id) keys.set(id, body.key_id);
     selected.set(id, body);
   }
   // A first-visit suggestion follows the tab until the user starts editing.
   // Browsing another tab should never silently request an additional Key.
-  let suggesting = !switching && !selected.size && !reason && !missing.length;
+  let suggesting = !draft.choices && !switching && !selectedChoices.length && !reason;
   const request = (group, key) => ({
     group_id: group.id, ...(key ? { key_id: key } : { create_key: true }),
     ...(kind === "image" ? {} : { media_type: kind }),
@@ -166,7 +176,9 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     const { groups, initialId, stale } = catalogs[kind];
     const group = groups.find(row => row.id === ((kind === mediaType && preferredId) || initialId));
     if (!stale && group && (group.keys.length || (groups.length === 1 && !group.create_blocked))) {
-      selected.set(slot(kind, group.id), request(group, group.keys[0]?.id));
+      const id = slot(kind, group.id);
+      const key = group.keys.find(item => item.id === keys.get(id)) || group.keys[0];
+      selected.set(id, request(group, key?.id));
     }
   }
   dialog.classList.add("guide-dual");
@@ -191,6 +203,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   status.after(resetFilter);
   function update() {
     const rows = [...selected.values()];
+    if (!suggesting) draft.choices = [...rows, ...deferred];
     for (const tab of tabs) {
       const type = tab.dataset.media;
       tab.setAttribute("aria-pressed", String(type === kind));
@@ -239,7 +252,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
         const label = [key.hint && "•••• " + key.hint, key.name || "我的密钥"].filter(Boolean).join("  ");
         select.add(new Option(label, String(key.id)));
       }
-      if (keys.has(id)) select.value = String(keys.get(id));
+      if (group.keys.some(key => key.id === keys.get(id))) select.value = String(keys.get(id));
       keys.set(id, Number(select.value));
       select.title = select.selectedOptions[0].textContent;
       select.onchange = () => {
@@ -308,6 +321,9 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     }
   }
   function filter() {
+    draft.kind = kind;
+    draft.query = search.value;
+    draft.category = category;
     const query = search.value.trim().toLowerCase();
     let visible = 0;
     for (const entry of entries) {
@@ -323,7 +339,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
       kind === "video" ? data.can_manage ? "暂无视频分组。请在「视频分组设置」中选择分组和模型。" : "暂无可用的视频分组，请联系管理员开通。" :
       data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
   }
-  function render() {
+  function render(refresh = false) {
     const { groups, stale } = catalogs[kind];
     list.replaceChildren();
     list.setAttribute("aria-label", labels[kind] + "分组");
@@ -342,10 +358,10 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
       text: [group.name, group.description, platformLabels.get(group.platform), ...(group.models || [])].join(" ").toLowerCase(),
     }));
     list.append(empty);
-    search.value = "";
     search.hidden = !Object.values(catalogs).some(item => item.groups.length >= 5);
+    search.value = refresh && !search.hidden ? draft.query || "" : "";
     renderCategories();
-    applyCategory("all");
+    applyCategory(refresh && !providers.hidden && entries.some(row => row.category === draft.category) ? draft.category : "all");
     update();
     list.querySelector("input:checked")?.closest(".guide-option").scrollIntoView({ block: "nearest" });
   }
@@ -366,15 +382,16 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     close();
     actions.choose([...selected.values()]);
   };
-  render();
+  render(true);
 }
 
 export function creationGuide(surface, actions) {
   const canvas = surface === "canvas";
   const title = canvas ? "无限画布" : "图片工作台";
-  let dialog, waitTimer;
+  let dialog, waitTimer, draft;
   function close() {
     clearTimeout(waitTimer);
+    draft = null;
     if (!dialog) return;
     dialog.close();
     dialog.remove();
@@ -414,10 +431,15 @@ export function creationGuide(surface, actions) {
   window.addEventListener("sources:locked", close);
   function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, textOptions, selectedChoices = [] } = {}) {
     clearTimeout(waitTimer);
-    const reuse = canvas && switching && dialog?.open && !dialog.hasAttribute("data-closing");
+    const reuse = dialog?.open && !dialog.hasAttribute("data-closing");
     if (!reuse) {
       close();
       dialog = document.createElement("dialog");
+    }
+    // Retain IDs only for the lifetime of this account's open picker.
+    // A refresh reads the latest edits even if they happened during the GET.
+    if (!draft || draft.userId !== data.user_id || !validID(data.user_id) || reason) {
+      draft = { userId: data.user_id, keys: new Map() };
     }
     dialog.className = "creation-guide";
     dialog.removeAttribute("data-pending");
@@ -480,7 +502,7 @@ export function creationGuide(surface, actions) {
     const note = find(".guide-note");
     const cancel = find(".guide-close");
     cancel.hidden = !switching;
-    cancel.onclick = canvas ? dismiss : close;
+    cancel.onclick = dismiss;
     dialog.oncancel = event => {
       event.preventDefault();
       if (switching) cancel.onclick();
@@ -512,16 +534,18 @@ export function creationGuide(surface, actions) {
     if (canvas) {
       mountCanvasChoices(dialog, actions, close, data,
         { image: options, video: videoOptions || { groups: [] }, text: textOptions || { groups: [] } },
-        { mediaType, selectedChoices, reason, preferredId, switching });
+        { mediaType, selectedChoices, reason, preferredId, switching }, draft);
     } else {
       const groups = options.groups;
       find("#guide-title").textContent = switching ? "切换生图分组" : "选择生图分组";
       count.hidden = groups.length < 3;
       count.textContent = `共 ${groups.length} 个分组`;
       find("#guide-title").append(count);
-      selected = groups.find(group => group.id === preferredId)
-        || groups.find(group => group.id === options.initialId) || groups[0];
-      note.textContent = reason || (options.stale
+      selected = groups.find(group => group.id === (draft.groupId ?? preferredId));
+      if (!draft.groupId) selected ||= groups.find(group => group.id === options.initialId) || groups[0];
+      // A vanished group or its last Key needs another explicit group choice.
+      if (selected && draft.keys.has(selected.id) && !selected.keys.length) selected = undefined;
+      note.textContent = reason || (options.stale || (draft.groupId && !selected)
         ? "上次的密钥或分组已不可用。请重新选择，或到「管理密钥」检查原密钥。"
         : data.custom?.enabled && data.custom.configured && !data.custom.usable
           ? "之前的自定义连接已不可用。请重新设置或选择其他分组。" : "");
@@ -530,6 +554,12 @@ export function creationGuide(surface, actions) {
       action("refresh").hidden = !groups.length && !data.custom?.enabled;
       action("admin").hidden = !data.can_manage;
       for (const group of groups) addGroup(group);
+      select.onchange = () => {
+        if (!selected || !select.value) return;
+        draft.keys.set(selected.id, Number(select.value));
+        select.querySelector("option:disabled")?.remove();
+        next.disabled = false;
+      };
       update();
       next.onclick = () => {
         if (!selected) return data.custom?.enabled ? actions.custom() : actions.refresh();
@@ -541,10 +571,16 @@ export function creationGuide(surface, actions) {
     }
     function update() {
       const group = selected;
+      next.disabled = false;
       select.replaceChildren();
       select.hidden = !group?.keys.length;
       find(".guide-credentials").hidden = !group;
       if (!group) {
+        if (options.groups.length) {
+          next.textContent = "请选择生图分组";
+          next.disabled = true;
+          return;
+        }
         dialog.classList.add("guide-empty");
         find("#guide-title").textContent = "暂时没有可用的生图分组";
         find(".guide-intro").textContent = data.custom?.enabled
@@ -558,9 +594,20 @@ export function creationGuide(surface, actions) {
         selection.hidden = false;
         selection.textContent = selection.title = group.name;
       }
+      draft.groupId = group.id;
       for (const key of group.keys) {
         select.add(new Option([key.name || "我的密钥", key.hint && "•••• " + key.hint].filter(Boolean).join("  "), String(key.id)));
       }
+      const prior = draft.keys.get(group.id);
+      if (prior && group.keys.length) {
+        select.value = String(prior);
+        if (!select.value) {
+          const placeholder = new Option("原密钥已不可用，请重新选择", "", true, true);
+          placeholder.disabled = true;
+          select.add(placeholder, 0);
+          next.disabled = true;
+        }
+      } else if (select.value) draft.keys.set(group.id, Number(select.value));
       const state = group.keys.length ? "existing" : group.create_blocked ? "blocked" : "create";
       for (const hint of dialog.querySelectorAll("[data-key-state]")) {
         hint.setAttribute("aria-hidden", String(hint.dataset.keyState !== state));
@@ -590,7 +637,14 @@ export function creationGuide(surface, actions) {
     }
     list.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
   }
-  return { show, prepare, close, get open() { return !!dialog; },
+  function refreshFailed() {
+    const note = dialog?.querySelector(".guide-note");
+    if (!note) return false;
+    note.textContent = "列表刷新失败，已保留你的选择。请稍后再试。";
+    note.hidden = false;
+    return true;
+  }
+  return { show, prepare, close, refreshFailed, get open() { return !!dialog; },
     get mediaType() { return dialog?.querySelector('[data-media][aria-pressed="true"]')?.dataset.media || "image"; } };
 }
 

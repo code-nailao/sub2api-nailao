@@ -688,6 +688,26 @@ test('Studio reopens the picker after an unknown key-create result without repea
   assert.equal(connections(f), 1);
 });
 
+test('a late Studio list refresh cannot reopen a cancelled switch', async () => {
+  const data = { user_id: 9, studio_url: 'https://studio.example', main_origin: 'https://main.example',
+    groups: [{ id: 26, name: 'Images' }] };
+  let release, delay = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const f = await fixture({ groupsResponse: () => delay ? gate : { ok: true, data } });
+  const shell = await f.integrate();
+  f.send({ type: 'sub2api:open-creation-guide', version: 1, revision: shell.revision });
+  await flush();
+  assert.equal(f.guide.open, true);
+  delay = true;
+  const pending = f.guide.refresh(26);
+  f.guide.cancel();
+  release({ ok: true, data });
+  await pending;
+  assert.equal(f.guide.open, false);
+  assert.equal(connections(f), 1);
+  assert.equal(f.frame.hidden, false);
+});
+
 test('Studio admin recommendation edits refresh badges without replacing the selected key or publishing a switch', async () => {
   const saved = { group: 26, key: 2699 };
   const f = await fixture({ admin: true, saved, groupList: [

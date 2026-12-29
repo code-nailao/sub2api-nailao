@@ -112,6 +112,7 @@ async function openPicker(reason = "", preferredId, mediaType) {
     showPicker(data, reason, preferredId, mediaType);
   } catch (error) {
     if (!isCurrent()) return;
+    if (guide.refreshFailed()) return;
     guide.close();
     recover(error.message);
   } finally {
