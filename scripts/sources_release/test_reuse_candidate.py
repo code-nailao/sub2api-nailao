@@ -126,8 +126,31 @@ class ReuseTests(unittest.TestCase):
             self.restore(runs=[self.run_info, dict(self.run_info,run_attempt=3)])
         self.assertFalse(self.dest.exists())
 
+    def test_confirm_rechecks_bytes_once_and_requires_current_attempt(self):
+        self.bundle()
+        self.assertTrue(self.restore())
+        env = dict(GITHUB_REPOSITORY=self.repo, SOURCE_SHA=self.sha, COMPONENTS=','.join(self.scope))
+        with (patch.object(r, 'ROOT', self.root / 'checkout'),
+              patch.object(r, 'load_identity', return_value={'repository': self.repo}),
+              patch.object(r, 'selected_components', return_value=self.scope),
+              patch.object(r, 'candidate_run', return_value=self.run_info) as current,
+              patch.object(r, 'output', side_effect=[self.sha, '123', self.sha, self.sha]),
+              patch.object(r, 'verify', wraps=r.verify) as verify,
+              patch.dict(r.os.environ, env, clear=True),
+              patch('sys.argv', ['reuse_candidate.py', '--confirm', str(self.dest)])):
+            r.main()
+            verify.assert_called_once_with(self.dest, self.sha, version=self.version)
+            current.return_value = dict(self.run_info, run_attempt=3)
+            with self.assertRaisesRegex(ValueError, 'provenance'):
+                r.main()
+            (self.dest / 'main/sub2api').write_bytes(b'changed after restore')
+            with self.assertRaisesRegex(ValueError, 'bytes changed'):
+                r.main()
+
     def test_manifest_cannot_claim_another_attempt_scope_or_event(self):
         for data in (dict(ci_run_attempt='1'), dict(version='1.2.2'), dict(production_access=True),
+                     dict(source_date_epoch=124),
+                     dict(candidate=dict(r.provenance(self.builder, self.version, self.scope), tools={})),
                      dict(candidate=r.provenance(self.builder, self.version, ['main'])),
                      dict(candidate=r.provenance(dict(self.builder,GITHUB_EVENT_NAME='workflow_dispatch'),
                                                  self.version,self.scope))):
