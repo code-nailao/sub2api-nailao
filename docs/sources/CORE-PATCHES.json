@@ -1274,8 +1274,8 @@
       "features": [
         "private_console_link"
       ],
-      "sha256": "a229620838c6dea74a150e53a04e0c3a4765279c945375928278fcd4afc3e6e2",
-      "reason": "Returns a non-cacheable, validated HTTPS console link only for the configured current administrator. Keeps it out of persisted profiles and public settings."
+      "sha256": "d3df98898590d83936fb295ad7d9b33b67eb5dbd825386c17eca1a24c7ae5713",
+      "reason": "Returns a non-cacheable, validated HTTPS console link only for the configured current administrator. Keeps it out of persisted profiles and public settings. Allows only the canonical HTTPS IPv4 loopback root with an explicit unprivileged port as an exception to the DNS policy."
     },
     {
       "path": "backend/internal/handler/sources_responses_size_test.go",
@@ -2869,8 +2869,8 @@
       "features": [
         "private_console_link"
       ],
-      "sha256": "b9266e39f607e08186585dbfb627306c4daced3932ff9ed367be5bca217601d6",
-      "reason": "Exercises console link isolation and revocation with signed test sessions, invalid settings, role changes and disabled accounts."
+      "sha256": "12e6ff9c4430c1552061153ebe9453dcca901b16aa1e7493824f35863244cb4a",
+      "reason": "Exercises console link isolation and revocation with signed test sessions, invalid settings, role changes and disabled accounts. Checks both loopback port boundaries, administrator isolation, invalid address forms and existing DNS behavior."
     },
     {
       "path": "backend/internal/server/routes/upstream_rejection_user_routes_test.go",
@@ -6538,8 +6538,8 @@
         "team_funds_recovery",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "bf50d89bafbfbef723aab6d00ca7f70016bda88dd37e325dc0dbc7cf89fcf0f2",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence. Test support links and role-appropriate active menu states. Check the circuit mark in search and collapsed mode, site overrides, isolated external links, and restored administrative icons. Tests the following behavior. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation. Checks external link safety, account changes, late responses, logout and periodic revalidation in the mounted sidebar."
+      "sha256": "276ee5e964d6d4ac57967c0a9ea8a21bb54126f6aaf974394dd4211659b4b7c1",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Verifies workspace navigation, removal of the batch shortcut from the menu and search, and visibility of deep links above the footer. Checks administrator-only version rendering and verifies that dialog searches leave the regular menu unchanged. Covers the direct operations link, role-filtered audit results, top-level personal links, deep links, guide targets and compact group expansion. Verifies drawer focusability, dismissal, search dialog priority and retained desktop collapse state. Checks role-specific ordering in the rendered navigation and search while preserving feature and permission checks. Checks the admin-only card is absent from collapsed and hidden navigation and never replaces regular user balances. Verify familiar menu icons, distinct workspace defaults, search consistency and custom artwork precedence. Test support links and role-appropriate active menu states. Check the circuit mark in search and collapsed mode, site overrides, isolated external links, and restored administrative icons. Tests the following behavior. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Aligns the team console with mode restrictions, shared group permissions, receipt checks, contributor returns and administrator reconciliation. Checks external link safety, account changes, late responses, logout and periodic revalidation in the mounted sidebar. Verifies canonical loopback links, rejected aliases and paths, and unchanged DNS navigation."
     },
     {
       "path": "frontend/src/components/modelPlaza/PlazaGroupSection.vue",
@@ -10420,8 +10420,8 @@
       "features": [
         "private_console_link"
       ],
-      "sha256": "a6d5468f97d79dc25c372c49874540c48dc4645f541d597f8cb06d89a09fe5fc",
-      "reason": "Reads the private link only for a signed-in administrator, checks the destination, and discards stale or failed reads without persisting the address."
+      "sha256": "086bf8108e2af79711fd5bd7928a8004f375082603a05f1cdb00330c1a72a66e",
+      "reason": "Reads the private link only for a signed-in administrator, checks the destination, and discards stale or failed reads without persisting the address. Requires exact browser serialization for the HTTPS loopback root to reject numeric host aliases and noncanonical ports."
     },
     {
       "path": "frontend/src/features/sources/console/useRedeemHistoryDisplay.ts",

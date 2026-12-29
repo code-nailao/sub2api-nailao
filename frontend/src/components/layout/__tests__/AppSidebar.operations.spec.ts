@@ -120,24 +120,25 @@ describe('private console link', () => {
     localStorage.removeItem('auth_user')
   })
 
-  it('uses a plain external link with no credentials, opener or referrer, including when collapsed', async () => {
-    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url } })
-    render()
-    await flushPromises()
-    expect(get).toHaveBeenCalledWith('/auth/private-console-link', { signal: expect.any(AbortSignal) })
-    const link = wrapper.get(selector)
-    expect(link.attributes()).toMatchObject({
-      href: url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
+  it.each([url, 'https://console.example.test:443/tools/', 'https://127.0.0.1:1024/', 'https://127.0.0.1:65535/'])(
+    'opens the exact authorized link without credentials, opener or referrer (%s)', async url => {
+      const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url } })
+      render()
+      await flushPromises()
+      expect(get).toHaveBeenCalledWith('/auth/private-console-link', { signal: expect.any(AbortSignal) })
+      const link = wrapper.get(selector)
+      expect(link.attributes()).toMatchObject({
+        href: url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer',
+      })
+      expect(localStorage.getItem('auth_user')).not.toContain(url)
+      state.app.sidebarCollapsed = true
+      await nextTick()
+      expect(link.attributes('title')).toBe('nav.privateConsole')
+      expect(link.classes()).toContain('sidebar-link-collapsed')
+      state.auth.isAdmin = false
+      await nextTick()
+      expect(wrapper.find(selector).exists()).toBe(false)
     })
-    expect(localStorage.getItem('auth_user')).not.toContain(url)
-    state.app.sidebarCollapsed = true
-    await nextTick()
-    expect(link.attributes('title')).toBe('nav.privateConsole')
-    expect(link.classes()).toContain('sidebar-link-collapsed')
-    state.auth.isAdmin = false
-    await nextTick()
-    expect(wrapper.find(selector).exists()).toBe(false)
-  })
 
   it('never asks for a link for a regular user', async () => {
     state.auth.isAdmin = false
@@ -156,6 +157,21 @@ describe('private console link', () => {
       await flushPromises()
       expect(wrapper.find(selector).exists()).toBe(false)
     })
+
+  it.each([
+    'https://127.0.0.1/', 'https://127.0.0.1:443/', 'https://127.0.0.1:1023/',
+    'https://127.0.0.1:65536/', 'https://127.0.0.1:01024/', 'https://127.0.0.1:1024',
+    'http://127.0.0.1:1024/', 'HTTPS://127.0.0.1:1024/', 'https://user@127.0.0.1:1024/',
+    'https://127.0.0.2:1024/', 'https://[::1]:1024/', 'https://192.0.2.1:1024/',
+    'https://127.1:1024/', 'https://0177.0.0.1:1024/', 'https://127.0.0.1.:1024/',
+    'https://0x7f000001:1024/', 'https://2130706433:1024/', 'https://localhost:1024/',
+    ...['/', 'tools', './', '%2f', '?', '?next=other', '#', '#fragment'].map(suffix => 'https://127.0.0.1:1024/' + suffix),
+  ])('rejects noncanonical or unsafe local destinations (%s)', async value => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { url: value } })
+    render()
+    await flushPromises()
+    expect(wrapper.find(selector).exists()).toBe(false)
+  })
 
   it('drops a late response after switching to another admin', async () => {
     let finish!: () => void

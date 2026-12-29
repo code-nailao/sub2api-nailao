@@ -34,12 +34,19 @@ func (h *AuthHandler) PrivateConsoleLink(c *gin.Context) {
 	response.Success(c, link)
 }
 
-// Only DNS names and plain path segments. Avoid browser-specific numeric hosts,
-// encoded delimiters, credentials, redirects via query parameters and fragments.
+// This browser link is the only loopback exception. Match the raw spelling
+// before parsing so alternate numeric hosts and port spellings cannot qualify.
+var consoleLoopback = regexp.MustCompile(`^https://127\.0\.0\.1:([1-9][0-9]{3,4})/$`)
+
+// DNS links may also have plain path segments.
 var consoleHost = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
 var consolePath = regexp.MustCompile(`^(/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*/?$`)
 
 func validPrivateConsoleURL(raw string) bool {
+	if match := consoleLoopback.FindStringSubmatch(raw); match != nil {
+		port, err := strconv.ParseUint(match[1], 10, 16)
+		return err == nil && port >= 1024
+	}
 	if strings.ContainsAny(raw, "[]?#%\\") || raw != strings.TrimSpace(raw) {
 		return false
 	}

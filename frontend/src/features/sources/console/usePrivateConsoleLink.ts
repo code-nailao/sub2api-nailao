@@ -8,9 +8,13 @@ function safeLink(raw: unknown): string | undefined {
   if (typeof raw !== 'string' || !/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[a-z0-9_~-][a-z0-9._~-]*)*\/?$/i.test(raw)) return
   try {
     const url = new URL(raw)
+    if (url.origin === window.location.origin) return
+    if (url.hostname === '127.0.0.1') {
+      // URL normalizes numeric hosts and ports. Only accept the exact canonical root.
+      return raw === url.href && url.pathname === '/' && Number(url.port) >= 1024 ? raw : undefined
+    }
     if (url.hostname.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(url.hostname)) return
-    if (url.port === '0' ||
-      url.hostname.endsWith('.localhost') || url.origin === window.location.origin) return
+    if (url.port === '0' || url.hostname.endsWith('.localhost')) return
     return raw
   } catch {
     return

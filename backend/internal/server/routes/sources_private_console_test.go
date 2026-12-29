@@ -87,7 +87,22 @@ func TestPrivateConsoleLink(t *testing.T) {
 	read("", http.StatusUnauthorized, "{}")
 	read(ownerToken, http.StatusOK, `{"url":"`+target+`"}`)
 	read(otherToken, http.StatusOK, "{}")
+
+	const loopback = "https://127.0.0.1:1024/"
+	for _, valid := range []string{loopback, "https://127.0.0.1:65535/", "https://console.example.test:443/tools/"} {
+		t.Setenv(urlKey, valid)
+		read(ownerToken, http.StatusOK, `{"url":"`+valid+`"}`)
+		read(otherToken, http.StatusOK, "{}")
+	}
 	for _, invalid := range []string{
+		"https://127.0.0.1/", "https://127.0.0.1:443/", "https://127.0.0.1:1023/",
+		"https://127.0.0.1:65536/", "https://127.0.0.1:01024/", "https://127.0.0.1:1024",
+		"http://127.0.0.1:1024/", "HTTPS://127.0.0.1:1024/", "https://user@127.0.0.1:1024/",
+		"https://127.0.0.2:1024/", "https://[::1]:1024/", "https://192.0.2.1:1024/",
+		"https://127.1:1024/", "https://0177.0.0.1:1024/", "https://127.0.0.1.:1024/",
+		"https://0x7f000001:1024/", "https://2130706433:1024/", "https://localhost:1024/",
+		loopback + "/", loopback + "tools", loopback + "./", loopback + "%2f",
+		loopback + "?", loopback + "?next=other", loopback + "#", loopback + "#fragment",
 		"", "//console.test", "http://console.test", "javascript:void(0)", "https://",
 		"https://user@console.test", target + "?", target + "?next=other", target + "#fragment",
 		target + "%0a", target + "../", target + "\\other", target + "\n", "https://bad..test", "https://[console.test]",
