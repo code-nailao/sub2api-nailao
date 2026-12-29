@@ -32,6 +32,9 @@ const accountWalletSiteConcurrency = 4
 // AccountWallet contains only the upstream account wallet, never key/subscription limits.
 // Credentials and upstream response bodies never leave this reader.
 type AccountWallet struct {
+	// Persisted separately so regular balance and configuration responses never expose usage.
+	DailyUsage *WalletDailyUsage `json:"-"`
+
 	WalletID         string     `json:"wallet_id,omitempty"`
 	WalletName       string     `json:"wallet_name,omitempty"`
 	Provider         string     `json:"provider,omitempty"`
@@ -204,7 +207,7 @@ func (s *AccountWalletReader) readMemory(ctx context.Context, a *Account, refres
 		defer release()
 		call, cancel := context.WithTimeout(ctx, AccountWalletQueryTimeout)
 		defer cancel()
-		v := s.fetch(call, a)
+		v := s.fetchWallet(call, a, false)
 		v.QueryURL = accountWalletCustomURL(a)
 		if ctx.Err() != nil {
 			return v, nil
@@ -253,6 +256,10 @@ func walletRequestFailure(ctx context.Context, err error, fallback string) Accou
 
 func walletFailure(code string) AccountWallet { return AccountWallet{Status: "error", Error: code} }
 func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWallet {
+	return s.fetchWallet(ctx, a, true)
+}
+
+func (s *AccountWalletReader) fetchWallet(ctx context.Context, a *Account, daily bool) AccountWallet {
 	if !walletAccountSupported(a) {
 		return AccountWallet{Status: "unsupported"}
 	}
@@ -287,6 +294,10 @@ func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWall
 	if err != nil {
 		return walletFailure("invalid_base_url")
 	}
+	daily = daily && request.URL.Scheme == "https"
+	if daily {
+		request.URL.RawQuery = "days=9&timezone=" + url.QueryEscape(walletDailyTimezone)
+	}
 	request.Header.Set("Accept", "application/json")
 	_, queryKey, keyErr := s.queryCredential(a)
 	if keyErr != nil {
@@ -302,6 +313,7 @@ func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWall
 	if s.test.tlsFPProfileService != nil {
 		tlsProfile = s.test.tlsFPProfileService.ResolveTLSProfile(a)
 	}
+	started := time.Now()
 	response, err := s.test.httpUpstream.DoWithTLS(request, proxy, a.ID, a.Concurrency, tlsProfile)
 	if err != nil || response == nil || response.Body == nil {
 		return walletRequestFailure(ctx, err, "upstream_unavailable")
@@ -320,7 +332,11 @@ func (s *AccountWalletReader) fetch(ctx context.Context, a *Account) AccountWall
 	if err != nil || len(raw) > 1<<20 {
 		return walletRequestFailure(ctx, err, "upstream_response_invalid")
 	}
-	return parseAccountWallet(raw, time.Now().UTC())
+	value := parseAccountWallet(raw, time.Now().UTC())
+	if daily && value.Status == "ready" {
+		value.DailyUsage = parseWalletDailyUsage(raw, started, walletDailyScope(a, request))
+	}
+	return value
 }
 
 var walletNumber = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)

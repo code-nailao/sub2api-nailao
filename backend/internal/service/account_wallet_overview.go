@@ -101,6 +101,7 @@ type WalletRateDiagnostic struct {
 }
 
 type WalletOverviewRow struct {
+	DailyUsage     *WalletDailyUsage      `json:"daily_usage,omitempty"`
 	QueryURL       string                 `json:"query_url,omitempty"`
 	Key            string                 `json:"key"`
 	Name           string                 `json:"name"`
@@ -155,6 +156,7 @@ type WalletOverview struct {
 }
 
 type walletOverviewInput struct {
+	daily              *walletDailyCoverage
 	RateHours          int
 	Now                time.Time
 	Accounts           []*Account
@@ -257,6 +259,9 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 		row.Provider = profile.Provider
 		row.AlertThreshold = profile.Alert.Threshold
 		row.AlertUnit = profile.Alert.Unit
+	}
+	if in.daily != nil {
+		row.DailyUsage = in.daily.project(&row, members, in, snapshots)
 	}
 	row.SuggestedName = suggestWalletName(members)
 	row.NameStale = profile != nil && walletNameLooksLegacy(name) && row.SuggestedName != "" && row.SuggestedName != name
@@ -1282,16 +1287,21 @@ func (s *WalletOverviewService) Get(ctx context.Context, now time.Time, selected
 	if len(selectedHours) > 0 {
 		rateHours = selectedHours[0]
 	}
-	return s.getOverview(ctx, now, rateHours, true)
+	return s.getOverview(ctx, now, rateHours, true, false)
 }
 
 // GetBalances omits the legacy 72-hour local cost reference and request counts.
 // Observed wallet balances and their measured rates are unchanged.
 func (s *WalletOverviewService) GetBalances(ctx context.Context, now time.Time, rateHours int) (WalletOverview, error) {
-	return s.getOverview(ctx, now, rateHours, false)
+	return s.getOverview(ctx, now, rateHours, false, false)
 }
 
-func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, rateHours int, includeCostReference bool) (WalletOverview, error) {
+// GetBalancesWithDailyUsage is reserved for the authenticated full-admin overview.
+func (s *WalletOverviewService) GetBalancesWithDailyUsage(ctx context.Context, now time.Time, rateHours int) (WalletOverview, error) {
+	return s.getOverview(ctx, now, rateHours, false, true)
+}
+
+func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, rateHours int, includeCostReference, includeDaily bool) (WalletOverview, error) {
 	if !ValidWalletRateHours(rateHours) {
 		return WalletOverview{}, infraerrors.BadRequest("invalid_rate_hours", "Unsupported rate window")
 	}
@@ -1318,6 +1328,9 @@ func (s *WalletOverviewService) getOverview(ctx context.Context, now time.Time, 
 	}
 	in := walletOverviewInput{RateHours: rateHours, Now: now, Accounts: accounts, Registry: registry, Snapshots: snapshots,
 		Samples: map[int64][]WalletBalanceSample{}, HistoryUnavailable: s.samples == nil}
+	if includeDaily {
+		in.daily = dailyCoverage(all, registry)
+	}
 	if len(ids) > 0 && s.samples != nil {
 		samples, err := s.samples.Since(ctx, ids, now.Add(-walletOverviewWindow))
 		if err != nil {
