@@ -71,9 +71,9 @@
 
     <!-- Per-request / Image mode: tier label + context range + price -->
     <template v-else>
-      <div class="w-24">
+      <div :class="imageConditions ? 'w-36' : 'w-24'">
         <label class="text-xs text-gray-400">
-          {{ mode === 'image' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
+          {{ mode === 'image' && !imageConditions ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
         </label>
         <input :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
           type="text" class="input mt-0.5 text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K / 8K' : ''" />
@@ -115,6 +115,7 @@ const props = defineProps<{
   mode: BillingMode
   platform?: string
   enableMultipliers?: boolean
+  imageConditions?: boolean
 }>()
 
 const emit = defineEmits<{

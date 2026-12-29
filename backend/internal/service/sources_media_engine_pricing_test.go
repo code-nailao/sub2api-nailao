@@ -4,10 +4,13 @@ package service
 
 import (
 	"context"
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/stretchr/testify/require"
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/stretchr/testify/require"
+	"sources.local/mediaengine"
 )
 
 func TestSourcesMediaEngineUsesNativePricingPriority(t *testing.T) {
@@ -39,6 +42,51 @@ func TestSourcesMediaEngineUsesNativePricingPriority(t *testing.T) {
 				require.Zero(t, ticket.Billing.BalanceCost)
 			})
 		}
+	}
+}
+
+func TestSourcesMediaEngineFreezesImageConditionPrice(t *testing.T) {
+	const generate = "/v1/images/generations/async"
+	const edit = "/v1/images/edits/async"
+	base, high, large := 1.0, 2.0, 3.0
+	for _, tc := range []struct {
+		name, platform, endpoint, payload string
+		want                              float64
+	}{
+		{"default", PlatformOpenAI, generate, `{"prompt":"test"}`, base},
+		{"quality", PlatformOpenAI, edit, `{"prompt":"test","image":"ref","quality":"high","size":"2560x1440"}`, high},
+		{"wide legacy tier", PlatformOpenAI, generate, `{"prompt":"test","quality":"high","size":"2752x1536"}`, large},
+		{"resolution", PlatformOpenAI, generate, `{"prompt":"test","output_resolution":"4K"}`, large},
+		{"other platform", PlatformGemini, generate, `{"model":"gemini-3-pro-image","prompt":"test","quality":"high"}`, base},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := parseSourcesMediaEngineRequest(tc.endpoint, "application/json", []byte(tc.payload))
+			require.NoError(t, err)
+			group := &Group{ID: 10, Platform: tc.platform, Hydrated: true, RateMultiplier: 1, ImageRateIndependent: true, ImageRateMultiplier: .5}
+			key := &APIKey{ID: 2, UserID: 1, User: &User{ID: 1}, GroupID: &group.ID, Group: group}
+			account := &Account{ID: 3, Type: AccountTypeAPIKey, Platform: tc.platform}
+			resolver := newOpenAIImageChannelPricingResolverForTest(t, group.ID, r.Model, base)
+			card := resolver.channelService.cache.Load().(*channelCache).pricingByGroupModel[channelModelKey{groupID: group.ID, model: r.Model}]
+			card.Platform = tc.platform
+			card.Intervals = []PricingInterval{
+				{TierLabel: "quality=high", PerRequestPrice: &high},
+				{TierLabel: "size>2560", PerRequestPrice: &large},
+			}
+			svc := &SourcesMediaEngine{gateway: &OpenAIGatewayService{resolver: resolver, billingService: resolver.billingService}}
+			ticket, err := svc.quote(context.Background(), key, account, r, tc.endpoint, "", "")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, ticket.Log.TotalCost)
+			require.Nil(t, ticket.Log.ReasoningEffort)
+			raw, err := json.Marshal(ticket)
+			require.NoError(t, err)
+			task := &mediaengine.Task{Ticket: raw, Owner: ticket.Owner, AccountID: account.ID, PayloadHash: r.Hash}
+			card.Intervals = nil
+			frozen, err := sourcesImageTicket(task)
+			require.NoError(t, err)
+			want := tc.want * group.ImageRateMultiplier
+			require.Equal(t, want, sourcesImageHold(task, frozen, "hold").HoldAmount)
+			require.Equal(t, want, sourcesImageHold(task, frozen, "capture").ActualAmount)
+		})
 	}
 }
 

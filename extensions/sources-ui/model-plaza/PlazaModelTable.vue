@@ -141,6 +141,14 @@
                 <span class="font-sans">{{ t('modelPlaza.table.unitPerMillionNeutral') }}</span>
               </span>
             </div>
+            <div
+              v-for="tier in imageConditionPrices(row.primary)"
+              :key="tier.label"
+              class="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs"
+            >
+              <span class="text-muted">{{ tier.label }}</span>
+              <span class="whitespace-nowrap font-mono text-highlighted">{{ tier.price }} {{ perUnitSuffix(row.primary.model) }}</span>
+            </div>
           </td>
 
           <!-- 倍率（悬停给出「单价 × 倍率 = 实付」的算式） -->
@@ -357,6 +365,28 @@ function perUnitSuffix(model: PlazaModel): string {
   return billingMode(model) === BILLING_MODE_IMAGE
     ? t('modelPlaza.table.perUnitImage')
     : t('modelPlaza.table.perUnitRequest')
+}
+
+function imageConditionPrices(offering: PlazaOffering) {
+  const { model } = offering
+  if (model.platform !== 'openai' || billingMode(model) !== BILLING_MODE_IMAGE) return []
+  const intervals = model.pricing?.intervals ?? []
+  const lines: { label: string; price: string }[] = []
+  const large = intervals.find(iv => iv.tier_label === 'size>2560')
+  if (large?.per_request_price != null) {
+    lines.push({ label: t('modelPlaza.table.imageLargeSize'), price: paidRequestPrice(large.per_request_price, offering) })
+  }
+  const qualities = new Map<number, string[]>()
+  for (const quality of ['high', 'xhigh', 'max']) {
+    const tier = intervals.find(iv => iv.tier_label === 'quality=' + quality)
+    if (tier?.per_request_price == null) continue
+    const price = tier.per_request_price
+    qualities.set(price, [...(qualities.get(price) ?? []), quality])
+  }
+  for (const [price, names] of qualities) {
+    lines.push({ label: 'quality=' + names.join(' / '), price: paidRequestPrice(price, offering) })
+  }
+  return lines
 }
 
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {

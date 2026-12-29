@@ -263,11 +263,15 @@
               + {{ t('admin.channels.form.addTier') }}
             </button>
           </div>
+          <p v-if="imageConditions" class="mt-1 text-xs leading-5 text-muted">
+            {{ t('admin.channels.form.imageConditionsHint') }}
+          </p>
           <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
               :interval="iv"
+              :image-conditions="imageConditions"
               :mode="entry.billing_mode"
               @update="updateInterval(idx, $event)"
               @remove="removeInterval(idx)"
@@ -351,6 +355,10 @@ const emit = defineEmits<{
   update: [entry: PricingFormEntry]
   remove: []
 }>()
+
+// The account-statistics editor also uses this card, but has no request parameters.
+const imageConditions = computed(() => props.platform === 'openai' && props.entry.billing_mode === 'image' &&
+  (props.enableTierMultipliers || props.enableServiceTiers))
 
 const showTierPresets = computed(() => (props.enableTierMultipliers || props.enableServiceTiers) &&
   props.entry.models.length > 0 && props.entry.models.every(supportsFast))

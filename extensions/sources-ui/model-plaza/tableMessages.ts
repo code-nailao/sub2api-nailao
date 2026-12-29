@@ -84,6 +84,7 @@ export const tableMessages: Record<string, string> = {
   'modelPlaza.table.unitPerMillionNeutral': '/ 1M token',
   'modelPlaza.table.creditUnitPerMillion': '余额 / 1M token',
   'modelPlaza.table.perUnitRequest': '/ 次',
+  'modelPlaza.table.imageLargeSize': '指定 4K 或长边超过 2560 像素（优先）',
   'modelPlaza.table.perUnitImage': '/ 张',
   'modelPlaza.table.perRequest': '按次计费',
   'modelPlaza.table.perImage': '按图片计费',

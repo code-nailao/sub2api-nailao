@@ -203,6 +203,7 @@ export default {
       unitPerMillionNeutral: '/ 1M token',
       creditUnitPerMillion: '余额 / 1M token',
       perUnitRequest: '/ 次',
+      imageLargeSize: '指定 4K 或长边超过 2560 像素（优先）',
       perUnitImage: '/ 张',
       perRequest: '按次计费',
       perImage: '按图片计费'

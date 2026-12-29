@@ -1,7 +1,8 @@
 import { shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
-import type { PricingFormEntry } from '../types'
+import { apiIntervalsToForm, formIntervalsToAPI, type PricingFormEntry } from '../types'
+import IntervalRow from '../IntervalRow.vue'
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -16,6 +17,40 @@ const makeEntry = (models: string[]): PricingFormEntry => ({
 })
 
 describe('image tier presets', () => {
+  it('round-trips image conditions through the existing tier editor without changing reasoning rates', async () => {
+    const intervals = ['1K', 'quality=high', 'quality=xhigh', 'quality=max', 'size>2560'].map((tier_label, sort_order) => ({
+      tier_label, sort_order, min_tokens: 0, max_tokens: null,
+      input_price: null, output_price: null, cache_write_price: null, cache_read_price: null,
+      input_multiplier: null, output_multiplier: null, cache_write_multiplier: null, cache_read_multiplier: null,
+      per_request_price: 1,
+    }))
+    const entry: PricingFormEntry = {
+      ...makeEntry(['image-model']), billing_mode: 'image', intervals,
+      reasoning_effort_multipliers: { high: 3 },
+    }
+    const wrapper = shallowMount(PricingEntryCard, {
+      props: { entry, platform: 'openai', enableTierMultipliers: true },
+      global: { stubs: { IntervalRow: false } },
+    })
+    const hint = 'admin.channels.form.imageConditionsHint'
+    expect(wrapper.text()).toContain(hint)
+    const row = wrapper.findAllComponents(IntervalRow)[1]
+    const fields = row.findAll('input')
+    await fields[fields.length - 1].setValue('2')
+    const edited = wrapper.emitted('update')?.[0]?.[0] as PricingFormEntry
+    expect(edited.reasoning_effort_multipliers).toEqual({ high: 3 })
+    expect(apiIntervalsToForm(formIntervalsToAPI(edited.intervals))).toMatchObject(
+      intervals.map((iv, i) => i === 1 ? { ...iv, per_request_price: 2 } : iv),
+    )
+    await wrapper.setProps({ enableTierMultipliers: false })
+    expect(wrapper.text()).not.toContain(hint)
+    await wrapper.setProps({ enableServiceTiers: true })
+    expect(wrapper.text()).toContain(hint)
+    await wrapper.setProps({ platform: 'gemini' })
+    expect(wrapper.text()).not.toContain(hint)
+  })
+
+
   it.each([
     [['1K', '2K', '4K'], '8K'],
     [['1K', '2K', '4K', 'hd'], '8K'],
