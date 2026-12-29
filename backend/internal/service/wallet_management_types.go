@@ -67,16 +67,18 @@ type WalletAlarm struct {
 }
 
 type ManagedWallet struct {
-	ID               string          `json:"id"`
-	Revision         int64           `json:"revision"`
-	Name             string          `json:"name"`
-	Provider         string          `json:"provider"`
-	RepresentativeID int64           `json:"representative_id"`
-	SourceID         string          `json:"source_id,omitempty"`
-	Alert            WalletAlertRule `json:"alert"`
-	Alarm            WalletAlarm     `json:"alarm"`
-	UpdatedBy        int64           `json:"updated_by"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	RunwayInbox      bool                `json:"runway_inbox,omitempty"`
+	Runway           *walletRunwayNotice `json:"runway,omitempty"`
+	ID               string              `json:"id"`
+	Revision         int64               `json:"revision"`
+	Name             string              `json:"name"`
+	Provider         string              `json:"provider"`
+	RepresentativeID int64               `json:"representative_id"`
+	SourceID         string              `json:"source_id,omitempty"`
+	Alert            WalletAlertRule     `json:"alert"`
+	Alarm            WalletAlarm         `json:"alarm"`
+	UpdatedBy        int64               `json:"updated_by"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
 // WalletDisplayName is an operator-chosen overview label. It is stored next to
@@ -174,6 +176,7 @@ type WalletCandidate struct {
 }
 
 type WalletSettingsInput struct {
+	RunwayInbox      *bool           `json:"runway_inbox,omitempty"`
 	ID               string          `json:"id"`
 	Revision         int64           `json:"revision"`
 	Name             string          `json:"name"`

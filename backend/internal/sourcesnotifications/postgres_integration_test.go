@@ -54,7 +54,8 @@ func notificationDB(t *testing.T) *sql.DB {
 		"285_sources_notification_reads.sql", // Reapplying the migration must be harmless.
 		"288_sources_invoice_terms.sql", "289_sources_invoice_fees.sql",
 		"295_sources_invoice_handoff.sql", "296_sources_invoice_rework.sql",
-		"297_sources_invoice_pictures.sql",
+		"297_sources_invoice_pictures.sql", "102_add_balance_notify_threshold_type.sql", "160_add_user_frozen_balance.sql",
+		"251_sources_wallet_management.sql", "319_sources_balance_forecast.sql",
 	} {
 		script, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)

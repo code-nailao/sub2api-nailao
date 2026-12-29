@@ -29,6 +29,8 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 			Capability      json.RawMessage `json:"capability"`
 			Protocol        json.RawMessage `json:"protocol"`
 			RouteID         json.RawMessage `json:"route_id"`
+			Ticket          json.RawMessage `json:"ticket"`
+			Reviewed        json.RawMessage `json:"reviewed_previous"`
 			ConfirmCost     json.RawMessage `json:"confirm_cost"`
 			ConfirmMaxTurns json.RawMessage `json:"confirm_max_turns"`
 		}{TestAccountRequest: req}
@@ -40,8 +42,11 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 			response.BadRequest(c, "Ambiguous account test")
 			return false
 		}
-		if !strings.EqualFold(strings.TrimSpace(req.Mode), "capability") && envelope.Capability == nil &&
-			envelope.RouteID == nil && envelope.Protocol == nil && envelope.ConfirmCost == nil && envelope.ConfirmMaxTurns == nil {
+		// Malformed health submissions must not fall through to the legacy
+		// connection test, which can recover an account after success.
+		mode := strings.TrimSpace(req.Mode)
+		if !strings.EqualFold(mode, "capability") && !strings.EqualFold(mode, "health") && c.Query("health") == "" && envelope.Capability == nil &&
+			envelope.Ticket == nil && envelope.Reviewed == nil && envelope.RouteID == nil && envelope.Protocol == nil && envelope.ConfirmCost == nil && envelope.ConfirmMaxTurns == nil {
 			return true // including the original empty-body connectivity test
 		}
 	}
@@ -54,6 +59,14 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 		return false
 	}
 	ctx := c.Request.Context()
+	subject, _ := middleware.GetAuthSubjectFromContext(c)
+	if c.Request.Method == http.MethodGet && c.Query("health") == "1" {
+		report, err := h.accountTestService.HealthRetestPreview(ctx, id, c.Query("model_id"), subject.UserID)
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, report)
+		}
+		return false
+	}
 	if c.Request.Method == http.MethodGet {
 		report, err := h.accountTestService.AccountCapabilityStatus(ctx, id, c.Query("model_id"))
 		if !response.ErrorFrom(c, err) {
@@ -71,6 +84,11 @@ func (h *AccountHandler) bindAccountTest(c *gin.Context, id int64, req *TestAcco
 		response.BadRequest(c, "Invalid capability check")
 		return false
 	}
+	if in.Capability != "health" && (in.Ticket != "" || in.Reviewed) {
+		response.BadRequest(c, "Retest consent is only valid for a health check")
+		return false
+	}
+	in.OperatorID = subject.UserID
 	report, err := h.accountTestService.CheckAccountCapability(ctx, id, in.AccountCapabilityRequest)
 	if !response.ErrorFrom(c, err) {
 		response.Success(c, report)

@@ -130,6 +130,7 @@ func (s *OpenAIGatewayService) recordDeepSeekUsage(ctx context.Context, input *O
 	}
 	invalidateDeepSeekAuthCache(ctx, p.APIKey, settlement.Result, p.APIKeyService)
 	if settlement.Result != nil && settlement.Result.Applied {
+		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 		finalizePostUsageBilling(ctx, p, s.billingDeps(), settlement.Result)
 	}
 	s.invalidateDeepSeekBillingCaches(ctx, cmd)

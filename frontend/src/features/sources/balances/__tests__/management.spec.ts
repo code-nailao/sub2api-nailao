@@ -386,6 +386,15 @@ describe('shared wallet management', () => {
     expect(api.save.mock.calls[0][1].confirm_shared).toBe(true)
     wrapper.unmount()
   })
+  it('saves administrator runway messages separately from the mail rule', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[aria-label="预计耗尽时通知管理员"]').trigger('click')
+    await wrapper.get('[data-testid="wallet-save-settings"]').trigger('click')
+    await flushPromises()
+    expect(api.save.mock.calls[0][1]).toMatchObject({ runway_inbox: true, alert: { enabled: false } })
+    wrapper.unmount()
+  })
   it('previews mail without sending or saving an alert rule', async () => {
     api.preview.mockResolvedValue({ subject: 'Preview', html: '<p>Example only</p>' })
     const wrapper = render(); await flushPromises()

@@ -38,6 +38,9 @@ var (
 )
 
 type AccountCapabilityRequest struct {
+	Ticket          string `json:"ticket,omitempty"`
+	Reviewed        bool   `json:"reviewed_previous,omitempty"`
+	OperatorID      int64  `json:"-"`
 	ModelID         string `json:"model_id"`
 	Protocol        string `json:"protocol"`
 	RouteID         string `json:"route_id"`
@@ -47,11 +50,15 @@ type AccountCapabilityRequest struct {
 }
 
 type AccountCapabilityReport struct {
-	Model    string                    `json:"model"`
-	Protocol string                    `json:"protocol"`
-	RouteID  string                    `json:"route_id,omitempty"`
-	Busy     bool                      `json:"busy"`
-	Results  []accountCapabilityResult `json:"results"`
+	Ticket          string                    `json:"ticket,omitempty"`
+	PreviousUnknown bool                      `json:"previous_unknown,omitempty"`
+	RetryAfter      *time.Time                `json:"retry_after,omitempty"`
+	Health          *accountCapabilityResult  `json:"health,omitempty"`
+	Model           string                    `json:"model"`
+	Protocol        string                    `json:"protocol"`
+	RouteID         string                    `json:"route_id,omitempty"`
+	Busy            bool                      `json:"busy"`
+	Results         []accountCapabilityResult `json:"results"`
 }
 
 type accountCapabilityResult struct {
@@ -142,7 +149,7 @@ func (r capabilityRoute) restriction(kind string) string {
 		return r.limitation
 	}
 	switch kind {
-	case "image", "audio_wav", "audio_mp3", "image_wav":
+	case "health", "image", "audio_wav", "audio_mp3", "image_wav":
 		return ""
 	}
 	if r.protocol != APIProtocolResponses {
@@ -159,6 +166,9 @@ func (m *accountCapabilityChecks) report(r capabilityRoute) *AccountCapabilityRe
 	defer m.mu.Unlock()
 	out := &AccountCapabilityReport{Model: r.model, Protocol: r.protocol, RouteID: r.id, Busy: m.active[r.account.ID] || len(m.active) >= capabilityMaxConcurrent}
 	now := time.Now()
+	if last, ok := m.results[capabilityKey{r.id, "health"}]; ok && now.Before(*last.ExpiresAt) {
+		out.Health = &last
+	}
 	for _, kind := range capabilityKinds {
 		limit := r.restriction(kind)
 		result, ok := m.results[capabilityKey{r.id, kind}]
@@ -271,12 +281,15 @@ func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int6
 	// Older clients did not send a turn limit. Only one-turn checks
 	// may use that compatibility path.
 	confirmedTurns := in.ConfirmMaxTurns == turns || (turns == 1 && in.ConfirmMaxTurns == 0)
-	if !in.ConfirmCost || in.RouteID == "" || !slices.Contains(capabilityKinds, in.Capability) || !confirmedTurns {
+	if !in.ConfirmCost || in.RouteID == "" || (in.Capability != "health" && !slices.Contains(capabilityKinds, in.Capability)) || !confirmedTurns {
 		return nil, infraerrors.BadRequest("CAPABILITY_SELECTION", "Select one check and confirm the possible upstream cost")
 	}
 	r, err := s.capabilityRoute(ctx, id, in.ModelID)
 	if err != nil {
 		return nil, err
+	}
+	if in.Capability == "health" && (in.ConfirmMaxTurns != 1 || healthRetestModel(r.account) != in.ModelID) {
+		return nil, infraerrors.Conflict("RETEST_UNAVAILABLE", "Account status or model changed")
 	}
 	if r.id != in.RouteID || r.protocol != in.Protocol || r.restriction(in.Capability) != "" {
 		return nil, infraerrors.Conflict("CAPABILITY_ROUTE", "Check unavailable or route changed. Refresh the preview")
@@ -286,23 +299,52 @@ func (s *AccountTestService) CheckAccountCapability(ctx context.Context, id int6
 	if err := s.capabilityChecks.begin(id, key, start); err != nil {
 		return nil, err
 	}
-	s.runCapabilityCheck(ctx, r, key, in.ModelID, start)
+	if key.kind == "health" {
+		if s.healthGate == nil {
+			s.capabilityChecks.release(id)
+			return nil, errRetestDown
+		}
+		if err = s.healthGate.claim(ctx, id, in); err != nil {
+			s.capabilityChecks.release(id)
+			return nil, err
+		}
+	}
+	result := accountCapabilityResult{Status: "unknown"}
+	// Publish a health verdict only after its route and durable receipt
+	// have been checked. A lost response must never leave a cached success.
+	finished := false
+	defer func() {
+		if !finished {
+			result.Status = "unknown"
+			s.capabilityChecks.finish(id, key, result, start)
+		}
+	}()
+	result = s.runCapabilityCheck(ctx, r, key, in.ModelID, start)
 	// A different administrator may have edited the route while this was in flight.
 	// Do not display an old verdict against the replacement route.
 	latest, err := s.capabilityRoute(ctx, id, in.ModelID)
+	if key.kind == "health" {
+		if err != nil || latest.id != r.id {
+			result.Status = "unknown"
+		}
+		if s.healthGate.finish(in.Ticket, result) != nil {
+			return nil, infraerrors.ServiceUnavailable("RETEST_UNCERTAIN", "Result unavailable. Cost may apply")
+		}
+	}
 	if err != nil || latest.id != r.id {
 		return nil, infraerrors.Conflict("CAPABILITY_RESULT_STALE", "The route changed during the check. Cost may apply")
 	}
+	s.capabilityChecks.finish(id, key, result, start)
+	finished = true
 	return s.capabilityChecks.report(latest), nil
 }
 
-func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilityRoute, key capabilityKey, requested string, start time.Time) {
-	result := accountCapabilityResult{Status: "unknown"}
+func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilityRoute, key capabilityKey, requested string, start time.Time) (result accountCapabilityResult) {
+	result.Status = "unknown"
 	ctx, cancel := context.WithDeadline(ctx, start.Add(capabilityTimeout))
 	defer cancel()
 	defer func() {
 		result.TimedOut = result.Status == "unknown" && (ctx.Err() == context.DeadlineExceeded || result.HTTPStatus == http.StatusRequestTimeout || result.HTTPStatus == http.StatusGatewayTimeout)
-		s.capabilityChecks.finish(r.account.ID, key, result, start)
 	}()
 	challenge := newCapabilityChallenge(r.model, r.protocol, key.kind)
 	ctx = WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAI))
@@ -340,6 +382,7 @@ func (s *AccountTestService) runCapabilityCheck(ctx context.Context, r capabilit
 			return
 		}
 	}
+	return result
 }
 
 func (s *AccountTestService) sendCapabilityTurn(ctx context.Context, r capabilityRoute, payload []byte, remaining int, result *accountCapabilityResult) []byte {

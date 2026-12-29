@@ -110,13 +110,16 @@ func (m *WalletManager) Tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !wallet.Alert.Enabled {
+		if !wallet.Alert.Enabled && !wallet.RunwayInbox {
 			continue
 		}
 		call, done := context.WithTimeout(ctx, 5*time.Second)
 		observation := m.observation(call, state, wallet)
-		if observation.Valid {
+		if observation.Valid && wallet.Alert.Enabled {
 			_ = m.observe(call, wallet, observation, walletRecipients(wallet.Alert, defaults), time.Now().UTC())
+		}
+		if wallet.RunwayInbox {
+			m.updateRunwayInbox(call, state, wallet, observation, time.Now().UTC())
 		}
 		done()
 	}

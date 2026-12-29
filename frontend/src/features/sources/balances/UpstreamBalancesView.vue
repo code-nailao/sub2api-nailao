@@ -114,6 +114,13 @@
         >{{ t('upstreamBalances.groupOrder') }}</button>
       </div>
 
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <span>{{ t('upstreamBalances.runwayBasis') }}</span>
+        <button v-if="retestMembers.length" type="button" class="btn btn-secondary btn-sm" @click="retest?.open(retestMembers)">
+          {{ t('upstreamBalances.retestPage', { n: retestMembers.length }) }}
+        </button>
+      </div>
+      <HealthRetest ref="retest" />
       <!-- Error -->
       <div
         v-if="error"
@@ -215,6 +222,8 @@
               <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-gray-500 dark:text-dark-400">
                 <span v-if="row.wallet.members.length > 1 && row.member.representative" class="text-primary-600 dark:text-primary-400">{{ t('upstreamBalances.memberRepresentative') }}</span>
                 <span :class="row.member.schedulable ? 'text-emerald-700 dark:text-emerald-400' : ''">{{ memberStatusLabel(row.member) }}</span>
+                <button v-if="row.member.retest_model" class="text-xs font-medium text-primary hover:underline" type="button"
+                  @click="retest?.open([row.member])">{{ t('upstreamBalances.retest') }}</button>
                 <span v-if="row.member_group_labels" :title="t('upstreamBalances.memberGroups', { names: row.member_group_labels })">
                   <Icon name="link" size="xs" aria-hidden="true" />
                   <span class="sr-only">{{ t('upstreamBalances.memberGroups', { names: row.member_group_labels }) }}</span>
@@ -296,6 +305,12 @@
           </template>
 
           <template #cell-hours="{ row }">
+            <p v-if="row.wallet.observation" class="max-w-36 whitespace-normal text-xs font-medium text-warning">
+              {{ t('upstreamBalances.observation.' + row.wallet.observation) }}
+            </p>
+            <p v-else-if="row.wallet.runway_tier && walletRunwayHours(row.wallet, balanceNow) !== null" class="text-xs font-semibold text-error">
+              {{ t('upstreamBalances.tier', { n: row.wallet.runway_tier }) }}
+            </p>
             <div v-if="row.sampling?.alternative" class="max-w-[10rem] whitespace-normal text-xs">
               <p class="text-gray-500 dark:text-dark-400">{{ row.sampling.alternative }}</p>
               <button
@@ -307,7 +322,7 @@
               >{{ t('upstreamBalances.switchPageToAuto') }}</button>
             </div>
             <p v-else class="font-medium tabular-nums" :class="hoursTone(row.wallet)" :title="row.sampling?.reason ?? runwayHint(row.wallet)">
-              {{ row.sampling && !row.sampling.coverage ? '—' : hoursLabel(row.wallet) }}
+              {{ row.sampling && !row.sampling.coverage && !walletExhausted(row.wallet, balanceNow) ? '—' : hoursLabel(row.wallet) }}
             </p>
             <div v-if="walletRunwayHours(row.wallet, balanceNow) !== null" class="mt-1.5 h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-dark-700">
               <div
@@ -490,6 +505,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import AccountUsageStatsBadges from '@/components/account/AccountUsageStatsBadges.vue'
 import CapacityBadge from '@/components/account/CapacityBadge.vue'
 import WalletManagementDrawer from './WalletManagementDrawer.vue'
+import HealthRetest from './HealthRetest.vue'
 import WalletGroupLabel from './WalletGroupLabel.vue'
 import WalletGroupMetrics from './WalletGroupMetrics.vue'
 import { useWalletGroupMetrics } from './groupMetrics'
@@ -519,6 +535,7 @@ import {
   primaryGroup,
   rateText,
   walletBelowThreshold,
+  walletExhausted,
   walletNoObservedDebit,
   walletObservedRatePerHour,
   walletRateUnit,
@@ -589,7 +606,7 @@ const CHANNEL_COLUMNS = new Set(['member', 'capacity', 'usage'])
 const UNGROUPED_FILTER = -1
 const STATUS_FILTERS: StatusFilter[] = ['all', 'enabled', 'disabled', 'schedulable', 'unschedulable']
 const REASON_KEYS = new Set([
-  'balance_unknown', 'balance_stale', 'recharge_within_24h', 'below_alert_threshold',
+  'balance_exhausted', 'balance_unknown', 'balance_stale', 'recharge_within_24h', 'below_alert_threshold',
   'same_site_not_merged', 'ip_linked_unverified', 'wallet_name_legacy', 'no_balance_source'
 ])
 
@@ -972,7 +989,7 @@ const baseRows = computed<DisplayWallet[]>(() => {
 const tabs = computed(() => [
   { key: 'all' as FilterKey, label: t('upstreamBalances.filterAll'), count: baseRows.value.length },
   { key: 'urgent' as FilterKey, label: t('upstreamBalances.filterUrgent'), count: baseRows.value.filter(({ wallet }) => isUrgent(wallet)).length },
-  { key: 'unknown' as FilterKey, label: t('upstreamBalances.filterUnknown'), count: baseRows.value.filter(({ wallet }) => isUnknown(wallet)).length },
+  { key: 'unknown' as FilterKey, label: t('upstreamBalances.filterUnknown'), count: baseRows.value.filter(({ wallet }) => severity(wallet) === 'unknown').length },
   { key: 'attention' as FilterKey, label: t('upstreamBalances.summaryAttention'), count: baseRows.value.filter(({ wallet }) => needsAttention(wallet)).length },
   { key: 'candidate' as FilterKey, label: t('upstreamBalances.filterCandidate'), count: baseRows.value.filter(({ wallet }) => wallet.kind === 'candidate').length }
 ])
@@ -980,7 +997,7 @@ const tabs = computed(() => [
 const filteredRows = computed(() => {
   const list = baseRows.value
   if (filter.value === 'urgent') return list.filter(({ wallet }) => isUrgent(wallet))
-  if (filter.value === 'unknown') return list.filter(({ wallet }) => isUnknown(wallet))
+  if (filter.value === 'unknown') return list.filter(({ wallet }) => severity(wallet) === 'unknown')
   if (filter.value === 'attention') return list.filter(({ wallet }) => needsAttention(wallet))
   if (filter.value === 'candidate') return list.filter(({ wallet }) => wallet.kind === 'candidate')
   return list
@@ -1062,6 +1079,10 @@ const walletGroupCounts = computed(() => {
   }
   return counts
 })
+
+const retest = ref<InstanceType<typeof HealthRetest>>()
+const retestMembers = computed(() => Array.from(new Map(tableRows.value.filter(row => row.member.retest_model)
+  .map(row => [row.member.account_id, row.member])).values()))
 
 const tableRows = computed<TableRow[]>(() => {
   let previous: number | null | undefined
@@ -1175,7 +1196,7 @@ const columns = computed<Column[]>(() => [
 
 function isUrgent(row: WalletOverviewRow) {
   const hours = walletRunwayHours(row, balanceNow.value)
-  return hours !== null && hours < 24
+  return walletExhausted(row, balanceNow.value) || (hours !== null && hours < 24)
 }
 
 function isUnknown(row: WalletOverviewRow) {
@@ -1183,7 +1204,7 @@ function isUnknown(row: WalletOverviewRow) {
 }
 
 function needsAttention(row: WalletOverviewRow) {
-  return isUnknown(row) || isUrgent(row) || walletBelowThreshold(row, balanceNow.value)
+  return severity(row) === 'unknown' || severity(row) === 'critical'
 }
 
 function metricsFor(row: TableRow) {
@@ -1261,7 +1282,7 @@ function barTone(row: WalletOverviewRow) {
   return SEVERITY_BAR[severity(row)]
 }
 function hoursTone(row: WalletOverviewRow) {
-  return SEVERITY_TEXT[walletRunwayHours(row, balanceNow.value) === null ? 'unknown' : severity(row)]
+  return SEVERITY_TEXT[severity(row)]
 }
 
 const KIND_BADGES: Record<WalletOverviewKind, string> = {
@@ -1285,6 +1306,7 @@ function kindLabel(row: WalletOverviewRow) {
 
 
 function hoursLabel(row: WalletOverviewRow) {
+  if (walletExhausted(row, balanceNow.value)) return t('upstreamBalances.exhausted')
   const text = hoursText(row, balanceNow.value)
   if (text === null) {
     if (row.kind === 'candidate' || isUnknown(row) || walletNoObservedDebit(row, balanceNow.value)) return '—'
@@ -1385,13 +1407,16 @@ function thresholdLabel(row: WalletOverviewRow) {
 }
 
 function alertLabel(row: WalletOverviewRow) {
+  if (row.observation === 'querying') return t('upstreamBalances.observation.querying')
   const reasons = alertReasons(row)
   if (walletBelowThreshold(row, balanceNow.value)) return t('upstreamBalances.belowThreshold')
+  if (walletExhausted(row, balanceNow.value)) return t('upstreamBalances.exhausted')
   if (isUrgent(row)) return reasonText('recharge_within_24h')
   return thresholdLabel(row) || (reasons[0] ? reasonText(reasons[0]) : t('upstreamBalances.noThreshold'))
 }
 
 function alertHint(row: WalletOverviewRow) {
+  if (row.observation === 'querying') return t('upstreamBalances.observation.querying')
   return [thresholdLabel(row), ...alertReasons(row).map(reasonText)].filter(Boolean).join(' · ')
 }
 

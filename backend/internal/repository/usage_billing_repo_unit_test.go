@@ -37,13 +37,15 @@ func TestDeductUsageBillingBalance_UsesSufficientBalanceGuard(t *testing.T) {
 	require.NoError(t, err)
 	mock.ExpectQuery(conditionalBalanceDeductSQL).
 		WithArgs(2.5, int64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(7.5))
+		WillReturnRows(sqlmock.NewRows([]string{"balance", "frozen_balance", "total_recharged"}).AddRow(7.5, "1.00000001", "20.00000002"))
 	mock.ExpectCommit()
 
-	newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, 42, 2.5)
+	snapshot, sufficient, err := deductUsageBillingBalance(ctx, tx, 42, 2.5)
 	require.NoError(t, err)
 	require.True(t, sufficient)
-	require.InDelta(t, 7.5, newBalance, 0.000001)
+	require.InDelta(t, 7.5, snapshot.Balance.InexactFloat64(), 0.000001)
+	require.Equal(t, "1.00000001", snapshot.Frozen.String())
+	require.Equal(t, "20.00000002", snapshot.TotalRecharged.String())
 	require.NoError(t, tx.Commit())
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -62,13 +64,15 @@ func TestDeductUsageBillingBalance_RecordsOverdraftWhenGuardMisses(t *testing.T)
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(overdraftBalanceDeductSQL).
 		WithArgs(10.0, int64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(-5.0))
+		WillReturnRows(sqlmock.NewRows([]string{"balance", "frozen_balance", "total_recharged"}).AddRow(-5.0, "1.00000001", "20.00000002"))
 	mock.ExpectCommit()
 
-	newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, 42, 10)
+	snapshot, sufficient, err := deductUsageBillingBalance(ctx, tx, 42, 10)
 	require.NoError(t, err)
 	require.False(t, sufficient)
-	require.InDelta(t, -5.0, newBalance, 0.000001)
+	require.InDelta(t, -5.0, snapshot.Balance.InexactFloat64(), 0.000001)
+	require.Equal(t, "1.00000001", snapshot.Frozen.String())
+	require.Equal(t, "20.00000002", snapshot.TotalRecharged.String())
 	require.NoError(t, tx.Commit())
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -87,7 +91,7 @@ func TestApplyUsageBillingEffects_FlagsBalanceOverdraft(t *testing.T) {
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(overdraftBalanceDeductSQL).
 		WithArgs(10.0, int64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(-5.0))
+		WillReturnRows(sqlmock.NewRows([]string{"balance", "frozen_balance", "total_recharged"}).AddRow(-5.0, "1.00000001", "20.00000002"))
 	mock.ExpectCommit()
 
 	result := &service.UsageBillingApplyResult{Applied: true}
@@ -114,7 +118,7 @@ func TestApplyUsageBillingEffects_DeletedAPIKeyStillBillsBalance(t *testing.T) {
 	require.NoError(t, err)
 	mock.ExpectQuery(conditionalBalanceDeductSQL).
 		WithArgs(10.0, int64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(90.0))
+		WillReturnRows(sqlmock.NewRows([]string{"balance", "frozen_balance", "total_recharged"}).AddRow(90.0, "1.00000001", "20.00000002"))
 	mock.ExpectQuery(apiKeyQuotaIncrementSQL).
 		WithArgs(10.0, int64(7), service.StatusAPIKeyActive, service.StatusAPIKeyQuotaExhausted).
 		WillReturnError(sql.ErrNoRows)
@@ -150,7 +154,7 @@ func TestApplyUsageBillingEffects_DeletedAccountStillBillsBalance(t *testing.T) 
 	require.NoError(t, err)
 	mock.ExpectQuery(conditionalBalanceDeductSQL).
 		WithArgs(10.0, int64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"balance"}).AddRow(90.0))
+		WillReturnRows(sqlmock.NewRows([]string{"balance", "frozen_balance", "total_recharged"}).AddRow(90.0, "1.00000001", "20.00000002"))
 	mock.ExpectQuery(accountQuotaIncrementSQL).
 		WithArgs(4.0, int64(9)).
 		WillReturnRows(sqlmock.NewRows(accountQuotaStateColumns))

@@ -32,6 +32,9 @@ func newCapabilityChallenge(model, protocol, kind string) capabilityChallenge {
 	var parts []map[string]any
 	var prompt string
 	switch kind {
+	case "health":
+		q.answer = rand.Text()[:6]
+		prompt = "Repeat this code exactly, with no other text: " + q.answer
 	case "clock_call", "clock":
 		prompt = "Call the clock tool once for the current time. Do not answer in text."
 		if kind == "clock" {

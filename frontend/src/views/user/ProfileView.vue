@@ -4,7 +4,12 @@
       data-testid="profile-shell"
       class="mx-auto max-w-[950px] space-y-6"
     >
-      <ProfileInfoCard
+      <nav class="flex gap-2" :aria-label="t('nav.profile')">
+        <router-link to="/profile" class="btn" :class="notifications ? 'btn-secondary' : 'btn-primary'">{{ t('nav.profile') }}</router-link>
+        <router-link to="/profile?tab=notifications" class="btn" :class="notifications ? 'btn-primary' : 'btn-secondary'">{{ t('nav.notificationTab') }}</router-link>
+      </nav>
+      <BalanceForecast v-if="notifications && user" :key="user.id" />
+      <ProfileInfoCard v-if="!notifications"
         :user="user"
         :linuxdo-enabled="linuxdoOAuthEnabled"
         :dingtalk-enabled="dingtalkOAuthEnabled"
@@ -16,7 +21,7 @@
       />
 
       <div
-        v-if="contactInfo"
+        v-if="!notifications && contactInfo"
         class="card p-4 sm:p-6"
       >
         <div class="flex items-center gap-4">
@@ -32,10 +37,10 @@
         </div>
       </div>
 
-      <ProfilePasswordForm />
+      <ProfilePasswordForm v-if="!notifications" />
 
       <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
+        v-if="notifications && user && balanceLowNotifyEnabled"
         :enabled="user.balance_notify_enabled ?? true"
         :threshold="user.balance_notify_threshold"
         :extra-emails="user.balance_notify_extra_emails ?? []"
@@ -43,8 +48,8 @@
         :user-email="user.email"
       />
 
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
+      <ProfileTotpCard v-if="!notifications" />
+      <ProfilePasskeyCard v-if="!notifications" :enabled="passkeyEnabled" />
     </div>
   </AppLayout>
 </template>
@@ -52,6 +57,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
+import BalanceForecast from '@/features/sources/notifications/BalanceForecast.vue'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
@@ -64,6 +71,8 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const route = useRoute()
+const notifications = computed(() => route.query.tab === 'notifications')
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)

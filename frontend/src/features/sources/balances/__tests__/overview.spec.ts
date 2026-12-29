@@ -129,7 +129,7 @@ describe('overview estimates', () => {
     expect(hoursText(value, AS_OF)).toBeNull()
     expect(coveragePercent(value, 24, AS_OF)).toBe(0)
     expect(shortfallFor(value, 24, AS_OF)).toBeNull()
-    expect(severityOf(value, AS_OF)).toBe('healthy')
+    expect(severityOf(value, AS_OF)).toBe('unknown')
   })
 
   it.each<[string, Partial<WalletOverviewRow>]>([
@@ -176,13 +176,21 @@ describe('overview estimates', () => {
     expect(hoursText(value, AS_OF)).toBeNull()
     expect(coveragePercent(value, 24, AS_OF)).toBe(0)
     expect(shortfallFor(value, 24, AS_OF)).toBeNull()
-    expect(severityOf(value, AS_OF)).toBe('healthy')
+    expect(severityOf(value, AS_OF)).toBe('unknown')
   })
 
   it('reports hours with a one-hour floor and days beyond three days', () => {
     expect(hoursText(measuredRow({ hours_remaining: 0.4 }), AS_OF)).toBe('<1')
     expect(hoursText(measuredRow({ hours_remaining: 9.94 }), AS_OF)).toBe('9.9')
     expect(hoursText(measuredRow({ hours_remaining: 90 }), AS_OF)).toBe('3.8d')
+  })
+
+  it('marks fresh zero balances as exhausted and unverified runway as unknown', () => {
+    for (const observation of ['sudden_drop', 'recharged', undefined] as const) {
+      const base = measuredRow({ observation, hours_remaining: undefined, rate_source: 'none' })
+      expect(severityOf(base, AS_OF)).toBe('unknown')
+      expect(severityOf({ ...base, balance: { ...freshBalance, remaining: '0.000' } }, AS_OF)).toBe('critical')
+    }
   })
 
   it('keeps a genuine low-balance threshold independent of the runway estimate', () => {

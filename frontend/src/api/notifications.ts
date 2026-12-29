@@ -5,7 +5,8 @@ export type NotificationScope = 'admin' | 'user'
 
 export interface NotificationItem {
   id: string
-  kind: 'ticket_new' | 'ticket_reply' | 'ticket_response' | 'invoice_new' | 'invoice_ready' | 'invoice_rejected'
+  tier?: number
+  kind: 'wallet_eta' | 'balance_exhausted' | 'balance_low' | 'balance_eta' | 'ticket_new' | 'ticket_reply' | 'ticket_response' | 'invoice_new' | 'invoice_ready' | 'invoice_rejected'
   target_id: number
   created_at: string
   unread: boolean

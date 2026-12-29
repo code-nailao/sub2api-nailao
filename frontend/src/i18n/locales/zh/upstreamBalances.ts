@@ -1,5 +1,11 @@
 export default {
   upstreamBalances: {
+    exhausted: '余额已耗尽',
+    runwayBasis: '按同钱包、同单位的实测余额估算，共享钱包只算一次。A 为账号统计成本，U 为用户扣费，均不计入实测。',
+    retest: '复测',
+    retestPage: '复测本页异常账号（{n}）',
+    tier: '预计 ≤ {n} 分钟',
+    observation: { querying: '余额探测中', recharged: '余额回升，等待复核', sudden_drop: '余额突降，暂停预测' },
     walletFilterCount: '数量按钱包去重；分组视图分页按渠道展示行计数。',
     viewMode: '展示方式',
     walletView: '钱包视图',
@@ -113,6 +119,8 @@ export default {
     noRate: '暂无速率',
     runwayPending: '待实测',
     sampling: {
+      sudden_drop: '等待新的稳定样本',
+      recharged: '可能充值或余额修正',
       insufficient_samples: '有效样本不足',
       insufficient_coverage: '采样时长不足',
       stale_interval: '近期没有有效采样区间',
@@ -152,6 +160,7 @@ export default {
     memberTemporarilyUnavailable: '暂不可调度',
 
     reason: {
+      balance_exhausted: '余额已耗尽',
       balance_unknown: '余额未知或查询失败',
       balance_stale: '余额数据已过期',
       recharge_within_24h: '24 小时内需要充值',

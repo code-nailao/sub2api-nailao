@@ -19,6 +19,7 @@ export interface WalletOverviewBalance {
 }
 
 export interface WalletOverviewMember {
+  retest_model?: string
   account_id: number
   name: string
   status: string
@@ -44,6 +45,8 @@ export interface WalletRateDiagnostic {
 }
 
 export interface WalletOverviewRow {
+  observation?: 'querying' | 'recharged' | 'sudden_drop'
+  runway_tier?: number
   key: string
   name: string
   query_url?: string
@@ -110,10 +113,13 @@ export type OverviewSeverity = 'critical' | 'warning' | 'healthy' | 'unknown'
 
 /** One glance should answer “who do I recharge now?”; thresholds are independent of runway. */
 export function severityOf(row: WalletOverviewRow, now = Date.now()): OverviewSeverity {
-  if (!hasFreshWalletBalance(row, now)) return 'unknown'
+  if (!hasFreshWalletBalance(row, now) || row.kind === 'candidate') return 'unknown'
+  if (walletExhausted(row, now)) return 'critical'
+  if (row.observation) return 'unknown'
   const hours = walletRunwayHours(row, now)
   if (walletBelowThreshold(row, now) || (hours !== null && hours < 24)) return 'critical'
-  if (hours !== null && hours < 48) return 'warning'
+  if (hours === null) return 'unknown'
+  if (hours < 48) return 'warning'
   return 'healthy'
 }
 
@@ -147,6 +153,12 @@ function freshWalletAmount(row: WalletOverviewRow, now: number): string | null {
 
 export function hasFreshWalletBalance(row: WalletOverviewRow, now = Date.now()): boolean {
   return freshWalletAmount(row, now) !== null
+}
+
+export function walletExhausted(row: WalletOverviewRow, now = Date.now()): boolean {
+  if (row.kind === 'candidate') return false
+  const amount = freshWalletAmount(row, now)
+  return amount !== null && /^0+(?:\.0+)?$/.test(amount)
 }
 
 export function walletBelowThreshold(row: WalletOverviewRow, now = Date.now()): boolean {
@@ -358,7 +370,10 @@ export function overviewBalanceSummary(row: WalletOverviewRow, now = Date.now())
     shared_count: row.kind === 'wallet' ? row.members.length : 1,
     balance,
     last_checked_at: value?.checked_at ?? null,
-    stale: value?.stale === true || (balance !== null && !hasFreshWalletBalance(row, now)),
+    ...(value?.status === 'querying' ? { querying: true } : {}),
+    stale: value?.stale === true || (balance !== null && (value?.status === 'querying'
+      ? now - Date.parse(balance.checked_at) > WALLET_BALANCE_MAX_AGE_MS
+      : !hasFreshWalletBalance(row, now))),
     error: value?.error
   }
 }

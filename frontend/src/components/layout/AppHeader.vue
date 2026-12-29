@@ -132,6 +132,10 @@
                     {{ t('nav.profile') }}
                   </router-link>
 
+                  <router-link to="/profile?tab=notifications" @click="closeAccountMenu" class="dropdown-item">
+                    <Icon name="bell" size="sm" />
+                    {{ t('nav.balanceAlerts') }}
+                  </router-link>
                   <router-link to="/keys" @click="closeAccountMenu" class="dropdown-item">
                     <Icon name="key" size="sm" />
                     {{ t('nav.apiKeys') }}

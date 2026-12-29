@@ -81,6 +81,18 @@ func (s *BalanceNotifyService) submitUsageNotifications(p *postUsageBillingParam
 	if s == nil || s.usageNotifications == nil || p == nil || p.Cost == nil {
 		return
 	}
+	// Only observe applied balance charges. No I/O or queue wait in the billing path.
+	if s.Forecast != nil && p.User != nil && p.DeductionKey != "" && !p.IsSubscriptionBill && !p.BalanceAlreadyReserved &&
+		result != nil && result.Applied && result.NewBalance != nil && result.Settlement != nil && result.Settlement.Amount > 0 {
+		id, key, snapshot, now := p.User.ID, p.DeductionKey, *result.Settlement, time.Now().UTC()
+		if !s.forecastWorker.submit(func(ctx context.Context) {
+			if err := s.Forecast.RecordCommitted(ctx, id, key, snapshot.Amount, snapshot.Balance.Add(snapshot.Frozen), snapshot.TotalRecharged, now); err != nil && ctx.Err() == nil {
+				s.Forecast.MarkLoss()
+			}
+		}) {
+			s.Forecast.MarkLoss()
+		}
+	}
 	balanceEnabled := !p.IsSubscriptionBill && p.Cost.ActualCost > 0 && s.canNotifyBalance(p.User)
 	quotaEnabled := p.Cost.TotalCost > 0 && p.Account != nil && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit()
 	if !balanceEnabled && !quotaEnabled {
@@ -98,6 +110,8 @@ func (s *BalanceNotifyService) submitUsageNotifications(p *postUsageBillingParam
 // Billing persistence belongs to usage tasks and is never dropped here.
 func (s *BalanceNotifyService) Stop() {
 	if s != nil {
+		s.forecastWorker.stop()
+		s.Forecast.Stop()
 		s.usageNotifications.stop()
 	}
 }

@@ -155,7 +155,7 @@ func (r *accountWalletSnapshotRepository) Due(ctx context.Context, limit int) ([
 // leases or resolve identities: stale or rebind-required rows are returned as
 // they are and judged by the caller.
 func (r *accountWalletSnapshotRepository) List(ctx context.Context) ([]service.AccountWalletSnapshot, error) {
-	rows, err := r.sql.QueryContext(ctx, `SELECT s.account_id, s.identity, s.value
+	rows, err := r.sql.QueryContext(ctx, `SELECT s.account_id, s.identity, s.value, coalesce(s.lease_until > NOW(),false)
 		FROM sources_account_wallet_snapshots s
 		JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL`)
 	if err != nil {
@@ -166,7 +166,7 @@ func (r *accountWalletSnapshotRepository) List(ctx context.Context) ([]service.A
 	for rows.Next() {
 		var row service.AccountWalletSnapshot
 		var raw []byte
-		if err := rows.Scan(&row.AccountID, &row.Identity, &raw); err != nil {
+		if err := rows.Scan(&row.AccountID, &row.Identity, &raw, &row.InFlight); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(raw, &row.Value); err != nil {

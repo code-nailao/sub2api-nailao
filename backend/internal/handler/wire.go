@@ -202,6 +202,7 @@ func ProvideAdminSettingHandler(settingService *service.SettingService, emailSer
 func ProvideHandlers(
 	verifyHold sourcesteams.HoldCost,
 	db *sql.DB,
+	balanceNotify *service.BalanceNotifyService,
 	backup *service.BackupService,
 	billingCacheService *service.BillingCacheService,
 	apiKeyService *service.APIKeyService,
@@ -242,7 +243,7 @@ func ProvideHandlers(
 		Diagnostics:       sourcesdiagnostics.New(db),
 		Rebates:           sourcesrebates.New(db),
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
-		Notifications:     sourcesnotifications.New(db),
+		Notifications:     sourcesnotifications.New(db).WithForecast(balanceNotify.Forecast),
 		Tickets:           sourcestickets.New(db, backup),
 		Invoices:          sourcesinvoices.NewWithStorage(db, backup).WithBalanceCaches(billingCacheService, apiKeyService),
 		InvoiceCredits:    sourcescredits.New(db),

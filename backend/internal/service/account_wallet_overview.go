@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesforecast"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -73,6 +74,7 @@ type WalletOverviewBalance struct {
 }
 
 type WalletOverviewMember struct {
+	RetestModel    string  `json:"retest_model,omitempty"`
 	AccountID      int64   `json:"account_id"`
 	Name           string  `json:"name"`
 	Status         string  `json:"status"`
@@ -101,6 +103,8 @@ type WalletRateDiagnostic struct {
 }
 
 type WalletOverviewRow struct {
+	RunwayTier     int                    `json:"runway_tier,omitempty"`
+	Observation    string                 `json:"observation,omitempty"`
 	QueryURL       string                 `json:"query_url,omitempty"`
 	Key            string                 `json:"key"`
 	Name           string                 `json:"name"`
@@ -277,6 +281,12 @@ func walletOverviewRow(now time.Time, kind, key, name string, members []*Account
 		rateBalance = nil
 	}
 	rate := chooseWalletRate(members, rateBalance, in, hourly)
+	if rateBalance != nil && rateBalance.Status == "querying" {
+		row.Observation = "querying"
+	}
+	if rate.diagnostic != nil && (rate.diagnostic.Reason == "sudden_drop" || rate.diagnostic.Reason == "recharged") {
+		row.Observation = rate.diagnostic.Reason
+	}
 	row.RatePerHour, row.RateUnit = rate.perHour, rate.unit
 	row.RateSource, row.RateWindow, row.SampleHours = rate.source, rate.window, rate.hours
 	row.RateDiagnostic = rate.diagnostic
@@ -518,7 +528,7 @@ func walletOverviewMembers(members []*Account, profile *ManagedWallet) []WalletO
 			host = net.ParseIP(host).String()
 		}
 		list = append(list, WalletOverviewMember{
-			AccountID: a.ID, Name: a.Name, Status: a.Status, Platform: a.Platform, Type: a.Type,
+			RetestModel: healthRetestModel(a), AccountID: a.ID, Name: a.Name, Status: a.Status, Platform: a.Platform, Type: a.Type,
 			BaseHost: host, Representative: profile != nil && profile.RepresentativeID == a.ID,
 			GroupIDs: append([]int64(nil), a.GroupIDs...), SchedulingEnabled: a.Schedulable, Schedulable: a.IsSchedulable(),
 		})
@@ -634,7 +644,9 @@ func snapshotWalletOverviewBalance(a *Account, snap AccountWalletSnapshot, now t
 	}
 	value := snap.Value
 	status := value.Status
-	if status == "" {
+	if snap.InFlight {
+		status = "querying"
+	} else if status == "" {
 		status = "pending"
 	}
 	balance := &WalletOverviewBalance{Status: status, Source: "automatic", Error: value.Error,
@@ -713,6 +725,9 @@ func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
 			hours := walletProjectedHours(amount, measured)
 			if !math.IsInf(hours, 0) {
 				row.HoursRemaining = &hours
+				if amount.Sign() > 0 {
+					row.RunwayTier = sourcesforecast.RunwayTier(amount, measured)
+				}
 			}
 		} else if measured.Sign() == 0 {
 			row.Reasons = append(row.Reasons, "no_consumption")
@@ -739,8 +754,11 @@ func walletDerive(row *WalletOverviewRow, now time.Time, measured *big.Rat) {
 			row.Reasons = append(row.Reasons, "below_alert_threshold")
 		}
 	}
-	row.NeedsAttention = walletContainsAny(row.Reasons,
-		"balance_unknown", "balance_stale", "recharge_within_24h", "below_alert_threshold", "no_balance_source")
+	if fresh && row.Kind != "candidate" && amount.Sign() == 0 {
+		row.Reasons = append(row.Reasons, "balance_exhausted")
+	}
+	row.NeedsAttention = row.HoursRemaining == nil || walletContainsAny(row.Reasons,
+		"balance_unknown", "balance_stale", "recharge_within_24h", "below_alert_threshold", "no_balance_source", "balance_exhausted") || row.Observation == "sudden_drop"
 }
 
 // A confirmed wallet may connect several IP aliases. Unassigned members in
@@ -1003,7 +1021,21 @@ func assessWalletRate(balance *WalletOverviewBalance, in walletOverviewInput) (m
 		return measuredRate{}, d
 	}
 
+	for i := 0; i+5 < len(segment); i++ {
+		if walletSuddenDrop(segment[i : i+6]) {
+			segment = segment[:i+1]
+			breakReason = "sudden_drop"
+			break
+		}
+	}
 	rate, progress := selectWalletWindow(segment, now, selected)
+	// A rising latest balance never reuses a pre-refill forecast.
+	if len(segment) > 1 && segment[0].amount.Cmp(segment[1].amount) > 0 && (progress == nil || progress.Reason != "stale_interval") {
+		return measuredRate{}, newWalletRateDiagnostic(progressWindow, "recharged")
+	}
+	if progress != nil && breakReason == "sudden_drop" {
+		progress.Reason = "sudden_drop"
+	}
 	if progress != nil {
 		progress.BreakReason = breakReason
 	}

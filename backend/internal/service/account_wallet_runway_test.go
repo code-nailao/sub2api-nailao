@@ -438,7 +438,7 @@ func TestWalletRateDiagnosticShowsEffectiveWindowWithoutChangingForecast(t *test
 			require.Nil(t, row.RatePerHour)
 			require.Empty(t, row.RateWindow)
 			require.Nil(t, row.HoursRemaining)
-			require.False(t, row.NeedsAttention)
+			require.True(t, row.NeedsAttention, "a missing forecast must remain visible in the attention filter")
 			payload, err := json.Marshal(row)
 			require.NoError(t, err)
 			require.Contains(t, string(payload), `"rate_diagnostic"`)

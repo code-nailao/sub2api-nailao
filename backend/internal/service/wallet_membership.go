@@ -152,9 +152,11 @@ func ParseWalletAccountIDs(raw string) ([]int64, error) {
 func bumpWalletMembership(state *WalletRegistry, id string) {
 	if wallet, ok := state.Profiles[id]; ok {
 		wallet.Revision++
+		wallet.Runway = nil
 		wallet.UpdatedAt = time.Now().UTC()
 		if len(walletMembers(*state, id)) == 0 {
 			wallet.Alert.Enabled = false
+			wallet.RunwayInbox = false
 		}
 		for key, d := range state.Deliveries {
 			if d.WalletID == id && (d.Status == "pending" || d.Status == "retry") {
