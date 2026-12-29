@@ -17,7 +17,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-var invalidSample = fmt.Errorf("invalid forecast sample")
+var errInvalidSample = fmt.Errorf("invalid forecast sample")
 
 type Engine struct {
 	db      *sql.DB
@@ -69,7 +69,7 @@ func (e *Engine) Record(ctx context.Context, id int64, key string, cost float64,
 // snapshot is available. Such samples only attest the observed endpoint.
 func (e *Engine) RecordSettled(ctx context.Context, id int64, key string, cost, after float64, at time.Time) error {
 	if math.IsNaN(after) || math.IsInf(after, 0) {
-		return invalidSample
+		return errInvalidSample
 	}
 	return e.record(ctx, id, key, cost, receiptKey(id, "post", decimal.NewFromFloat(after)), "", at)
 }
@@ -208,7 +208,7 @@ func (e *Engine) window(ctx context.Context, id int64, r *reading, now time.Time
 		if raw != nil {
 			n, err = strconv.ParseInt(fmt.Sprint(raw), 10, 64)
 			if err != nil || n < 0 {
-				return amounts, 0, invalidSample
+				return amounts, 0, errInvalidSample
 			}
 		}
 		if i < 60 {
@@ -221,7 +221,7 @@ func (e *Engine) window(ctx context.Context, id int64, r *reading, now time.Time
 			if prior, ok := values[3].(string); ok && values[2] != nil {
 				previous, err := strconv.ParseInt(fmt.Sprint(values[2]), 10, 64)
 				if err != nil || previous < 0 {
-					return amounts, 0, invalidSample
+					return amounts, 0, errInvalidSample
 				}
 				if expected.Add(decimal.NewFromInt(previous)).String() != prior {
 					return amounts, 0, nil
@@ -260,7 +260,7 @@ func (e *Engine) read(ctx context.Context, id int64, now time.Time, skipCache bo
 	if !skipCache {
 		amounts, f.Coverage, err = e.window(ctx, id, &r, now)
 	}
-	if err == invalidSample {
+	if err == errInvalidSample {
 		f.Coverage = 0
 		err = nil
 	}

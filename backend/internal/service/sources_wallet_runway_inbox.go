@@ -95,9 +95,13 @@ func (m *WalletManager) updateRunwayInbox(ctx context.Context, state WalletRegis
 	defer func() {
 		_ = m.Repo.ChangeMetadata(ctx, func(current *WalletRegistry) error {
 			latest, ok := current.Profiles[w.ID]
-			if !ok || !latest.RunwayInbox || latest.Revision != w.Revision || (latest.Runway != nil && !notice.Seen.After(latest.Runway.Seen) &&
-				!(retry && notice.Seen.Equal(latest.Runway.Seen) && latest.Runway.RetryAt == w.Runway.RetryAt)) {
+			if !ok || !latest.RunwayInbox || latest.Revision != w.Revision {
 				return nil
+			}
+			if prior := latest.Runway; prior != nil && !notice.Seen.After(prior.Seen) {
+				if !retry || !notice.Seen.Equal(prior.Seen) || prior.RetryAt != w.Runway.RetryAt {
+					return nil
+				}
 			}
 			latest.Runway = &notice
 			current.Profiles[w.ID] = latest
