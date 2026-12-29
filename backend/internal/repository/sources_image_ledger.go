@@ -76,7 +76,7 @@ func (r *usageBillingRepository) SettleSourcesImage(ctx context.Context, hold *s
 			return nil, err
 		}
 	}
-	apply, err := r.claimUsageBillingRequest(ctx, tx, bill.RequestID, bill.APIKeyID, bill.RequestFingerprint)
+	apply, err := r.claimUsageBillingKey(ctx, tx, bill)
 	if err != nil {
 		return nil, err
 	}
