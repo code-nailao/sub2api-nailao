@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -53,6 +55,9 @@ func (h *AccountHandler) GetWalletOverview(c *gin.Context) {
 	var err error
 	if includeCostReference {
 		overview, err = h.walletOverview.Get(ctx, now, rateHours)
+	} else if role, _ := middleware.GetUserRoleFromContext(c); role == service.RoleAdmin &&
+		walletAdminID(c) > 0 && adminaccess.RestrictedFromContext(ctx) == nil {
+		overview, err = h.walletOverview.GetBalancesWithDailyUsage(ctx, now, rateHours)
 	} else {
 		overview, err = h.walletOverview.GetBalances(ctx, now, rateHours)
 	}

@@ -32,6 +32,31 @@ func NewAccountWalletSnapshotRepository(db *sql.DB) service.AccountWalletSnapsho
 	return &accountWalletSnapshotRepository{sql: db}
 }
 
+// The existing JSONB column can carry optional daily observations. Keep the
+// public AccountWallet encoding unchanged, including for legacy readers.
+func marshalWalletSnapshot(value service.AccountWallet) ([]byte, error) {
+	return json.Marshal(struct {
+		service.AccountWallet
+		Daily *service.WalletDailyUsage `json:"daily_usage,omitempty"`
+	}{value, value.DailyUsage})
+}
+
+func unmarshalWalletSnapshot(raw []byte, value *service.AccountWallet) error {
+	var stored struct {
+		service.AccountWallet
+		Daily json.RawMessage `json:"daily_usage"`
+	}
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return err
+	}
+	*value = stored.AccountWallet
+	var usage service.WalletDailyUsage
+	if len(stored.Daily) != 0 && json.Unmarshal(stored.Daily, &usage) == nil {
+		value.DailyUsage = &usage
+	}
+	return nil
+}
+
 func (r *accountWalletSnapshotRepository) Get(ctx context.Context, id int64) (*service.AccountWalletSnapshot, error) {
 	rows, err := r.sql.QueryContext(ctx, `SELECT identity, value, coalesce(lease_until > NOW(), false) FROM sources_account_wallet_snapshots WHERE account_id = $1`, id)
 	if err != nil {
@@ -46,7 +71,7 @@ func (r *accountWalletSnapshotRepository) Get(ctx context.Context, id int64) (*s
 	if err := rows.Scan(&snapshot.Identity, &raw, &snapshot.InFlight); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(raw, &snapshot.Value); err != nil {
+	if err := unmarshalWalletSnapshot(raw, &snapshot.Value); err != nil {
 		return nil, err
 	}
 	return snapshot, rows.Err()
@@ -111,7 +136,7 @@ func (r *accountWalletSnapshotRepository) claimLocked(ctx context.Context, id in
 }
 
 func (r *accountWalletSnapshotRepository) Complete(ctx context.Context, id int64, identity, token string, value service.AccountWallet) (bool, error) {
-	raw, err := json.Marshal(value)
+	raw, err := marshalWalletSnapshot(value)
 	if err != nil {
 		return false, err
 	}
@@ -169,7 +194,7 @@ func (r *accountWalletSnapshotRepository) List(ctx context.Context) ([]service.A
 		if err := rows.Scan(&row.AccountID, &row.Identity, &raw); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(raw, &row.Value); err != nil {
+		if err := unmarshalWalletSnapshot(raw, &row.Value); err != nil {
 			return nil, err
 		}
 		result = append(result, row)
