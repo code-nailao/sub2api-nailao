@@ -174,7 +174,11 @@ func OpenStudio(dir, origin string, capabilities []StudioCapability, mediaEngine
 	return s, nil
 }
 func (s *Server) studioGroups(r *http.Request) ([]StudioGroup, error) {
-	return s.studioAvailableGroups(r, s.Studio.capabilities())
+	groups, err := s.studioAvailableGroups(r, s.Studio.capabilities())
+	if err == nil {
+		s.Studio.applyDisplay(groups)
+	}
+	return groups, err
 }
 
 func (s *Server) studioAvailableGroups(r *http.Request, capabilities []StudioCapability) ([]StudioGroup, error) {
@@ -308,7 +312,7 @@ func (s *Server) studioConnection(r *http.Request, capability StudioCapability, 
 			if e = st.save(index, binding); e != nil {
 				return key, e
 			}
-			e = s.mainAPI(r, "POST", "/api/v1/keys", map[string]any{"name": name, "group_id": groupID, "expires_in_days": 30}, "studio-"+binding.Operation, &key)
+			e = s.mainAPI(r, "POST", "/api/v1/keys", map[string]any{"name": name, "group_id": groupID}, "studio-"+binding.Operation, &key)
 			if e != nil {
 				return key, e
 			}

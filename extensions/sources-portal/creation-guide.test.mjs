@@ -94,7 +94,7 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
 // not the browser's top layer and scroll behavior.
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
 
-async function openGuide(groups, view = {}) {
+async function openGuide(groups, view = {}, admin = false, initialId) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/studio', runScripts: 'outside-only' });
   const { window } = dom;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -104,8 +104,10 @@ async function openGuide(groups, view = {}) {
   await entry.link(() => assert.fail('unexpected import'));
   await entry.evaluate();
   const selected = [];
-  const picker = entry.namespace.creationGuide('studio', { choose: body => selected.push({ ...body }) });
-  picker.show({ custom: { enabled: true } }, { groups }, view);
+  const picker = entry.namespace.creationGuide('studio', {
+    choose: body => selected.push({ ...body }), manage: mode => selected.push(mode),
+  });
+  picker.show({ custom: { enabled: true }, can_manage: admin }, { groups, initialId }, view);
   return { window, picker, selected, get: s => window.document.querySelector(s) };
 }
 
@@ -135,7 +137,9 @@ test('the creation action appears only for an eligible group without a key', asy
   get('input[value="3"]').click();
   assert.equal(get('#guide-key').hidden, true);
   assert.equal(get('#guide-key').options.length, 0);
-  assert.match(get('.guide-detail[aria-hidden="false"]').textContent, /30 天/);
+  const hint = get('.guide-detail[aria-hidden="false"]').textContent;
+  assert.match(hint, /创建.*密钥.*撤销/);
+  assert.doesNotMatch(hint, /有效期|到期|过期|\d+\s*天/);
   assert.equal(selected.length, 0);
   get('.guide-go').click();
   assert.deepEqual(selected, [{ group_id: 3, create_key: true }]);
@@ -209,6 +213,36 @@ test('a long list keeps all group names and descriptions visible, with the selec
     assert.deepEqual(selected, []);
     get('.guide-go').click();
     assert.deepEqual(selected, [{ group_id: 1, key_id: 12 }]);
+    window.close();
+  }
+});
+
+test('manual display order is independent of the preselected and restored personal key', async () => {
+  const groups = [group(4), group(3, [guideKey(31)]), group(2, [guideKey(21), guideKey(22)]), group(1)];
+  const data = { user_id: 9, display_ordered: true, groups };
+  const { choices } = await helpers({ saved: { group: 2, key: 22 } });
+  const options = choices(data, 'studio', [1, 3]);
+  assert.deepEqual(Array.from(options.groups, g => g.id), [4, 3, 2, 1]);
+  assert.equal(options.initialId, 2);
+  assert.deepEqual({ ...options.resume }, { group_id: 2, key_id: 22 });
+  const other = await helpers();
+  assert.equal(other.choices(data, 'canvas', [3]).initialId, 3);
+  assert.equal(other.choices({ ...data, groups: [group(4), group(1)] }, 'canvas', [1]).initialId, 4);
+  assert.equal(other.choices({ ...data, display_ordered: false }, 'canvas', [1, 3]).groups[0].id, 3);
+});
+
+
+test('only admins see the display editor and ordering does not change the key being confirmed', async () => {
+  for (const admin of [true, false]) {
+    const { window, get, selected } = await openGuide([group(4), group(3, [guideKey(31)])], {}, admin, 3);
+    const edit = get('[data-action=display]');
+    assert.equal(edit.hidden, !admin);
+    assert.equal(get('input:checked').value, '3');
+    assert.equal(get('#guide-key').value, '31');
+    if (admin) {
+      edit.click();
+      assert.deepEqual(selected, ['display']);
+    }
     window.close();
   }
 });

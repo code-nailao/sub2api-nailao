@@ -33,7 +33,7 @@ let catalog, pickerRead;
 const guide = creationGuide("canvas", {
   choose: chooseConnection,
   custom: openCustomConnectionSettings,
-  manage: () => manageButton.onclick(),
+  manage: openManagement,
   lock: () => document.querySelector("#lock").onclick(),
   refresh: id => openPicker("", id),
 });
@@ -470,12 +470,13 @@ function openCustomConnectionSettings() {
   } });
 }
 customButton.onclick = ownKeyButton.onclick = openCustomConnectionSettings;
-manageButton.onclick = () => {
+manageButton.onclick = () => openManagement();
+function openManagement(mode) {
   if (locked) return;
   connectionMenu.open = false;
   const isCurrent = rounds.capture();
-  openGroupSettings({ isCurrent, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
-};
+  openGroupSettings({ isCurrent, mode, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
+}
 async function bootstrap() {
   if (locked || bootstrapping) return;
   bootstrapping = true;

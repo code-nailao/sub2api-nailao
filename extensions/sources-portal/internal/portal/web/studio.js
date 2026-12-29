@@ -38,7 +38,7 @@ let catalog, requestedChoice, lastAttempt, guideRead;
 const guide = creationGuide("studio", {
   choose: chooseConnection,
   custom: () => openSettings("custom"),
-  manage: () => openSettings("manage"),
+  manage: mode => openSettings("manage", mode),
   lock: () => document.querySelector("#lock").onclick(),
   refresh: id => openPicker("", id),
 });
@@ -222,12 +222,12 @@ function shellGroups() {
   if (manageId) entries.push({ id: manageId, name: "⚙ 管理工作台分组…" });
   return entries;
 }
-function openSettings(kind) {
+function openSettings(kind, mode) {
   if (locked) return;
   document.querySelector("#connection-menu").open = false;
   const isCurrent = rounds.capture();
   if (kind === "manage") {
-    openGroupSettings({ isCurrent, onSaved: () => { if (isCurrent()) void (guide.open ? openPicker() : refreshMetadata()); } });
+    openGroupSettings({ isCurrent, mode, onSaved: () => { if (isCurrent()) void (guide.open ? openPicker() : refreshMetadata()); } });
     return;
   }
   openCustomSettings({ isCurrent, onSaved: (configured, keyId) => {

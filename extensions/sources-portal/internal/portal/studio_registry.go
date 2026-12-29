@@ -41,13 +41,15 @@ type StudioManagedGroup struct {
 }
 
 type studioRegistryState struct {
-	Revision         int64                `json:"revision"`
-	UpdatedAt        time.Time            `json:"updated_at"`
-	UpdatedBy        int64                `json:"updated_by"`
-	CustomAPILabels  []string             `json:"custom_api_labels,omitempty"`
-	CustomAPIDefault string               `json:"custom_api_default,omitempty"`
-	CustomDisabled   bool                 `json:"custom_disabled"`
-	Groups           []StudioManagedGroup `json:"groups"`
+	Revision            int64                `json:"revision"`
+	UpdatedAt           time.Time            `json:"updated_at"`
+	UpdatedBy           int64                `json:"updated_by"`
+	CustomAPILabels     []string             `json:"custom_api_labels,omitempty"`
+	CustomAPIDefault    string               `json:"custom_api_default,omitempty"`
+	CustomDisabled      bool                 `json:"custom_disabled"`
+	Groups              []StudioManagedGroup `json:"groups"`
+	DisplayOrder        []int64              `json:"display_order,omitempty"`
+	DisplayDescriptions map[int64]string     `json:"display_descriptions,omitempty"`
 }
 
 // studioModels trims and de-duplicates a model list; ok is false when a model
@@ -132,6 +134,9 @@ func (s *StudioService) loadRegistry() error {
 	if e = validateStudioAPILabels(state.CustomAPILabels, state.CustomAPIDefault); e != nil {
 		return e
 	}
+	if !validStudioDisplay(state.DisplayOrder, state.DisplayDescriptions) {
+		return ErrStudioRegistry
+	}
 	s.registry = state
 	s.effective = mergeStudioCapabilities(s.Capabilities, state.Groups)
 	return nil
@@ -177,19 +182,28 @@ func (s *StudioService) saveRegistry(revision int64, customDisabled bool, groups
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	next := s.registry
+	next.CustomDisabled, next.Groups = customDisabled, groups
+	next.CustomAPILabels, next.CustomAPIDefault = labels, defaultLabel
+	return s.commitRegistryLocked(next, revision, admin)
+}
+
+// Capability and presentation edits share a single revision and atomic file.
+// The caller holds s.mu and replaces only the fields it owns.
+func (s *StudioService) commitRegistryLocked(next studioRegistryState, revision, admin int64) error {
 	if s.registryFailed {
 		return ErrPersistenceUncertain
 	}
 	if revision != s.registry.Revision {
 		return ErrConflict
 	}
-	next := studioRegistryState{Revision: revision + 1, UpdatedAt: time.Now().UTC(), UpdatedBy: admin, CustomDisabled: customDisabled, Groups: groups, CustomAPILabels: labels, CustomAPIDefault: defaultLabel}
-	e = writeJSONAtomic(s.registryPath, next)
+	next.Revision, next.UpdatedAt, next.UpdatedBy = revision+1, time.Now().UTC(), admin
+	e := writeJSONAtomic(s.registryPath, next)
 	if e != nil && !writeCommitted(e) {
 		return e
 	}
 	s.registry = next
-	s.effective = mergeStudioCapabilities(s.Capabilities, groups)
+	s.effective = mergeStudioCapabilities(s.Capabilities, next.Groups)
 	if e != nil {
 		// The file was replaced but the directory sync failed. Memory matches the
 		// file; further edits wait for an operator to check and restart.
@@ -200,6 +214,7 @@ func (s *StudioService) saveRegistry(revision int64, customDisabled bool, groups
 }
 
 type studioMainGroup struct {
+	Description string `json:"description"`
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Platform    string `json:"platform"`
@@ -209,9 +224,11 @@ type studioMainGroup struct {
 
 // studioRegistryRow is one group as the settings dialog shows it.
 type studioRegistryRow struct {
-	GroupID  int64  `json:"group_id"`
-	Name     string `json:"name"`
-	Platform string `json:"platform"`
+	Description        string `json:"description"`
+	DisplayDescription string `json:"display_description,omitempty"`
+	GroupID            int64  `json:"group_id"`
+	Name               string `json:"name"`
+	Platform           string `json:"platform"`
 	// Source is "file" (registry file only), "managed" (added in the browser),
 	// "override" (file entry changed in the browser) or "none".
 	Source string `json:"source"`
@@ -267,6 +284,7 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 		listed[g.ID] = true
 		out := row(g.ID)
 		out.Name, out.Platform = g.Name, g.Platform
+		out.Description, out.DisplayDescription = g.Description, state.DisplayDescriptions[g.ID]
 		if g.Status != "active" {
 			out.Blockers = append(out.Blockers, "group_inactive")
 		}
@@ -295,7 +313,7 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 	}
 	_, _, source := s.Studio.customAPISettings()
 	return map[string]any{
-		"revision": state.Revision, "writable": writable, "groups": rows,
+		"revision": state.Revision, "writable": writable, "groups": rows, "display_order": state.DisplayOrder,
 		"custom_disabled": state.CustomDisabled, "api_host": s.Studio.customAPIHost(),
 		"custom_api_labels": state.CustomAPILabels, "custom_api_default": state.CustomAPIDefault,
 		"deployment_api_labels":  s.Studio.deploymentLabels,
@@ -316,6 +334,7 @@ func studioAdmin(w http.ResponseWriter, r *http.Request) (Identity, bool) {
 // The /api/studio/ prefix is open to every signed-in user, so each of these
 // routes checks the administrator role itself.
 func (s *Server) studioRegistryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/studio/admin/display", s.saveStudioDisplay)
 	view := func(w http.ResponseWriter, r *http.Request) {
 		out, e := s.studioRegistryView(r)
 		if e != nil {

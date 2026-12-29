@@ -131,7 +131,7 @@ function say(view, text, kind = "") {
 }
 async function busy(view, text, task) {
   if (view.closed) return;
-  const controls = [...view.node.querySelectorAll("button,input,select")].filter((control) => !control.disabled);
+  const controls = [...view.node.querySelectorAll("button,input,select,textarea")].filter((control) => !control.disabled);
   for (const control of controls) control.disabled = true;
   say(view, text);
   try {
@@ -242,7 +242,8 @@ function modelPicker({ selected, load, onChange = () => {}, preselect = false })
 }
 
 /** Administrator: which groups the workbench and the canvas offer. */
-export function openGroupSettings({ onSaved = () => {}, isCurrent } = {}) {
+export function openGroupSettings({ onSaved = () => {}, isCurrent, mode } = {}) {
+  if (mode === "display") return openDisplaySettings(isCurrent, onSaved);
   const view = openDialog("工作台分组设置", "勾选的分组会出现在图片工作台和无限画布里，仍然只有对该分组有权限的用户能看到它。保存后立即生效，不需要重启。");
   const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
   const messages = {
@@ -451,4 +452,161 @@ export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
     show(await call("/api/studio/custom", undefined, messages));
     say(view, "");
   });
+}
+
+// Editing presentation never submits the registry's enabled flags, model
+// lists or endpoint settings. A locked engine can still have display text.
+function openDisplaySettings(isCurrent, onSaved) {
+  const view = openDialog("生图分组排序与描述", "仅在图片工作台和无限画布中生效。描述留空时沿用主站原文。");
+  view.node.classList.add("display-settings");
+  const list = el("ol", { class: "display-list" });
+  const mode = el("span");
+  const reset = button("恢复自动排序", () => {
+    rows = [...original];
+    manual = false;
+    draw();
+  }, "display-link");
+  const save = button("保存更改", submit, "portal-primary");
+  const reload = button("重新加载", load);
+  const cancel = button("取消", view.close);
+  const messages = {
+    invalid_studio_registry: "分组信息已变化，请重新加载后再试。",
+    persistence_uncertain_restart_required: "保存结果待核对，请重新加载查看当前设置。",
+    source_changed_refresh_page: "另一位管理员已保存设置。你的修改还在这里，请先复制需要保留的文字，再重新加载。",
+    admin_required: "只有管理员可以编辑分组展示。",
+    invalid_json: "保存失败，请检查描述长度和内容。",
+  };
+  let revision, rows = [], original = [], initialOrder, manual, dragged;
+  const order = () => manual ? rows.map(row => row.group.group_id) : [];
+  function changes() {
+    const body = { revision };
+    if (order().join() !== initialOrder) body.order = order();
+    const descriptions = [];
+    for (const { group, input } of rows) {
+      const text = input.value.trim();
+      if (text !== (group.display_description || "")) descriptions.push({ group_id: group.group_id, text });
+    }
+    if (descriptions.length) body.descriptions = descriptions;
+    return body;
+  }
+  function update() {
+    const body = changes();
+    reset.disabled = !manual;
+    save.disabled = !body.order && !body.descriptions;
+    for (const row of rows) row.restore.hidden = !row.input.value.trim();
+  }
+  function draw() {
+    mode.textContent = manual ? "手动排序 · 用户仍会选中上次的密钥" : "自动排序 · 优先显示已有密钥和推荐分组";
+    for (const [index, row] of rows.entries()) {
+      row.up.disabled = index === 0;
+      row.down.disabled = index === rows.length - 1;
+      row.index.textContent = String(index + 1);
+    }
+    list.replaceChildren(...rows.map(row => row.node));
+    update();
+  }
+  function move(row, target) {
+    const from = rows.indexOf(row);
+    if (from < 0 || target < 0 || target >= rows.length || from === target) return;
+    rows.splice(from, 1);
+    rows.splice(target, 0, row);
+    manual = true;
+    draw();
+    const direction = target < from ? row.up : row.down;
+    (direction.disabled ? (target === 0 ? row.down : row.up) : direction).focus({ preventScroll: true });
+    row.node.scrollIntoView({ block: "nearest" });
+  }
+  function buildRow(group) {
+    const name = group.name;
+    const index = el("span", { class: "display-number", "aria-hidden": "true" });
+    const handle = el("span", { class: "display-grip", draggable: true, title: "拖动排序", "aria-hidden": "true" }, index);
+    const input = el("textarea", { rows: 2, value: group.display_description || "",
+      "aria-label": name + "的创作区描述", placeholder: group.description || "主站暂无描述，可填写适用场景或使用建议", oninput: update });
+    const restore = button("沿用主站", () => { input.value = ""; update(); input.focus(); },
+      "display-link", name + "沿用主站描述");
+    const source = el("details", { class: "display-source" },
+      el("summary", { text: "主站原文" }), el("p", { text: group.description || "未填写" }));
+    const up = button("↑", () => move(row, rows.indexOf(row) - 1), "display-move", "上移 " + name);
+    const down = button("↓", () => move(row, rows.indexOf(row) + 1), "display-move", "下移 " + name);
+    const node = el("li", { class: "display-row" }, handle,
+      el("div", { class: "display-edit" },
+        el("div", { class: "display-row-heading" }, el("strong", { text: name }), restore),
+        input, source),
+      el("div", { class: "display-moves" }, up, down));
+    const row = { group, node, index, input, restore, up, down };
+    handle.ondragstart = event => {
+      dragged = row;
+      event.dataTransfer.setData("text/plain", name);
+      event.dataTransfer.effectAllowed = "move";
+    };
+    handle.ondragend = clearDrag;
+    node.ondragover = event => {
+      if (!dragged || dragged === row) return;
+      event.preventDefault();
+      node.classList.add("display-target");
+    };
+    node.ondragleave = event => {
+      if (!node.contains(event.relatedTarget)) node.classList.remove("display-target");
+    };
+    node.ondrop = event => {
+      if (!dragged) return;
+      event.preventDefault();
+      move(dragged, rows.indexOf(row));
+      clearDrag();
+    };
+    return row;
+  }
+  function clearDrag() {
+    dragged = null;
+    for (const row of rows) row.node.classList.remove("display-target");
+  }
+  function load() {
+    reload.hidden = true;
+    save.hidden = true;
+    view.body.inert = true;
+    say(view, "正在读取分组…");
+    void request("/api/studio/admin/registry", { isCurrent }, messages).then(data => {
+      if (view.closed) return;
+      const positions = new Map((data.display_order || []).map((id, i) => [id, i]));
+      revision = data.revision;
+      original = data.groups.filter(g => g.enabled && !g.blockers.length).map(buildRow);
+      rows = [...original];
+      manual = positions.size > 0;
+      if (manual) rows.sort((a, b) => (positions.get(a.group.group_id) ?? Infinity) - (positions.get(b.group.group_id) ?? Infinity));
+      initialOrder = order().join();
+      draw();
+      const writable = data.writable === true && rows.length > 0;
+      view.body.inert = !writable;
+      save.hidden = !writable;
+      say(view, !rows.length ? "还没有可展示的分组，请先在「分组设置」中启用。" :
+        !writable ? messages.persistence_uncertain_restart_required : "");
+    }).catch(error => {
+      if (view.closed) return;
+      say(view, error.message, "error");
+      reload.hidden = false;
+    });
+  }
+  async function submit() {
+    if (save.disabled || view.closed) return;
+    const body = changes();
+    view.body.inert = save.disabled = cancel.disabled = true;
+    view.node.oncancel = event => event.preventDefault();
+    say(view, "正在保存…");
+    try {
+      await request("/api/studio/admin/display", { isCurrent, method: "PUT", body }, messages);
+      if (view.closed) return;
+      view.close();
+      onSaved();
+    } catch (error) {
+      if (view.closed) return;
+      view.body.inert = cancel.disabled = false;
+      view.node.oncancel = null;
+      reload.hidden = false;
+      update();
+      say(view, error.message, "error");
+    }
+  }
+  view.body.append(el("div", { class: "display-toolbar" }, mode, reset), list);
+  view.actions.append(reload, cancel, save);
+  load();
 }

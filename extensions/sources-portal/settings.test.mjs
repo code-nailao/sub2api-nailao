@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 
-// The dialogs themselves need a browser; this covers the rules they apply
-// before asking Portal, which checks every value again.
+// Portal rechecks all submitted values, independent of the browser rules.
 const source = await readFile(new URL('./internal/portal/web/studio-settings.js', import.meta.url), 'utf8');
 const context = vm.createContext({});
 const session = new vm.SyntheticModule(['authorizedJSON'], function () { this.setExport('authorizedJSON', async () => { throw Error('not called'); }); }, { context });
@@ -74,4 +74,80 @@ test('admin address validation requires unique lowercase labels and a listed def
   for (const [labels, chosen] of [[['api', 'api'], 'api'], [['API'], 'API'], [['api'], ''], [[], 'api'], [Array(17).fill('api'), 'api']]) {
     assert.ok(customAPILabelRequest(labels, chosen).error);
   }
+});
+
+const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
+async function displayEditor({ conflict = false, manual = false } = {}) {
+  const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  const { window } = dom;
+  const ctx = dom.getInternalVMContext();
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  const get = selector => window.document.querySelector(selector);
+  const writes = [];
+  let saved = false;
+  const api = new vm.SyntheticModule(['authorizedJSON'], function () {
+    this.setExport('authorizedJSON', async (path, options) => {
+      if (options.method === 'PUT') {
+        writes.push({ path, body: plain(options.body) });
+        return conflict ? { ok: false, data: { error: 'source_changed_refresh_page' } } : { ok: true };
+      }
+      assert.equal(path, '/api/studio/admin/registry');
+      return { ok: true, data: { revision: 3, writable: true, display_order: manual ? [20, 10] : [],
+        groups: [
+          { name: 'Group A', group_id: 10, description: 'Original', display_description: 'For artists', enabled: true, blockers: [] },
+          { name: 'Group B', group_id: 20, locked: true, enabled: true, blockers: [] },
+          { name: 'Disabled', group_id: 30, enabled: false, blockers: [] },
+          { name: 'Hidden', group_id: 40, enabled: true, blockers: ['group_missing'] },
+        ] } };
+    });
+  }, { context: ctx });
+  const settings = new vm.SourceTextModule(source, { context: ctx });
+  await settings.link(() => api);
+  await settings.evaluate();
+  settings.namespace.openGroupSettings({ mode: 'display', isCurrent: () => true, onSaved: () => { saved = true; } });
+  await new Promise(resolve => setImmediate(resolve));
+  return { window, get, writes, get saved() { return saved; },
+    async submit() {
+      get('.portal-primary').click();
+      await new Promise(resolve => setImmediate(resolve));
+    } };
+}
+
+test('display changes submit just order and edited descriptions, including file-managed groups', async () => {
+  const editor = await displayEditor();
+  const { window, get, writes } = editor;
+  assert.equal(window.document.querySelectorAll('.display-row').length, 2);
+  assert.equal(get('.portal-primary').disabled, true);
+  assert.equal(get('.display-source p').textContent, 'Original');
+  assert.equal(get('textarea').value, 'For artists');
+  get('[aria-label="上移 Group B"]').click();
+  assert.equal(get('.display-row strong').textContent, 'Group B');
+  const description = get('textarea');
+  description.value = '  For designers  ';
+  description.dispatchEvent(new window.Event('input'));
+  await editor.submit();
+  assert.equal(editor.saved, true);
+  assert.equal(get('dialog'), null);
+  assert.deepEqual(writes, [{ path: '/api/studio/admin/display',
+    body: { revision: 3, order: [20, 10], descriptions: [{ group_id: 20, text: 'For designers' }] } }]);
+  window.close();
+});
+
+test('resetting description retains manual order, and a conflict keeps the draft', async () => {
+  const editor = await displayEditor({ conflict: true, manual: true });
+  const { window, get, writes } = editor;
+  assert.equal(get('.display-row strong').textContent, 'Group B');
+  get('[aria-label="Group A沿用主站描述"]').click();
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, descriptions: [{ group_id: 10, text: '' }] });
+  assert.equal(editor.saved, false);
+  assert.match(get('.portal-dialog-status').textContent, /重新加载/);
+  assert.equal(get('[aria-label="Group A的创作区描述"]').value, '');
+  assert.equal(get('.display-source p').textContent, '未填写');
+  get('.display-toolbar button').click();
+  await editor.submit();
+  assert.deepEqual(writes[1].body.order, []);
+  window.close();
 });

@@ -130,6 +130,7 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
+	ordered := s.Studio.applyDisplay(groups)
 	guide := make([]studioGuideGroup, 0, len(groups))
 	byID := make(map[int64]int, len(groups))
 	models := make(map[int64][]string, len(capabilities))
@@ -198,7 +199,7 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	jsonResponse(w, 200, map[string]any{
-		"user_id": user.ID, "groups": guide, "custom": custom,
+		"user_id": user.ID, "groups": guide, "custom": custom, "display_ordered": ordered,
 		"studio_url": s.StudioURL, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin,
 		"viewer": studioViewer(user), "can_manage": user.Role == "admin", "manage_id": studioManageID,
 	})

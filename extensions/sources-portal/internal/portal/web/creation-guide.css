@@ -177,3 +177,13 @@ body[data-surface] .guide-many button.guide-go { grid-area: go; align-self: star
   .creation-guide.guide-many[open] { grid-template-rows: auto; }
   .guide-many .guide-options { max-height: none; }
 }
+body[data-surface] .creation-guide .guide-display {
+  margin-inline-start: auto;
+  color: var(--studio-accent);
+  white-space: nowrap;
+  font-size: 13px;
+}
+@media(max-width:440px) {
+  .guide-heading:has(.guide-display:not([hidden])) .guide-count { display: none; }
+  .guide-heading { gap: 6px; }
+}

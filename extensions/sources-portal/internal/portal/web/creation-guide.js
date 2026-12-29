@@ -64,10 +64,13 @@ export function choices(data, surface, recommended = []) {
     if (g.create_blocked) return 6;
     return g.recommended ? 4 : 5;
   }
-  groups.sort((a, b) => rank(a) - rank(b));
+  // Explicit order is shared between users. Personal history still chooses
+  // the initial radio and key, without moving the administrator's rows.
+  if (!data.display_ordered) groups.sort((a, b) => rank(a) - rank(b));
+  const initial = preferred || groups.find(g => g.keys.length) || groups.find(g => !g.create_blocked);
   if (exact) exact.keys.sort((a, b) => Number(b.id === recent.key) - Number(a.id === recent.key));
   const stale = saved ? !exact : surface === "studio" && !!legacyGroup && !preferred;
-  return { groups, resume: saved && exact ? connectionBody(exact, saved.key) : null, stale };
+  return { groups, initialId: initial?.id, resume: saved && exact ? connectionBody(exact, saved.key) : null, stale };
 }
 
 function connectionBody(group, keyID) {
@@ -104,6 +107,7 @@ export function creationGuide(surface, actions) {
       <div class="guide-content">
         <div class="guide-heading">
           <h2 id="guide-title" tabindex="-1" autofocus></h2>
+          <button type="button" class="guide-link guide-display" data-action="display" hidden>排序与描述</button>
           <button type="button" class="guide-link guide-close" aria-label="取消切换" hidden>×</button>
         </div>
         <p class="guide-intro">分组决定可用模型和计费方式，进入后也能切换。</p>
@@ -116,7 +120,7 @@ export function creationGuide(surface, actions) {
           </div>
           <div class="guide-key-slot">
             <select id="guide-key" hidden></select>
-            <p class="guide-detail" data-key-state="create">确认后会为这个分组创建一把密钥，有效期 30 天，可随时撤销。</p>
+            <p class="guide-detail" data-key-state="create">确认后将为这个分组创建一把密钥，可随时在「API 密钥」中撤销。</p>
             <p class="guide-detail" data-key-state="blocked">原密钥不可用。请检查有效期或创建同组密钥，再回来刷新列表。</p>
           </div>
           <p class="guide-billing">生成图片时按所选分组计费。</p>
@@ -159,7 +163,8 @@ export function creationGuide(surface, actions) {
     count.hidden = groups.length < 3;
     count.textContent = `共 ${groups.length} 个分组`;
     find("#guide-title").append(count);
-    let selected = groups.find(group => group.id === preferredId) || groups[0];
+    let selected = groups.find(group => group.id === preferredId)
+      || groups.find(group => group.id === options.initialId) || groups[0];
     function update() {
       const group = selected;
       select.replaceChildren();
@@ -215,7 +220,9 @@ export function creationGuide(surface, actions) {
     action("custom").hidden = !data.custom?.enabled || !groups.length;
     action("custom").onclick = actions.custom;
     action("admin").hidden = !data.can_manage;
-    action("admin").onclick = actions.manage;
+    action("admin").onclick = () => actions.manage();
+    action("display").hidden = !data.can_manage;
+    action("display").onclick = () => actions.manage("display");
     action("lock").hidden = !switching;
     action("lock").onclick = actions.lock;
     if (standaloneUrl) {

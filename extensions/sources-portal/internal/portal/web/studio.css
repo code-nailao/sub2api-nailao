@@ -320,3 +320,59 @@ body[data-surface] button.portal-candidate[aria-pressed="true"] {
   .loading-mark, .canvas-loading-mark { animation: none; }
   body[data-surface] :is(a, button, select, input, summary) { transition: none; }
 }
+
+/* Presentation is edited independently of the model registry. */
+.display-settings { width: min(730px, calc(100vw - 24px)); border-radius: 18px; }
+.display-settings .portal-dialog-body { gap: 4px; }
+.display-toolbar, .display-row-heading, .display-moves { display: flex; align-items: center; gap: 8px; }
+.display-toolbar, .display-row-heading { justify-content: space-between; }
+.display-toolbar { color: var(--studio-muted); font-size: 13px; }
+.display-list { margin: 0; padding: 0; list-style: none; }
+.display-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--studio-border);
+}
+.display-row.display-target { background: var(--studio-selected); }
+.display-grip { display: flex; align-items: center; gap: 5px; padding-block: 12px; color: var(--studio-muted); cursor: grab; user-select: none; }
+.display-grip::before { content: ""; width: 10px; height: 16px; background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 5px 5px; }
+.display-number { font-variant-numeric: tabular-nums; font-size: 13px; }
+.display-row-heading { min-height: 30px; overflow-wrap: anywhere; }
+.display-edit textarea {
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--studio-text);
+  background: var(--studio-surface);
+  resize: vertical;
+}
+.display-edit textarea:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 1px; }
+.display-edit textarea::placeholder { color: var(--studio-muted); }
+body[data-surface] .display-settings .display-link {
+  border: 0;
+  padding: 3px 6px;
+  min-height: 30px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--studio-accent);
+}
+body[data-surface] .display-settings .display-move { font-size: 17px; min-width: 36px; padding: 4px 8px; }
+.display-source { color: var(--studio-muted); font-size: 12px; margin-top: 4px; }
+.display-source summary { width: fit-content; }
+.display-source p { white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .display-row { grid-template-columns: 18px minmax(0, 1fr) 36px; gap: 6px; }
+  .display-grip::before { display: none; }
+  .display-moves { flex-direction: column; gap: 4px; }
+  .display-edit textarea { font-size: 16px; }
+  .display-settings .portal-dialog-actions { gap: 6px; }
+}
