@@ -24,7 +24,7 @@ function boot({ frameElement = null, search = '', saved = {}, systemDark = false
   window.frameElement = frameElement;
   window.parent = { getComputedStyle: host => host.style };
   window.matchMedia = () => ({ matches: systemDark });
-  script.runInNewContext({ window, document: { documentElement: root }, location: { origin: 'https://main.example', search },
+  script.runInNewContext({ window, Event, document: { documentElement: root }, location: { origin: 'https://main.example', search },
     URLSearchParams, localStorage: { getItem: key => saved[key] }, CSS: { supports: (_, value) => value.startsWith('#') },
     MutationObserver: class {
       constructor(sync) { this.sync = sync; }
@@ -48,8 +48,11 @@ test('only resolved console colors follow the managed parent, including palette-
   const { window, dataset, props } = boot({ frameElement, search: '?theme=light' });
   assert.equal(dataset.theme, 'dark');
   assert.deepEqual(Object.fromEntries(props), { '--console-page': '#090b0e', '--console-active-icon': '#78aaff' });
+  let syncedPage;
+  window.addEventListener('sources:studio-palette', () => { syncedPage = props.get('--console-page'); });
   colors['--console-page'] = '#f7f5f1';
   host.dispatchEvent(new Event('neutral'));
+  assert.equal(syncedPage, '#f7f5f1');
   assert.equal(props.get('--console-page'), '#f7f5f1');
   host.dataset.themeColor = 'ink';
   colors['--console-page'] = '#000';

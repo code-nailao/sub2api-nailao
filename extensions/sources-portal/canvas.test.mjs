@@ -77,6 +77,43 @@ test('theme/locale changes use a trusted appearance message and never navigate o
   assert.equal(f.last('sources:canvas-appearance').lang, 'en-US');
   assert.equal(f.document.documentElement.dataset.theme, 'light');
 });
+test('Canvas receives only approved opaque Main colors after ACK and on palette-only changes', async () => {
+  const f = await fixture();
+  const source = {
+    '--console-page': 'rgb(9 11 14)', '--console-surface': '#fff', '--console-line': 'rgb(40, 45, 53)',
+    '--console-strong': '#1c212b', '--console-muted': '#646d7b', '--console-active-icon': '#78aaff',
+    '--other': 'private',
+  };
+  f.document.documentElement.style.getPropertyValue = name => source[name] || '';
+  const sync = () => f.window.dispatchEvent(new Event('sources:studio-palette'));
+  const sent = () => f.canvasMessages.filter(item => item.type === 'sources:canvas-palette');
+  f.host();
+  f.loaded();
+  sync();
+  assert.equal(sent().length, 0);
+  await f.ack();
+  const calls = f.calls.length;
+  assert.deepEqual(JSON.parse(JSON.stringify(sent())), [{
+    type: 'sources:canvas-palette', version: 1, colors: {
+      page: '#090b0e', surface: '#ffffff', line: '#282d35', strong: '#1c212b', muted: '#646d7b', 'active-icon': '#78aaff',
+    },
+  }]);
+  source['--console-active-icon'] = '#abc';
+  sync();
+  assert.equal(sent().at(-1).colors['active-icon'], '#aabbcc');
+  for (const invalid of ['url(invalid)', 'var(--other)', 'rgb(0 0 256)', 'transparent', '']) {
+    source['--console-active-icon'] = invalid;
+    sync();
+  }
+  assert.equal(sent().length, 2);
+  assert.equal(f.calls.length, calls);
+  assert.equal(f.frame.frameSets, 1);
+  f.elements['#lock'].onclick();
+  source['--console-active-icon'] = '#112233';
+  sync();
+  assert.equal(sent().length, 2);
+});
+
 test('lost connection ACK retries the same configuration without a second authorization POST', async () => {
   const f = await fixture(); f.host(); f.loaded();
   const pending = f.last('sub2api:media-studio-config'); const calls = f.calls.length;

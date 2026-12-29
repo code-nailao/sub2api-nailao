@@ -41,6 +41,7 @@ export async function createCanvasFixture({
   const menu = Object.assign(new EventTarget(), { open: false, focused: false, querySelector() { return { focus: () => { menu.focused = true; } }; } });
   elements['#canvas-connection-menu'] = menu;
   const document = { body: { dataset: { surface: 'canvas', state: 'loading', shellMode: 'embedded' }, setAttribute(key, value) { this[key] = value; } }, documentElement: { dataset: {}, style: {} }, visibilityState: 'visible', querySelector: (selector) => elements[selector], createElement: (tag) => { if (tag === 'option') return {}; assert.equal(tag, 'iframe'); return makeFrame(); } };
+  document.documentElement.style.getPropertyValue = () => '';
   const { localStorage, values } = storageFixture('canvas', { saved, otherSaved });
   for (const [kind, value] of Object.entries({ video: savedVideo, text: savedText, enabled: savedEnabled })) {
     if (value !== undefined) values.set(`sources:creation:9:canvas-${kind}`, JSON.stringify(value));

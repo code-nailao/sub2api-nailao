@@ -187,12 +187,33 @@ function armStartupTimeout() {
     if (!ack && !locked) recover("连接用时较长。可重试连接；已有画布和任务会保留。");
   }, 20000);
 }
+// Main's neutral tokens resolve to hex in light mode and rgb(R G B) in
+// dark mode. Never forward CSS expressions, arbitrary properties or URLs.
+function consoleHex(value) {
+  if (/^#[\da-f]{6}$/i.test(value)) return value;
+  if (/^#[\da-f]{3}$/i.test(value)) return value.replace(/[\da-f]/gi, digit => digit + digit);
+  const rgb = /^rgb\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})\s*\)$/i.exec(value);
+  if (!rgb || rgb.slice(1).some(channel => Number(channel) > 255)) return null;
+  return "#" + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, "0")).join("");
+}
+function sendPalette() {
+  if (!ack || locked || !studioURL || !frame.contentWindow) return;
+  const colors = {};
+  for (const name of ["page", "surface", "line", "strong", "muted", "active-icon"]) {
+    const hex = consoleHex(document.documentElement.style.getPropertyValue("--console-" + name).trim());
+    if (!hex) return;
+    colors[name] = hex;
+  }
+  frame.contentWindow.postMessage({ type: "sources:canvas-palette", version: 1, colors }, studioURL.origin);
+}
+window.addEventListener("sources:studio-palette", sendPalette);
 function applyAppearance() {
   const theme = hostConfig?.theme || initialTheme;
   document.documentElement.dataset.theme = theme;
   if (ack && !locked && studioURL && frame.contentWindow) {
     frame.contentWindow.postMessage({ type: "sources:canvas-appearance", version: 1,
       theme, shellMode: document.body.dataset.shellMode, lang: hostConfig?.lang?.startsWith("en") ? "en-US" : "zh-CN" }, studioURL.origin);
+    sendPalette();
   }
 }
 function setShell() {
