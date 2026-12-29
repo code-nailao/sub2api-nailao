@@ -627,7 +627,7 @@ function openManagement(mode, mediaType = "image") {
   if (locked) return;
   connectionMenu.open = false;
   const isCurrent = rounds.capture();
-  openGroupSettings({ isCurrent, mode, mediaType, onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
+  openGroupSettings({ isCurrent, mode, mediaType, surface: "canvas", onSaved: () => { if (isCurrent()) void reloadGroups(""); } });
 }
 async function bootstrap() {
   if (locked || bootstrapping) return;

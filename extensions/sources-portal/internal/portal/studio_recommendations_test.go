@@ -56,10 +56,11 @@ func newRecommendationFixture(t *testing.T) *recommendationFixture {
 }
 
 type recommendationView struct {
-	Revision        int64               `json:"revision"`
-	Recommendations map[string][]int64  `json:"recommendations"`
-	Groups          []studioRegistryRow `json:"groups"`
-	TextUnavailable bool                `json:"text_groups_unavailable"`
+	Revision        int64                `json:"revision"`
+	Recommendations map[string][]int64   `json:"recommendations"`
+	Groups          []studioRegistryRow  `json:"groups"`
+	TextUnavailable bool                 `json:"text_groups_unavailable"`
+	TextVisibility  canvasTextVisibility `json:"text_visibility"`
 }
 
 func (f *recommendationFixture) view(t *testing.T) recommendationView {

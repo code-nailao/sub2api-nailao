@@ -294,28 +294,31 @@ test('Canvas search matches names and descriptions while preserving hidden selec
   window.close();
 });
 
-test('only administrators can configure video groups and empty tabs do not reuse image keys', async () => {
+test('only administrators can configure video and text groups and empty tabs do not reuse image keys', async () => {
   for (const admin of [false, true]) {
-    const { window, get, key, selected, tab, refreshed } = await openGuide([group(1, [guideKey(11)])], {
+    const { window, get, key, selected, tab, refreshed, managed } = await openGuide([group(1, [guideKey(11)])], {
       surface: 'canvas', admin, initialId: 1, videoOptions: { groups: [] }, textOptions: { groups: [] },
     });
     assert.equal(get('[data-action=admin]').hidden, !admin);
     assert.equal(get('[data-action=display]').hidden, !admin);
     assert.equal(get('[data-action=video-admin]').hidden, true);
     tab('text');
-    assert.match(get('.guide-media-empty').textContent, /文本/);
+    assert.match(get('.guide-media-empty').textContent, admin ? /文本可见范围/ : /联系管理员/);
+    assert.equal(get('[data-action=text-admin]').hidden, !admin);
     assert.equal(get('[data-action=custom]').hidden, true);
     assert.equal(get('[data-action=admin]').hidden, true);
     assert.equal(get('[data-action=video-admin]').hidden, true);
     get('.guide-go').click();
-    assert.deepEqual(refreshed, ['text']);
+    assert.deepEqual(refreshed, admin ? [] : ['text']);
+    if (admin) assert.deepEqual(managed, [['visibility', 'text']]);
     tab('video');
+    assert.equal(get('[data-action=text-admin]').hidden, true);
     assert.equal(get('.guide-options select'), null);
     assert.equal(get('[data-action=video-admin]').hidden, !admin);
     assert.match(get('.guide-media-empty').textContent, /视频分组/);
     get('.guide-go').click();
     if (admin) {
-      assert.deepEqual(selected, ['video']);
+      assert.deepEqual(selected, ['visibility', 'video']);
     } else {
       assert.deepEqual(refreshed, ['text', 'video']);
       assert.deepEqual(selected, []);
@@ -327,11 +330,33 @@ test('only administrators can configure video groups and empty tabs do not reuse
 });
 
 test('Canvas distinguishes unavailable text metadata from a user with no eligible text groups', async () => {
-  const { window, get, selected } = await openGuide([], {
-    surface: 'canvas', mediaType: 'text', textOptions: { groups: [] }, data: { text_groups_unavailable: true },
+  const { window, get, selected, refreshed } = await openGuide([], {
+    surface: 'canvas', admin: true, mediaType: 'text', textOptions: { groups: [] }, data: { text_groups_unavailable: true },
   });
   assert.match(get('.guide-media-empty').textContent, /刷新/);
+  get('.guide-go').click();
+  assert.deepEqual(refreshed, ['text']);
   assert.deepEqual(selected, []);
+  window.close();
+});
+
+test('a missing text selection never changes a checked image on the same group or preselects a replacement', async () => {
+  const kept = { group_id: 1, key_id: 11 };
+  const { window, get, selected, check, tab, managed } = await openGuide([group(1, [guideKey(11)])], {
+    surface: 'canvas', switching: true, admin: true, initialId: 1,
+    textOptions: { groups: [group(2, [guideKey(22)])], initialId: 2 },
+    selectedChoices: [kept, { ...kept, media_type: 'text' }],
+  });
+  assert.equal(get('.guide-note').hidden, true);
+  assert.equal(check(1).checked, true);
+  tab('text');
+  assert.match(get('.guide-note').textContent, /不可用/);
+  assert.equal(check(1), null);
+  assert.equal(check(2).checked, false);
+  get('[data-action=text-admin]').click();
+  assert.deepEqual(managed, [['visibility', 'text']]);
+  get('.guide-go').click();
+  assert.deepEqual(selected, ['visibility', [kept]]);
   window.close();
 });
 

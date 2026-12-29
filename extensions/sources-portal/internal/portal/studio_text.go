@@ -1,13 +1,64 @@
 package portal
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"time"
 )
 
 const mainCanvasModelsPath = "/api/v1/model-plaza"
+
+// A pre-existing registry with no visibility rule shows every eligible group.
+// An explicit empty include list, however, shows none. Never turn a malformed
+// or partial rule into either of these choices.
+type canvasTextVisibility struct {
+	Mode     string  `json:"mode"`
+	GroupIDs []int64 `json:"group_ids"`
+}
+
+func (v *canvasTextVisibility) UnmarshalJSON(data []byte) error {
+	type rule canvasTextVisibility
+	var next rule
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&next) != nil || next.GroupIDs == nil || !validStudioIDs(next.GroupIDs) {
+		return ErrStudioRegistry
+	}
+	switch next.Mode {
+	case "all":
+		if len(next.GroupIDs) != 0 {
+			return ErrStudioRegistry
+		}
+	case "include", "exclude":
+	default:
+		return ErrStudioRegistry
+	}
+	*v = canvasTextVisibility(next)
+	return nil
+}
+
+// Narrow the signed-in user's available groups before looking up text models.
+// This also restricts authorizations and restores, without changing image or
+// video access to a shared group or filtering the administrator's editor.
+func (v canvasTextVisibility) filter(available []StudioGroup) []StudioGroup {
+	if v.Mode == "" || v.Mode == "all" {
+		return available
+	}
+	selected := make(map[int64]bool, len(v.GroupIDs))
+	for _, id := range v.GroupIDs {
+		selected[id] = true
+	}
+	var groups []StudioGroup
+	for _, g := range available {
+		if v.Mode == "include" && selected[g.ID] || v.Mode == "exclude" && !selected[g.ID] {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
 
 // The group picker is authoritative for access. The signed-in model plaza
 // only describes models attached to those groups. Never infer a capability

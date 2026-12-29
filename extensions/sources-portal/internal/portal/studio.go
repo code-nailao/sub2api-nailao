@@ -245,7 +245,7 @@ func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet
 	result := studioCatalogSet{images: images, videos: videos, ordered: len(state.DisplayOrder) > 0}
 	heartbeat := r.URL.Path == "/api/canvas/groups" && r.URL.Query().Get("session_check") == "1"
 	if scope == "text" || canvas && !heartbeat {
-		texts, err := s.canvasTextCatalog(r, available, canvas)
+		texts, err := s.canvasTextCatalog(r, state.TextVisibility.filter(available), canvas)
 		if err != nil && !canvas {
 			return studioCatalogSet{}, errCanvasTextCatalogUnavailable
 		}

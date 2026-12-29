@@ -78,7 +78,8 @@ test('admin address validation requires unique lowercase labels and a listed def
 });
 
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
-async function displayEditor({ conflict = false, manual = false, mode = "display", extra = [], recommendations = {}, mediaType, unavailable = false } = {}) {
+async function displayEditor({ conflict = false, manual = false, mode = "display", extra = [], recommendations = {},
+  mediaType, unavailable = false, surface = 'studio', visibility } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
   const { window } = dom;
   const ctx = dom.getInternalVMContext();
@@ -94,8 +95,8 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
         writes.push({ path, body: plain(options.body) });
         return conflict ? { ok: false, data: { error: 'source_changed_refresh_page' } } : { ok: true };
       }
-      assert.equal(path, mode === 'display' ? '/api/studio/admin/registry?display=1' : '/api/studio/admin/registry');
-      return { ok: true, data: { revision: 3, writable: true, recommendations, text_groups_unavailable: unavailable, display_order: manual ? [20, 10] : [],
+      assert.equal(path, mode === 'video' ? '/api/studio/admin/registry' : '/api/studio/admin/registry?display=1');
+      return { ok: true, data: { revision: 3, writable: true, recommendations, text_visibility: visibility, text_groups_unavailable: unavailable, display_order: manual ? [20, 10] : [],
         video_candidates: ['video-a', 'video-b'], groups: [
           ...extra,
           { name: 'Group A', group_id: 10, description: 'Original', display_description: 'For artists', enabled: true, blockers: [] },
@@ -108,7 +109,7 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
   const settings = new vm.SourceTextModule(source, { context: ctx });
   await settings.link(path => path === './creation-guide.js' ? new vm.SourceTextModule(guideSource, { context: ctx }) : api);
   await settings.evaluate();
-  settings.namespace.openGroupSettings({ mode, mediaType, isCurrent: () => true, onSaved: () => { saved = true; } });
+  settings.namespace.openGroupSettings({ mode, mediaType, surface, isCurrent: () => true, onSaved: () => { saved = true; } });
   await new Promise(resolve => setImmediate(resolve));
   return { window, get, writes, get saved() { return saved; },
     async submit() {
@@ -289,4 +290,100 @@ test('unavailable recommendations survive other edits and can be removed without
   await editor.submit();
   assert.deepEqual(writes[0].body, { revision: 3, recommendations: { text: [] } });
   window.close();
+});
+
+const textScope = { surface: 'canvas', mode: 'visibility', mediaType: 'text', extra: [shared, textGroup] };
+
+test('Canvas visibility is separate from recommendations and only the Canvas editor can change it', async () => {
+  const opts = { ...textScope, visibility: { mode: 'include', group_ids: [80] }, recommendations: { text: [60] } };
+  const studio = await displayEditor({ ...opts, surface: 'studio', mode: 'display' });
+  assert.equal(studio.get('.text-scope'), null);
+  assert.equal(studio.get('[aria-label="推荐 All media"]'), null);
+  assert.match(studio.get('.rec-unavailable p').textContent, /已在画布隐藏/);
+  studio.get('[data-kind=image]').click();
+  studio.get('[aria-label="推荐 All media"]').click();
+  await studio.submit();
+  assert.deepEqual(studio.writes[0].body, { revision: 3, recommendations: { image: [60] } });
+  studio.window.close();
+
+  const editor = await displayEditor(opts);
+  const { window, get, writes } = editor;
+  assert.equal(get('.text-scope').hidden, false);
+  assert.equal(get('.scope-row input').getAttribute('aria-label'), 'Writer');
+  assert.equal(get('.scope-row input').checked, true);
+  assert.match(get('.scope-summary strong').textContent, /1 \/ 2/);
+  get('.scope-row input[aria-label="All media"]').click();
+  get('.display-tab:first-child').click();
+  assert.equal(get('[aria-label="推荐 All media"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(get('.portal-primary').disabled, false);
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, text_visibility: { mode: 'include', group_ids: [80, 60] } });
+  window.close();
+});
+
+test('Canvas visibility bulk actions only affect eligible search matches, keep other selections and retain a conflicting draft', async () => {
+  const third = { ...textGroup, group_id: 90, name: 'More writing', platform: 'openai' };
+  const editor = await displayEditor({ ...textScope, extra: [shared, textGroup, third], conflict: true });
+  const { window, get, writes } = editor;
+  const search = get('.text-scope input[type=search]');
+  const check = name => get('.scope-row input[aria-label="' + name + '"]');
+  const filter = value => {
+    search.value = value;
+    search.dispatchEvent(new window.Event('input'));
+  };
+  assert.equal(get('.scope-mode[aria-pressed=true]').dataset.mode, 'all');
+  assert.equal(get('.portal-primary').disabled, true);
+  get('[data-mode=include]').click();
+  assert.match(get('.portal-primary').textContent, /隐藏全部/);
+  check('Writer').click();
+  filter('OpenAI');
+  get('.text-scope .rec-tools button').click();
+  assert.equal(check('More writing').checked, true);
+  assert.equal(check('Writer').checked, true);
+  assert.equal(check('All media').checked, false);
+  get('.text-scope .rec-tools button:last-child').click();
+  assert.equal(check('More writing').checked, false);
+  assert.equal(check('Writer').checked, true);
+  filter('');
+  get('[data-mode=exclude]').click();
+  assert.match(get('.scope-summary strong').textContent, /2 \/ 3/);
+  get('.display-tab:first-child').click();
+  assert.equal(get('[aria-label="推荐 Writer"]'), null);
+  get('[aria-label="推荐 All media"]').click();
+  assert.deepEqual(writes, []);
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, text_visibility: { mode: 'exclude', group_ids: [80] }, recommendations: { text: [60] } });
+  assert.match(get('.portal-dialog-status').textContent, /重新加载/);
+  get('.display-tab:nth-child(2)').click();
+  assert.equal(check('Writer').checked, true);
+  assert.equal(get('[data-mode=exclude]').getAttribute('aria-pressed'), 'true');
+  window.close();
+});
+
+test('all, empty inclusion and unavailable text catalogs have distinct outcomes', async () => {
+  const opts = { ...textScope, visibility: { mode: 'include', group_ids: [80] } };
+  const all = await displayEditor(opts);
+  all.get('[data-mode=all]').click();
+  await all.submit();
+  assert.deepEqual(all.writes[0].body.text_visibility, { mode: 'all', group_ids: [] });
+  all.window.close();
+
+  const none = await displayEditor(opts);
+  none.get('.scope-row input').click();
+  assert.match(none.get('.portal-primary').textContent, /隐藏全部/);
+  await none.submit();
+  assert.deepEqual(none.writes[0].body.text_visibility, { mode: 'include', group_ids: [] });
+  none.window.close();
+
+  const offline = await displayEditor({ ...opts, unavailable: true, extra: [{ ...textGroup, text_eligible: false }] });
+  assert.match(offline.get('.scope-summary').textContent, /暂时无法核对/);
+  assert.equal(offline.get('[data-mode=all]').disabled, true);
+  assert.equal(offline.get('.scope-row input').checked, true);
+  assert.equal(offline.get('.portal-primary').disabled, true);
+  offline.get('.display-tab:first-child').click();
+  offline.get('[data-kind=image]').click();
+  offline.get('[aria-label="推荐 Group A"]').click();
+  await offline.submit();
+  assert.deepEqual(offline.writes[0].body, { revision: 3, recommendations: { image: [10] } });
+  offline.window.close();
 });

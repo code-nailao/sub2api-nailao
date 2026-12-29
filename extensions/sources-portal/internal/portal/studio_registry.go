@@ -52,6 +52,7 @@ type studioRegistryState struct {
 	DisplayOrder        []int64              `json:"display_order,omitempty"`
 	DisplayDescriptions map[int64]string     `json:"display_descriptions,omitempty"`
 	Recommendations     map[string][]int64   `json:"recommendations,omitempty"`
+	TextVisibility      canvasTextVisibility `json:"text_visibility,omitzero"`
 }
 
 // studioModels trims and de-duplicates a model list; ok is false when a model
@@ -330,12 +331,15 @@ func (s *Server) studioRegistryRows(r *http.Request, state studioRegistryState, 
 		missing(group.GroupID)
 	}
 	if withText {
-		// Recommendations survive temporary unavailability. In particular,
+		// Selections survive temporary unavailability. In particular,
 		// text-only groups need not have any entry in the image registry.
 		for _, kind := range []string{"image", "video", "text"} {
 			for _, id := range state.Recommendations[kind] {
 				missing(id)
 			}
+		}
+		for _, id := range state.TextVisibility.GroupIDs {
+			missing(id)
 		}
 	}
 	return rows, textErr != nil, nil
@@ -364,6 +368,11 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 			recommendations[kind] = append([]int64{}, state.Recommendations[kind]...)
 		}
 		out["recommendations"] = recommendations
+		visibility := state.TextVisibility
+		if visibility.Mode == "" {
+			visibility = canvasTextVisibility{Mode: "all", GroupIDs: []int64{}}
+		}
+		out["text_visibility"] = visibility
 		if unavailable {
 			out["text_groups_unavailable"] = true
 		}

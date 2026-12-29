@@ -994,6 +994,18 @@ test('a child restart dismisses a pending dialog and ignores its late metadata',
   assert.equal(requests(f).length, 1);
 });
 
+test('a hidden text group cannot be resumed or replaced, even when its image key is still available', async () => {
+  const hidden = { ...imageA, media_type: 'text' };
+  const f = await fixture({ textGroups, savedEnabled: [hidden, imageA, textB] });
+  f.send(ready);
+  await f.ack();
+  assert.deepEqual(requests(f), [imageA, textB]);
+  assert.deepEqual(savedEnabled(f), [imageA, textB]);
+  const noFallback = await fixture({ saved: null, textGroups, savedEnabled: [hidden] });
+  assert.equal(noFallback.guide.open, true);
+  assert.deepEqual(requests(noFallback), []);
+});
+
 test('refreshing admin recommendations keeps the current Canvas tab and acknowledged grants without reconnecting', async () => {
   const saved = [imageA, videoA, textA];
   const f = await fixture({ admin: true, videoGroups, textGroups, savedEnabled: saved });
@@ -1005,6 +1017,7 @@ test('refreshing admin recommendations keeps the current Canvas tab and acknowle
   f.guide.manage('display');
   const edit = f.settings.at(-1);
   assert.equal(edit.mode, 'display');
+  assert.equal(edit.surface, 'canvas');
   assert.equal(edit.mediaType, 'text');
   f.state.textGroups = textGroups.map(row => ({ ...row, recommended: row.id === textB.group_id }));
   f.state.groups = f.state.groups.map(row => ({ ...row, recommended: row.id === imageB.group_id }));

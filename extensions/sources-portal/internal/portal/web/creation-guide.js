@@ -208,6 +208,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     if (!catalogs[kind].groups.length && !rows.length) {
       next.disabled = false;
       next.textContent = kind === "video" && data.can_manage ? "设置视频分组" :
+        kind === "text" && data.can_manage && !data.text_groups_unavailable ? "设置文本可见范围" :
         kind === "image" && data.custom?.enabled ? "使用我的密钥" : "刷新列表";
     }
   }
@@ -317,7 +318,8 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     showHiddenCount();
     empty.hidden = !!visible;
     if (!visible) empty.textContent = entries.length ? "没有匹配的分组，请换个关键词或类别。" :
-      kind === "text" ? data.text_groups_unavailable ? "暂时读不到主站的文本模型，请刷新列表。" : "暂无可用的文本分组。请检查主站分组权限和可用的文本模型。" :
+      kind === "text" ? data.text_groups_unavailable ? "暂时读不到主站的文本模型，请刷新列表。" :
+        data.can_manage ? "暂无可用的文本分组，请检查「文本可见范围」和主站分组权限。" : "暂无可用的文本分组，请联系管理员开通。" :
       kind === "video" ? data.can_manage ? "暂无视频分组。请在「视频分组设置」中选择分组和模型。" : "暂无可用的视频分组，请联系管理员开通。" :
       data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
   }
@@ -328,7 +330,8 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     action("custom").hidden = kind !== "image" || !data.custom?.enabled;
     action("admin").hidden = kind !== "image" || !data.can_manage;
     action("video-admin").hidden = kind !== "video" || !data.can_manage;
-    const warning = missing.length || stale ? "上次的分组或密钥已不可用，请重新选择。" :
+    action("text-admin").hidden = kind !== "text" || !data.can_manage;
+    const warning = missing.includes(kind) || stale ? "上次的分组或密钥已不可用，请重新选择。" :
       kind === "image" && data.custom?.enabled && data.custom.configured && !data.custom.usable ? "自定义连接已不可用，请重新设置。" : "";
     note.textContent = (kind === mediaType && reason) || warning;
     note.hidden = !note.textContent;
@@ -356,6 +359,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   next.onclick = () => {
     if (!selected.size) {
       if (kind === "video" && data.can_manage) return actions.manage("video");
+      if (kind === "text" && data.can_manage && !data.text_groups_unavailable) return actions.manage("visibility", "text");
       if (kind === "image" && data.custom?.enabled) return actions.custom();
       return actions.refresh(undefined, kind);
     }
@@ -462,6 +466,7 @@ export function creationGuide(surface, actions) {
           <button type="button" class="guide-link" data-action="custom">自定义连接</button>
           <button type="button" class="guide-link" data-action="admin">分组设置</button>
           <button type="button" class="guide-link" data-action="video-admin" hidden>视频分组设置</button>
+          <button type="button" class="guide-link" data-action="text-admin" hidden>文本可见范围</button>
           <button type="button" class="guide-link" data-action="refresh">刷新列表</button>
           <a class="guide-link" data-action="standalone" target="_blank" rel="noopener noreferrer" hidden>独立打开 ↗</a>
           <button type="button" class="guide-link" data-action="lock" hidden>锁定</button>
@@ -487,6 +492,7 @@ export function creationGuide(surface, actions) {
     action("custom").onclick = actions.custom;
     action("admin").onclick = () => actions.manage();
     action("video-admin").onclick = () => actions.manage("video");
+    action("text-admin").onclick = () => actions.manage("visibility", "text");
     action("display").hidden = !data.can_manage;
     const currentType = () => find('[data-media][aria-pressed="true"]')?.dataset.media || "image";
     action("display").onclick = () => actions.manage("display", currentType());

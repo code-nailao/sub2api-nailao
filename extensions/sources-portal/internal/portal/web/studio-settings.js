@@ -243,8 +243,8 @@ function modelPicker({ selected, load, onChange = () => {}, preselect = false })
 }
 
 /** Administrator: which groups the workbench and the canvas offer. */
-export function openGroupSettings({ onSaved = () => {}, isCurrent, mode, mediaType } = {}) {
-  if (mode === "display") return openDisplaySettings(isCurrent, onSaved, mediaType);
+export function openGroupSettings({ onSaved = () => {}, isCurrent, mode, mediaType, surface } = {}) {
+  if (mode === "display" || mode === "visibility") return openDisplaySettings(isCurrent, onSaved, { mediaType, surface, mode });
   if (mode === "video") return openVideoSettings(isCurrent, onSaved);
   const view = openDialog("工作台分组设置", "勾选的分组会出现在图片工作台和无限画布里，仍然只有对该分组有权限的用户能看到它。保存后立即生效，不需要重启。");
   const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
@@ -556,7 +556,125 @@ const hasImages = g => g.enabled && !g.blockers.length;
 const hasVideos = g => g.video_eligible && g.video_models?.length;
 const eligible = { image: hasImages, video: hasVideos, text: g => g.text_eligible };
 
-function recommendationEditor(mediaType, onChange) {
+function textInScope(mode, ids, id) {
+  if (mode === "include") return ids.has(id);
+  if (mode === "exclude") return !ids.has(id);
+  return true;
+}
+
+// Keep the draft independent of search results and recommendations. Switching
+// between inclusion and exclusion changes the meaning of the same checked IDs.
+function textVisibilityEditor(onChange) {
+  let mode, initial, original, selected, rows = [], unavailable, visibleCount;
+  const modes = el("div", { class: "rec-kinds", role: "group", "aria-label": "文本分组显示方式" });
+  const summary = el("strong", { role: "status" });
+  const hint = el("span");
+  const search = el("input", { type: "search", placeholder: "搜索分组或厂商", "aria-label": "搜索文本分组或厂商",
+    oninput: () => { list.scrollTop = 0; render(); } });
+  const toggle = button("", () => batch(false), "display-link");
+  const invert = button("反选", () => batch(true), "display-link");
+  const list = el("ul", { class: "rec-list", "aria-label": "文本分组" });
+  const empty = el("p", { class: "rec-empty", role: "status" });
+  const node = el("section", { class: "rec-settings text-scope" }, modes,
+    el("div", { class: "scope-summary" }, summary, hint),
+    el("div", { class: "rec-tools" }, search, toggle, invert), list, empty);
+  for (const [value, label] of [["all", "全部显示"], ["include", "只显示所选"], ["exclude", "隐藏所选"]]) {
+    const tab = button(label, () => {
+      mode = value;
+      changed();
+    }, "scope-mode");
+    tab.dataset.mode = value;
+    modes.append(tab);
+  }
+  const visible = id => textInScope(mode, selected, id);
+  const matches = () => rows.filter(row => !row.node.hidden && row.eligible);
+  function batch(reverse) {
+    const current = matches();
+    const all = current.every(row => selected.has(row.id));
+    for (const { id } of current) {
+      if (reverse ? selected.has(id) : all) selected.delete(id);
+      else selected.add(id);
+    }
+    changed();
+  }
+  function changed() {
+    render();
+    onChange();
+  }
+  function build(group) {
+    const id = group.group_id;
+    const name = group.name || "分组 #" + id;
+    const mark = platformMark(group.platform);
+    const description = group.text_eligible ? group.display_description || group.description :
+      unavailable ? "暂时无法核对，已保留原设置" : "当前不可用，可取消勾选移除";
+    const check = el("input", { type: "checkbox", "aria-label": name, onchange: () => {
+      if (check.checked) selected.add(id);
+      else selected.delete(id);
+      changed();
+    } });
+    const state = el("span", { class: "scope-state" });
+    const item = el("li", {}, el("label", { class: "scope-row" }, check, mark,
+      el("span", { class: "rec-copy" }, el("strong", { text: name }),
+        description ? el("span", { class: "scope-description", text: description, title: description }) : null), state));
+    return { node: item, id, check, state, eligible: group.text_eligible, text: [name, description, mark.title, group.platform].join(" ").toLowerCase() };
+  }
+  function render() {
+    const query = search.value.trim().toLowerCase();
+    const all = mode === "all";
+    for (const tab of modes.children) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+      tab.disabled = unavailable;
+    }
+    let total = 0;
+    visibleCount = 0;
+    for (const row of rows) {
+      row.check.hidden = row.check.disabled = all;
+      row.check.checked = !all && selected.has(row.id);
+      row.node.hidden = (all && !row.eligible) || !row.text.includes(query);
+      const show = row.eligible && visible(row.id);
+      if (row.eligible) total++;
+      if (show) visibleCount++;
+      row.state.textContent = !row.eligible ? "不可用" : show ? "显示" : "隐藏";
+      row.state.classList.toggle("is-shown", Boolean(show));
+    }
+    summary.textContent = unavailable ? "暂时无法核对文本分组" : "画布显示 " + visibleCount + " / " + total + " 组";
+    summary.classList.toggle("scope-warning", !!total && !visibleCount);
+    hint.textContent = unavailable ? "请稍后重新打开，原设置已保留。" :
+      mode === "include" ? "新增分组默认隐藏，用户仍需主站权限。" : "新增分组默认显示，用户仍需主站权限。";
+    const current = matches();
+    toggle.hidden = invert.hidden = all || unavailable;
+    toggle.disabled = invert.disabled = !current.length;
+    toggle.textContent = current.length && current.every(row => selected.has(row.id)) ? "取消全选" : "全选";
+    invert.textContent = query ? "反选结果" : "反选";
+    toggle.title = invert.title = "仅操作当前列表中可用的分组";
+    empty.hidden = rows.some(row => !row.node.hidden);
+    empty.textContent = query ? "没有匹配的分组。" : "暂无可选的文本分组。";
+  }
+  return {
+    node, visible,
+    load(data) {
+      unavailable = data.text_groups_unavailable === true;
+      mode = initial = data.text_visibility?.mode || "all";
+      original = new Set(data.text_visibility?.group_ids || []);
+      selected = new Set(original);
+      // Keep existing choices together when opening, then leave every row in
+      // place while the administrator edits the list.
+      rows = data.groups.filter(g => g.text_eligible || original.has(g.group_id)).map(build)
+        .sort((a, b) => Number(original.has(b.id)) - Number(original.has(a.id)));
+      list.replaceChildren(...rows.map(row => row.node));
+      search.value = "";
+      render();
+    },
+    get hidesAll() { return mode === "include" && !selected.size || (!unavailable && mode !== "all" && !visibleCount); },
+    changes() {
+      if (mode === initial && (mode === "all" ||
+        selected.size === original.size && [...selected].every(id => original.has(id)))) return;
+      return { mode, group_ids: mode === "all" ? [] : [...selected] };
+    },
+  };
+}
+
+function recommendationEditor(mediaType, onChange, textVisible) {
   let kind = Object.hasOwn(uses, mediaType) ? mediaType : "image";
   let groups = [], textUnavailable = false, initial, chosen, entries = [];
   const tabs = el("div", { class: "rec-kinds", role: "group", "aria-label": "推荐用途" });
@@ -608,9 +726,11 @@ function recommendationEditor(mediaType, onChange) {
   }
   function build(group) {
     const id = group.group_id;
-    const available = Boolean(eligible[kind](group));
+    const excluded = kind === "text" && group.text_eligible && !textVisible(id);
+    const available = Boolean(eligible[kind](group)) && !excluded;
     const name = group.name || "分组 #" + id;
     const description = available ? group.display_description || group.description :
+      excluded ? "已在画布隐藏，恢复显示后推荐生效" :
       kind === "text" && textUnavailable ? "暂时无法核对，已保留原推荐" : "当前不可用，用户看不到此推荐";
     const toggle = button("", () => {
       const ids = chosen[kind];
@@ -632,13 +752,15 @@ function recommendationEditor(mediaType, onChange) {
     for (const tab of tabs.children) tab.setAttribute("aria-pressed", String(tab.dataset.kind === kind));
     hint.textContent = (kind === "image" ? "工作台和画布共用生图推荐。" : uses[kind] + "推荐仅用于画布。") + "回访优先用原密钥。";
     clear.textContent = "清空" + uses[kind] + "推荐";
-    entries = groups.filter(g => eligible[kind](g) || initial[kind].has(g.group_id)).map(build);
+    entries = groups.filter(g => initial[kind].has(g.group_id) || chosen[kind].has(g.group_id) ||
+      eligible[kind](g) && (kind !== "text" || textVisible(g.group_id))).map(build);
     list.replaceChildren(...entries.map(row => row.node));
     list.scrollTop = 0;
     filter();
   }
   return {
     node,
+    refreshText() { if (kind === "text") draw(); },
     load(data) {
       groups = data.groups;
       textUnavailable = data.text_groups_unavailable === true;
@@ -665,10 +787,16 @@ function recommendationEditor(mediaType, onChange) {
 
 // Editing presentation never submits the registry's enabled flags, model
 // lists or endpoint settings. A locked engine can still have display text.
-function openDisplaySettings(isCurrent, onSaved, mediaType) {
+function openDisplaySettings(isCurrent, onSaved, { mediaType, surface, mode: start }) {
   const view = openDialog("创作分组设置", "仅在创作工具生效，主站分组和推荐名单保持不变。");
   view.node.classList.add("display-settings");
-  const recommendations = recommendationEditor(mediaType, update);
+  let savedScope, savedIDs;
+  const scope = surface === "canvas" ? textVisibilityEditor(() => {
+    recommendations.refreshText();
+    update();
+  }) : null;
+  const recommendations = recommendationEditor(mediaType, update, id =>
+    scope ? scope.visible(id) : textInScope(savedScope, savedIDs, id));
   const list = el("ol", { class: "display-list" });
   const mode = el("span");
   const reset = button("恢复自动排序", () => {
@@ -679,16 +807,23 @@ function openDisplaySettings(isCurrent, onSaved, mediaType) {
   const sorting = el("section", { class: "display-sorting", hidden: true },
     el("div", { class: "display-toolbar" }, mode, reset),
     el("p", { class: "rec-hint", text: "生图和视频共用排序与描述，描述留空时沿用主站原文。" }), list);
-  const recTab = button("推荐分组", () => switchPage(true), "display-tab");
-  const sortTab = button("排序与描述", () => switchPage(false), "display-tab");
-  const pages = el("div", { role: "group", "aria-label": "展示设置", class: "display-pages" }, recTab, sortTab);
-  function switchPage(showRecommendations) {
-    recommendations.node.hidden = !showRecommendations;
-    sorting.hidden = showRecommendations;
-    recTab.setAttribute("aria-pressed", String(showRecommendations));
-    sortTab.setAttribute("aria-pressed", String(!showRecommendations));
+  const pages = el("div", { role: "group", "aria-label": "展示设置", class: "display-pages" });
+  const panels = new Map();
+  function addPage(label, panel) {
+    const tab = button(label, () => switchPage(panel), "display-tab");
+    pages.append(tab);
+    panels.set(panel, tab);
+  }
+  function switchPage(current) {
+    for (const [panel, tab] of panels) {
+      panel.hidden = panel !== current;
+      tab.setAttribute("aria-pressed", String(!panel.hidden));
+    }
     view.body.scrollTop = 0;
   }
+  addPage("推荐分组", recommendations.node);
+  if (scope) addPage("文本可见范围", scope.node);
+  addPage("排序与描述", sorting);
   const save = button("保存更改", submit, "portal-primary");
   const reload = button("重新加载", load);
   const cancel = button("取消", view.close);
@@ -707,6 +842,8 @@ function openDisplaySettings(isCurrent, onSaved, mediaType) {
     const body = { revision };
     const edits = recommendations.changes();
     if (edits) body.recommendations = edits;
+    const visibility = scope?.changes();
+    if (visibility) body.text_visibility = visibility;
     if (order().join() !== initialOrder) body.order = order();
     const descriptions = [];
     for (const { group, input } of rows) {
@@ -719,7 +856,8 @@ function openDisplaySettings(isCurrent, onSaved, mediaType) {
   function update() {
     const body = changes();
     reset.disabled = !manual;
-    save.disabled = !body.recommendations && !body.order && !body.descriptions;
+    save.disabled = !body.recommendations && !body.text_visibility && !body.order && !body.descriptions;
+    save.textContent = body.text_visibility && scope.hidesAll ? "保存并隐藏全部文本分组" : "保存更改";
     for (const row of rows) row.restore.hidden = !row.input.value.trim();
   }
   function draw() {
@@ -797,6 +935,9 @@ function openDisplaySettings(isCurrent, onSaved, mediaType) {
       if (view.closed) return;
       const positions = new Map((data.display_order || []).map((id, i) => [id, i]));
       revision = data.revision;
+      savedScope = data.text_visibility?.mode || "all";
+      savedIDs = new Set(data.text_visibility?.group_ids || []);
+      scope?.load(data);
       recommendations.load(data);
       original = data.groups.filter(g => hasImages(g) || hasVideos(g)).map(buildRow);
       rows = [...original];
@@ -835,8 +976,8 @@ function openDisplaySettings(isCurrent, onSaved, mediaType) {
       say(view, error.message, "error");
     }
   }
-  view.body.append(pages, recommendations.node, sorting);
-  switchPage(true);
+  view.body.append(pages, ...panels.keys());
+  switchPage(start === "visibility" && scope ? scope.node : recommendations.node);
   view.actions.append(reload, cancel, save);
   load();
 }

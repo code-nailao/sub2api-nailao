@@ -65,7 +65,8 @@ func validStudioRecommendations(picks map[string][]int64) bool {
 type studioDisplayEdit struct {
 	Revision *int64 `json:"revision"`
 	// Only submitted lists are replaced. An empty list disables that kind.
-	Recommendations map[string][]int64 `json:"recommendations"`
+	Recommendations map[string][]int64   `json:"recommendations"`
+	TextVisibility  canvasTextVisibility `json:"text_visibility"`
 	// Omitted preserves the existing order. An empty array resets it.
 	Order        []int64 `json:"order"`
 	Descriptions []struct {
@@ -80,11 +81,12 @@ func (s *Server) saveStudioDisplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var edit studioDisplayEdit
-	if decode(w, r, &edit) != nil || edit.Revision == nil || (edit.Order == nil && len(edit.Descriptions) == 0 && len(edit.Recommendations) == 0) {
+	if decode(w, r, &edit) != nil || edit.Revision == nil ||
+		(edit.Order == nil && len(edit.Descriptions) == 0 && len(edit.Recommendations) == 0 && edit.TextVisibility.Mode == "") {
 		jsonResponse(w, 400, map[string]string{"error": "invalid_json"})
 		return
 	}
-	err := s.validateRecommendationChanges(r, edit)
+	err := s.validateDisplaySelections(r, edit)
 	if err == nil {
 		err = s.Studio.editDisplay(edit, admin.ID)
 	}
@@ -111,8 +113,8 @@ func (s *Server) saveStudioDisplay(w http.ResponseWriter, r *http.Request) {
 // Only new picks require Main. Existing, temporarily unavailable picks can be
 // kept or removed without a working text catalog. No locks span network I/O;
 // editDisplay rechecks the same revision before committing every field.
-func (s *Server) validateRecommendationChanges(r *http.Request, edit studioDisplayEdit) error {
-	if len(edit.Recommendations) == 0 {
+func (s *Server) validateDisplaySelections(r *http.Request, edit studioDisplayEdit) error {
+	if len(edit.Recommendations) == 0 && edit.TextVisibility.Mode == "" {
 		return nil
 	}
 	if !validStudioRecommendations(edit.Recommendations) {
@@ -128,6 +130,11 @@ func (s *Server) validateRecommendationChanges(r *http.Request, edit studioDispl
 			if !slices.Contains(state.Recommendations[kind], id) {
 				added[kind] = append(added[kind], id)
 			}
+		}
+	}
+	for _, id := range edit.TextVisibility.GroupIDs {
+		if !slices.Contains(state.TextVisibility.GroupIDs, id) {
+			added["text"] = append(added["text"], id)
 		}
 	}
 	if len(added) == 0 {
@@ -174,6 +181,10 @@ func (s *StudioService) editDisplay(edit studioDisplayEdit, adminID int64) error
 		registered[group.GroupID] = true
 	}
 	next := s.registry
+	if edit.TextVisibility.Mode != "" {
+		next.TextVisibility = edit.TextVisibility
+		next.TextVisibility.GroupIDs = slices.Clone(edit.TextVisibility.GroupIDs)
+	}
 	if len(edit.Recommendations) > 0 {
 		next.Recommendations = maps.Clone(s.registry.Recommendations)
 		if next.Recommendations == nil {
