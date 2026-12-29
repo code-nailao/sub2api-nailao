@@ -60,11 +60,12 @@ func (p SourcesImagePricingRequest) tier(resolved *ResolvedPricing) string {
 		if iv.PerRequestPrice == nil || !sourcesImageCondition(iv.TierLabel) {
 			continue
 		}
-		if iv.TierLabel == sourcesLargeImageTier {
+		switch iv.TierLabel {
+		case sourcesLargeImageTier:
 			if p.large() {
 				return sourcesLargeImageTier
 			}
-		} else if iv.TierLabel == "quality="+p.Quality {
+		case "quality=" + p.Quality:
 			matched = iv.TierLabel
 		}
 	}

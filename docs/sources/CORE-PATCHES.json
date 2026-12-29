@@ -587,11 +587,12 @@
     },
     {
       "path": "backend/internal/handler/admin/account_wallet.go",
-      "sha256": "7a8f6ff3610b811cecf7f9f69a23ea89c0e09910e1afc085d4f500c168984089",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also exposes the read-only wallet overview endpoint. Adds an admin-only endpoint that changes only an overview row's display name; account names, wallet membership, balances and alert rules stay untouched. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports selectable overview consumption windows, summed member usage and independent coverage targets.",
+      "sha256": "df881ae7676be2ef404c0342e23b2343123c41468a4d7ab18bd94b6d94e59be9",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also exposes the read-only wallet overview endpoint. Adds an admin-only endpoint that changes only an overview row's display name; account names, wallet membership, balances and alert rules stay untouched. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Limits the optional daily projection to the authenticated full-admin balance-only overview.",
       "features": [
         "account_wallet_refresh",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "wallet_daily_usage"
       ]
     },
     {
@@ -1791,10 +1792,11 @@
       "features": [
         "account_wallet_refresh",
         "wallet_metadata_edit",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "wallet_daily_usage"
       ],
-      "sha256": "6614a6135107d33b7f104fe88262d736dddb8428050713c4709de599dc7fd46d",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. It also lists latest live snapshots for the read-only overview without taking leases. Filters obsolete scheduled wallet queries before selecting or claiming due work, while retaining historical snapshots."
+      "sha256": "4b2f775683022ddfee06b8660d3753969a84ddb9262691d5b51623a273a382e1",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. It also lists latest live snapshots for the read-only overview without taking leases. Filters obsolete scheduled wallet queries before selecting or claiming due work, while retaining historical snapshots. Keeps optional daily observations in the existing snapshot JSON without widening ordinary wallet responses or breaking legacy snapshots."
     },
     {
       "path": "backend/internal/repository/account_wallet_snapshot_integration_test.go",
@@ -2953,11 +2955,12 @@
     },
     {
       "path": "backend/internal/service/account_wallet.go",
-      "sha256": "694c42ad254ce8c5c9ebf01ce8a6c8288f9c5e9c35fa3ab2bda37680149c0bed",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also holds the sample store used to persist successful reads. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction.",
+      "sha256": "b76a892c9b81663e2bfba37a604cf621c3971cc46d1e1716dbb1e8b5087bcba5",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also holds the sample store used to persist successful reads. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Reuses the persisted HTTPS balance request for daily data without changing HTTP or configuration probes.",
       "features": [
         "account_wallet_refresh",
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "wallet_daily_usage"
       ]
     },
     {
@@ -5195,6 +5198,22 @@
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
     },
     {
+      "path": "backend/internal/service/sources_image_quality.go",
+      "features": [
+        "image_quality_pricing"
+      ],
+      "sha256": "f566d6bafd07a6b536ed969634fbb8b871fc08e1bcd64f5d1f83d1ce7428c4f8",
+      "reason": "Match opt-in image price tiers by request quality and explicit large sizes."
+    },
+    {
+      "path": "backend/internal/service/sources_image_quality_test.go",
+      "features": [
+        "image_quality_pricing"
+      ],
+      "sha256": "5d5ede96ea9da2f6ec6611b9cf46694d57db5cfa9ebc687081261e61555a965a",
+      "reason": "Check request parsing, reservation and settlement for image generation and editing."
+    },
+    {
       "path": "backend/internal/service/sources_key_recommended_groups.go",
       "features": [
         "key_recommended_groups"
@@ -6229,6 +6248,14 @@
       ],
       "sha256": "f6e627dc01b17c0ab7603477af5a23a30858ac251ac4c13752f2d062f982acd4",
       "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Tests for this behaviour."
+    },
+    {
+      "path": "frontend/src/components/admin/channel/IntervalRow.vue",
+      "features": [
+        "image_quality_pricing"
+      ],
+      "sha256": "36afc0a9eb8d5556d05455b469d8fb638b490fecf323f95ded6f7f810a4353fb",
+      "reason": "Allow explicit request conditions in image tier labels."
     },
     {
       "path": "frontend/src/components/admin/channel/PricingEntryCard.vue",
@@ -8958,10 +8985,11 @@
       "features": [
         "account_wallet_overview",
         "wallet_channel_filters",
-        "wallet_sampling_diagnostics"
+        "wallet_sampling_diagnostics",
+        "wallet_daily_usage"
       ],
-      "sha256": "e92b4d053ae461e95c42df2b594c5b5de6148d728e09fbd3abded85d1ecd7f61",
-      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Limits IP association warnings to unconfirmed same-address candidates and reports measured coverage, interruptions and eligible shorter windows without changing forecasts."
+      "sha256": "0cd97ef61c91f65094fbadb5aad7ad38abf42dabc59c102d4759060e33451ea5",
+      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Limits IP association warnings to unconfirmed same-address candidates and reports measured coverage, interruptions and eligible shorter windows without changing forecasts. Projects optional daily usage for the dedicated balance view after verifying wallet membership and snapshot identity."
     },
     {
       "path": "backend/internal/service/account_wallet_overview_test.go",
@@ -21501,28 +21529,36 @@
       "sha256": "dd2ba2f04ec050fecaa443f341cc86bd3ecb7438a90807ca467f6bce26097434"
     },
     {
-      "path": "frontend/src/components/admin/channel/IntervalRow.vue",
+      "path": "backend/internal/repository/sources_wallet_daily_usage_test.go",
       "features": [
-        "image_quality_pricing"
+        "wallet_daily_usage"
       ],
-      "sha256": "36afc0a9eb8d5556d05455b469d8fb638b490fecf323f95ded6f7f810a4353fb",
-      "reason": "Allow explicit request conditions in image tier labels."
+      "sha256": "ae9f3120c0b38bc264cb7c6d21a0104283d02cccade8a3d8eae842dcee1f4c6c",
+      "reason": "Tests precise snapshot JSON round trips, malformed optional data, old readers and legacy balances."
     },
     {
-      "path": "backend/internal/service/sources_image_quality.go",
+      "path": "backend/internal/server/routes/sources_wallet_daily_usage_test.go",
       "features": [
-        "image_quality_pricing"
+        "wallet_daily_usage"
       ],
-      "sha256": "f605d317a69b917a95aff19658ee51f37cb56329491b32b816ef25513defff3f",
-      "reason": "Match opt-in image price tiers by request quality and explicit large sizes."
+      "sha256": "afb421182868b9c0c87b8be04163bd68bd163ab01c17cccfbce69def362853d4",
+      "reason": "Exercises the registered wallet overview with full, restricted and unauthenticated access using in-memory fixtures."
     },
     {
-      "path": "backend/internal/service/sources_image_quality_test.go",
+      "path": "backend/internal/service/sources_wallet_daily_usage.go",
       "features": [
-        "image_quality_pricing"
+        "wallet_daily_usage"
       ],
-      "sha256": "5d5ede96ea9da2f6ec6611b9cf46694d57db5cfa9ebc687081261e61555a965a",
-      "reason": "Check request parsing, reservation and settlement for image generation and editing."
+      "sha256": "2a8f38e192b603939bb96572b50707881fd0e4ca4c0f520e64864b068666a25d",
+      "reason": "Validates closed key-scoped actual costs, decimal precision, currency and timezone, and limits ambiguous coverage to reference use."
+    },
+    {
+      "path": "backend/internal/service/sources_wallet_daily_usage_test.go",
+      "features": [
+        "wallet_daily_usage"
+      ],
+      "sha256": "d2115181b6c0460a8969e53365202cfb0dafec9d7bc6f8d1650930afe3c7ab09",
+      "reason": "Tests native response compatibility, calendar boundaries, exact amounts, isolated balance errors, single-fetch behavior and scope checks."
     }
   ],
   "scope": [
