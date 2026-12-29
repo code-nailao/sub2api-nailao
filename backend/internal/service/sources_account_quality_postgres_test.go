@@ -598,6 +598,42 @@ func TestAccountQualityPostgres(t *testing.T) {
 		require.Zero(t, f.calls.Load())
 	})
 
+	t.Run("unsent scheduled draw is not replayed and the next interval remains eligible", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		due := func() dueQualityProbe {
+			t.Helper()
+			_, err := db.ExecContext(ctx, "UPDATE sources_account_probe_plans SET next_run_at=now()-interval '1 minute' WHERE account_id=1")
+			require.NoError(t, err)
+			page, err := f.svc.duePage(ctx, dueQualityProbe{})
+			require.NoError(t, err)
+			require.Len(t, page, 1)
+			return page[0]
+		}
+		f.onFirst = MarkHTTPUpstreamDeliveryObservable
+		f.transportErr = io.ErrUnexpectedEOF
+		first := due()
+		require.NoError(t, f.svc.scheduled(ctx, first))
+		d := f.details(t, 1)
+		require.Len(t, d.History, 1)
+		require.Equal(t, "error", d.History[0].Status)
+		require.Equal(t, "not_sent", d.History[0].ErrorCode)
+		require.True(t, d.Plan.Enabled)
+		require.Empty(t, d.Plan.PausedReason)
+		require.NotNil(t, d.Plan.NextRunAt)
+		require.Zero(t, d.Plan.WrongStreak)
+		require.NoError(t, f.svc.scheduled(ctx, first))
+		require.NoError(t, f.svc.runDue(ctx))
+		require.EqualValues(t, 1, f.calls.Load())
+		f.transportErr = nil
+		f.answer = f.bank.Questions[0].Answer
+		require.NoError(t, f.svc.scheduled(ctx, due()))
+		d = f.details(t, 1)
+		require.Len(t, d.History, 2)
+		require.Equal(t, "passed", d.History[0].Status)
+		require.Equal(t, "not_sent", d.History[1].ErrorCode)
+		require.EqualValues(t, 2, f.calls.Load())
+	})
+
 	t.Run("late timeout preserves stop and revision fences", func(t *testing.T) {
 		for _, stop := range []bool{true, false} {
 			ctx, f := t.Context(), fresh(t)

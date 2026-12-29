@@ -60,10 +60,10 @@ func probePlainText(text string) bool {
 // refresh usage, rate-limit the account, log supplier errors or retry.
 func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *Account, model, prompt string) (obs AccountProbeObservation) {
 	started := time.Now()
-	sent := false
+	possiblySent := false
 	defer func() {
 		obs.DurationMS = time.Since(started).Milliseconds()
-		if !sent && (obs.ErrorCode == "canceled" || obs.ErrorCode == "timeout" || obs.ErrorCode == "transport_error") {
+		if !possiblySent && (obs.ErrorCode == "canceled" || obs.ErrorCode == "timeout" || obs.ErrorCode == "transport_error") {
 			obs.detail = "not_sent"
 		}
 	}()
@@ -144,8 +144,14 @@ func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *
 		obs.ErrorCode = probeTransportError(ctx, err, "canceled")
 		return
 	}
-	sent = true
+	req, delivery := traceHTTPUpstreamDelivery(req)
+	possiblySent = true
 	resp, err := s.doOpenAIAccountTestUpstream(req, resolveAccountProxyURL(account), account, true)
+	// A failed preflight or dial cannot incur a charge. Never infer this
+	// from elapsed time, silence, or a failed write on an acquired connection.
+	if resp == nil && err != nil && !delivery.possiblySent.Load() && openAIUpstreamAttemptDefinitelyUnsent(delivery, err) {
+		possiblySent = false
+	}
 	if resp != nil && resp.Body != nil {
 		defer func() { _ = resp.Body.Close() }()
 	}

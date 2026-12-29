@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -315,6 +317,88 @@ type probeErrorBody struct {
 
 func (b *probeErrorBody) Read([]byte) (int, error) { panic("HTTP error body must not be read") }
 func (b *probeErrorBody) Close() error             { b.closed = true; return nil }
+
+func TestObserveOpenAIAccountDialFailure(t *testing.T) {
+	s, a, up := newProbeScript("responses", "")
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, io.ErrUnexpectedEOF
+		},
+	}}
+	defer client.CloseIdleConnections()
+	up.handle = func(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+		return client.Do(req)
+	}
+	var run ProbeRun
+	gradeProbe(&run, s.ObserveOpenAIAccount(t.Context(), a, "text", "question"))
+	require.Equal(t, "error", run.Status)
+	require.Equal(t, "not_sent", run.ErrorCode)
+	require.Equal(t, 1, up.count)
+}
+
+func TestObserveOpenAIAccountDelivery(t *testing.T) {
+	failure := errors.New("private diagnostics")
+	dial := fmt.Errorf("connect: %w", &net.OpError{Op: "dial", Err: failure})
+	unsent := &PluginTransportError{Code: "TEST", RequestSent: false}
+	for _, tc := range []struct {
+		name, event  string
+		err          error
+		response     int
+		status, code string
+	}{
+		{"preflight", "observable", failure, 0, "error", "not_sent"},
+		{"connecting", "connecting", failure, 0, "error", "not_sent"},
+		{"dial", "", dial, 0, "error", "not_sent"},
+		{"dns", "", &net.DNSError{Err: "fixture"}, 0, "error", "not_sent"},
+		{"plugin unsent", "", fmt.Errorf("plugin: %w", unsent), 0, "error", "not_sent"},
+		{"plugin sent", "", &PluginTransportError{RequestSent: true}, 0, "unknown", "transport_error"},
+		{"ambiguous", "", failure, 0, "unknown", "transport_error"},
+		{"connected", "connected", dial, 0, "unknown", "transport_error"},
+		{"headers", "headers", failure, 0, "unknown", "transport_error"},
+		{"write failed", "write", failure, 0, "unknown", "transport_error"},
+		{"conflicting evidence", "write", unsent, 0, "unknown", "transport_error"},
+		{"response overrides", "observable", dial, 200, "unknown", "transport_error"},
+		{"missing return", "observable", nil, 0, "unknown", "transport_error"},
+		{"preflight canceled", "observable", context.Canceled, 0, "error", "not_sent"},
+		{"preflight deadline", "connecting", context.DeadlineExceeded, 0, "error", "not_sent"},
+		{"connected deadline", "connected", context.DeadlineExceeded, 0, "error", "timeout"},
+		{"connected canceled", "connected", context.Canceled, 0, "unknown", "canceled"},
+		{"http refusal", "observable", failure, 408, "error", "upstream_408"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, up := newProbeScript("responses", "")
+			up.handle = func(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+				require.Nil(t, req.GetBody)
+				require.True(t, HTTPUpstreamRedirectsDisabled(req.Context()))
+				trace := httptrace.ContextClientTrace(req.Context())
+				require.NotNil(t, trace)
+				switch tc.event {
+				case "observable":
+					MarkHTTPUpstreamDeliveryObservable(req)
+				case "connecting":
+					trace.GetConn("fixture.invalid")
+				case "connected":
+					trace.GotConn(httptrace.GotConnInfo{})
+				case "headers":
+					trace.WroteHeaders()
+				case "write":
+					trace.WroteRequest(httptrace.WroteRequestInfo{Err: failure})
+				}
+				if tc.response != 0 {
+					return &http.Response{StatusCode: tc.response, Body: http.NoBody}, tc.err
+				}
+				return nil, tc.err
+			}
+			var run ProbeRun
+			gradeProbe(&run, s.ObserveOpenAIAccount(t.Context(), a, "text", "question"))
+			require.Equal(t, tc.status, run.Status)
+			require.Equal(t, tc.code, run.ErrorCode)
+			require.Empty(t, run.Output)
+			require.Nil(t, run.FirstTokenMS)
+			require.Equal(t, 1, up.count)
+		})
+	}
+}
 
 func TestObserveOpenAIAccountFailureIsReadOnly(t *testing.T) {
 	for _, format := range []string{"codex", "responses", "chat", "agent"} {

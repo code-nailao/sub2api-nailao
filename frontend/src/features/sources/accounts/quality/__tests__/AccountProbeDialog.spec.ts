@@ -945,6 +945,21 @@ describe('account probe session', () => {
     expect(api.savePlan).not.toHaveBeenCalled()
   })
 
+  it('shows a sub-millisecond unsent draw without offering review or dispatching again', async () => {
+    const unsent: ProbeRun = { ...run, status: 'error', source: 'scheduled', error_code: 'not_sent',
+      guard_action: '', output: '', first_token_ms: null, duration_ms: 0 }
+    api.details.mockResolvedValueOnce({ ...details, plan, history: [unsent] })
+    const { view } = render()
+    await flushPromises()
+    await view.get('.history-row').trigger('click')
+    expect(view.text()).toContain('Request not sent')
+    expect(view.text()).toContain('< 1 ms')
+    expect(view.text()).toContain('TTFT —')
+    expect(view.text()).not.toContain('Mark as reviewed')
+    expect(api.acknowledge).not.toHaveBeenCalled()
+    expect(api.run).not.toHaveBeenCalled()
+  })
+
   it('blocks unresolved charges, confirms only the exact unknown record and never re-enables or replays it', async () => {
     const unknown = { ...run, status: 'unknown', guard_action: '', output: '', first_token_ms: null, duration_ms: null }
     api.details.mockResolvedValueOnce({ ...details, plan: { ...plan, enabled: false, paused_reason: 'unknown_result' }, history: [unknown] })

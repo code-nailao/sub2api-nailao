@@ -4,6 +4,9 @@ import { bankInput, fieldIssue, newBank } from '../probeBank'
 
 describe('probe diagnostics', () => {
   it('shows only local explanations and allowlisted errors', () => {
+    expect(probeDiagnostic('not_sent', 'zh-CN').text).toContain('请求未发出')
+    expect(probeDiagnostic('not_sent', 'en').text).toContain('Request not sent')
+    expect(probeDiagnostic('transport_error', 'zh-CN').text).toContain('未确认')
     expect(probeDiagnostic('upstream_503', 'zh').text).toContain('503 · 服务暂不可用')
     expect(probeDiagnostic('upstream_403', 'en').text).toContain('403 · Access denied')
     expect(probeDiagnostic('response_id_conflict', 'zh-CN').text).toContain('标识')

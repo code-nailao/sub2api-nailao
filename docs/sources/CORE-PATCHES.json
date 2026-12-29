@@ -19272,8 +19272,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "bac20e60cfb3297007a5b4cadec38a80293f396ff0f3f7e0ed508d5c5d4ebb08",
-      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers."
+      "sha256": "051228fe12b8109e61c387d98f7d7acd7440cdcb93c49d40d9d6f84e4c45bc15",
+      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers. Uses delivery evidence to avoid freezing probes known not to have been sent."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream.go",
@@ -19296,8 +19296,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "02d463a6d6b1e212e74dc30e459dfd7fc70a017112526352bed48308bbcae9a3",
-      "reason": "Checks outbound text formats, model mapping, proxy, header privacy, single submission and timing with synthetic transports."
+      "sha256": "501e0e06de3828d254db6acbe008e3b87d3999c8a28ab37cef61e788e2b78325",
+      "reason": "Checks outbound text formats, model mapping, proxy, header privacy, single submission and timing with synthetic transports. Tests preflight, dial, plugin receipts, ambiguous writes and cancellation without replay."
     },
     {
       "path": "backend/internal/service/sources_account_quality.go",
@@ -19329,8 +19329,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "a41538325476f87a5d61727d5083e98b4d8340c55b09bb8a7516a6a141a6951c",
-      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery."
+      "sha256": "05134a80320893e8a4336680897705420a9e99b10d164512d9b0766d41f309d9",
+      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery. Checks the next scheduled draw after a proven unsent attempt and prevents duplicate dispatch."
     },
     {
       "path": "backend/internal/service/sources_account_quality_visibility.go",
@@ -19497,8 +19497,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "be510a45d4a1e617739d0a639bfd60d2cc8528b3c4cb1ec55cb1120d21a2add2",
-      "reason": "Shows sanitized explanations and binds single-click review to the selected immutable run. Shows failed timeouts and optional per-run charge review. Restricts optional timeout review to local failures."
+      "sha256": "1355969126a675a8ec7efaa3086f0f203766131d6f1455ad67f3d222ead911ec",
+      "reason": "Shows sanitized explanations and binds single-click review to the selected immutable run. Shows failed timeouts and optional per-run charge review. Restricts optional timeout review to local failures. Displays durations truncated to zero milliseconds as sub-millisecond."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/ProbePolicyDialog.vue",
@@ -19561,8 +19561,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "296d55be07b30fa5df519394684130105c1798876ea7bfc4e40aa3cc5e51c45f",
-      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions. Tests the scheduling interlock, manual use, historical access and preserved review and hold controls. Checks optional timeout review and failure streak wording. Checks HTTP timeout verdicts and rejects stale review events for those rows. Checks the displayed eligibility time against the saved plan."
+      "sha256": "cb9bfc9f73190c6f31e5718de2b2f32342378523e3915acb836191f2bff67756",
+      "reason": "Verifies single-submit probes, review identity, no unintended retries, dirty drafts and isolation transitions. Tests the scheduling interlock, manual use, historical access and preserved review and hold controls. Checks optional timeout review and failure streak wording. Checks HTTP timeout verdicts and rejects stale review events for those rows. Checks the displayed eligibility time against the saved plan. Checks unsent history without review or retry and sub-millisecond duration."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/__tests__/ProbePolicyDialog.spec.ts",
@@ -19617,8 +19617,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "912f9b1a76c74c3b80aea4b3aef896b3ddc07e7c001445cb2a06512d2dcb9818",
-      "reason": "Pins sanitized error labels and exact comparison of answer boundaries."
+      "sha256": "c0a15891767707add245e9f9844142377d0bb9897688ccbaa47f15378009aa12",
+      "reason": "Pins sanitized error labels and exact comparison of answer boundaries. Distinguishes unsent and uncertain delivery in localized explanations."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/api.ts",
@@ -19649,8 +19649,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "ecfe04706427078cf89a4e812098fcf706edad68f5fd02c0ffea92a6db55fd20",
-      "reason": "Maps known probe failures to localized, bounded explanations without exposing untrusted error messages. Distinguishes timeout failures from historical unknowns and explains possible charges. Separates local and upstream timeout guidance."
+      "sha256": "203997c72e0dac3879c1e7a0944a6a9f4e7fa0e0e96ae07be6df28ed03d5a5d7",
+      "reason": "Maps known probe failures to localized, bounded explanations without exposing untrusted error messages. Distinguishes timeout failures from historical unknowns and explains possible charges. Separates local and upstream timeout guidance. Describes unsent requests without assuming cancellation."
     },
     {
       "path": "frontend/src/features/sources/accounts/quality/probeMessages.ts",
