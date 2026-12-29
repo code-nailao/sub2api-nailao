@@ -96,10 +96,17 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 }
 
 func (r *usageBillingRepository) claimUsageBillingKey(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) (bool, error) {
-	return r.claimUsageBillingRequest(ctx, tx, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint)
+	if cmd.TeamUsage != nil {
+		cmd.RestoreUsageEvidence(cmd.TeamUsage)
+	}
+	return r.claimUsageBillingWithEvidence(ctx, tx, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, cmd.Evidence)
 }
 
 func (r *usageBillingRepository) claimUsageBillingRequest(ctx context.Context, tx *sql.Tx, requestID string, apiKeyID int64, requestFingerprint string) (bool, error) {
+	return r.claimUsageBillingWithEvidence(ctx, tx, requestID, apiKeyID, requestFingerprint, nil)
+}
+
+func (r *usageBillingRepository) claimUsageBillingWithEvidence(ctx context.Context, tx *sql.Tx, requestID string, apiKeyID int64, requestFingerprint string, evidence *service.UsageEvidence) (bool, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `
 		INSERT INTO usage_billing_dedup (request_id, api_key_id, request_fingerprint)
@@ -137,6 +144,11 @@ func (r *usageBillingRepository) claimUsageBillingRequest(ctx context.Context, t
 		return false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	var batch usageEvidenceBatch
+	batch.add(apiKeyID, requestID, evidence)
+	if err := batch.retain(ctx, tx); err != nil {
 		return false, err
 	}
 	return true, nil

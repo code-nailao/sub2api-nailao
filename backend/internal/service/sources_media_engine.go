@@ -475,6 +475,9 @@ func (s *SourcesMediaEngine) Settle(ctx context.Context, t *mediaengine.Task) er
 	}
 	cmd := v.Billing
 	cmd.RequestID = sourcesMediaEngineBillingRequestID(s.ns, t.ID)
+	cmd.Evidence = usageEvidenceFromLog(&v.Log, "image")
+	cmd.Evidence.UpstreamRequestID = evidenceID(t.UpstreamID)
+	cmd.Evidence.PricingAt, cmd.Evidence.PricingSource = v.Log.CreatedAt.UTC(), "quote"
 	cmd.Normalize()
 	ledger, ok := s.gateway.usageBillingRepo.(SourcesImageLedger)
 	if !ok {

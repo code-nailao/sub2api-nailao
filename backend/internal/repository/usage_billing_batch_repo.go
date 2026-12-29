@@ -261,7 +261,7 @@ func claimUsageBillingBatch(ctx context.Context, tx *sql.Tx, cmds []*service.Usa
 			return nil, err
 		}
 	}
-	return applied, nil
+	return applied, retainUsageEvidenceBatch(ctx, tx, cmds, applied)
 }
 
 // usageBillingDuplicateOutcome 按已登记的指纹判定重复命令：指纹相同为已结算（Applied=false），不同为指纹冲突。
