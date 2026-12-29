@@ -27,6 +27,7 @@ const showInfo = vi.hoisted(() => vi.fn())
 const showWarning = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
 const getRechargeQuote = vi.hoisted(() => vi.fn())
+const getUSDTReference = vi.hoisted(() => vi.fn())
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
 // Public settings live in a reactive holder so tests can flip feature flags after mount
@@ -98,6 +99,7 @@ vi.mock('@/api/payment', () => ({
   paymentAPI: {
     getCheckoutInfo,
     getRechargeQuote,
+    getUSDTReference,
   },
 }))
 
@@ -460,6 +462,7 @@ describe('PaymentView server recharge quote', () => {
     window.localStorage.clear()
     getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture())
     getRechargeQuote.mockReset()
+    getUSDTReference.mockReset()
     createOrder.mockReset()
   })
 
@@ -545,6 +548,50 @@ describe('PaymentView server recharge quote', () => {
     expect(createOrder).toHaveBeenCalledTimes(2)
     expect(createOrder).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 10, quote_fingerprint: 'updated-quote' }))
     expect(wrapper.find('payment-status-panel-stub').exists()).toBe(true)
+  })
+
+  it('previews only the selected USDT payable, without replacing the CNY quote or creating an order', async () => {
+    const method = checkoutInfoFixture().data.methods.wxpay
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: { usdt_bsc: method, wxpay: method } }))
+    getRechargeQuote.mockResolvedValue(rechargeQuoteFixture({
+      payment_type: 'usdt_bsc', fee_rate: '2.5', fee_amount: '0.25', pay_amount: '10.25',
+    }))
+    const ref = {
+      payment_type: 'usdt_bsc', source: 'binance_reference', rate: '6.5',
+      source_url: 'https://example.invalid/fiat', fetched_at: new Date().toISOString(),
+      order_timeout_minutes: 17, refresh_after_ms: 30000,
+    }
+    getUSDTReference.mockResolvedValueOnce({ data: ref })
+      .mockResolvedValueOnce({ data: { ...ref, transfer_notice: '<b>Use {minutes} minutes</b>', order_timeout_minutes: 12 } })
+      .mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountRecharge()
+    await flushPromises()
+    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
+    await flushPromises()
+    expect(getUSDTReference).not.toHaveBeenCalled()
+    wrapper.getComponent(PaymentMethodSelector).vm.$emit('select', 'usdt_bsc')
+    await waitForQuote()
+    expect(getUSDTReference).toHaveBeenCalledTimes(1)
+    const details = wrapper.get('[data-testid="recharge-pricing-breakdown"]')
+    expect(details.get('[data-testid="recharge-rate-row"]').text()).toContain('6.50')
+    expect(details.get('[data-testid="recharge-usdt-pay"]').text()).toContain('1.5769')
+    expect(details.get('a').attributes()).toMatchObject({ href: ref.source_url, target: '_blank', rel: 'noopener noreferrer' })
+    expect(details.find('button').exists()).toBe(false)
+    expect(translate).toHaveBeenCalledWith('payment.rechargeQuote.usdt.deadline', { minutes: 17 })
+    expect(wrapper.get('[data-testid="submit-recharge"]').text()).toContain('10.25')
+    await vi.advanceTimersByTimeAsync(30000)
+    await flushPromises()
+    expect(getUSDTReference).toHaveBeenCalledTimes(2)
+    expect(details.text()).toContain('<b>Use 12 minutes</b>')
+    expect(details.find('b').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(30000)
+    await flushPromises()
+    expect(getUSDTReference).toHaveBeenCalledTimes(3)
+    expect(details.text()).not.toContain('1.5769')
+    expect(details.text()).toContain('payment.rechargeQuote.usdt.unavailable')
+    expect(details.get('[data-testid="recharge-pay-row"]').text()).toContain('10.25')
+    expect(getRechargeQuote).toHaveBeenCalledTimes(1)
+    expect(createOrder).not.toHaveBeenCalled()
   })
 
   it('shows effective method fees before amount selection and follows the selected server quote', async () => {

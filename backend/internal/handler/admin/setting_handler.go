@@ -362,6 +362,7 @@ func (h *SettingHandler) respondSettings(c *gin.Context, settings *service.Syste
 		PaymentMaxPendingOrders:                                paymentCfg.MaxPendingOrders,
 		PaymentEnabledTypes:                                    paymentCfg.EnabledTypes,
 		PaymentPausedUSDTNetworks:                              paymentCfg.PausedUSDTNetworks,
+		PaymentUSDTTransferNotice:                              paymentCfg.USDTTransferNotice,
 		PaymentBalanceDisabled:                                 paymentCfg.BalanceDisabled,
 		PaymentBalanceRechargeMultiplier:                       paymentCfg.BalanceRechargeMultiplier,
 		PaymentSubscriptionUSDToCNYRate:                        paymentCfg.SubscriptionUSDToCNYRate,

@@ -2398,6 +2398,43 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload).not.toHaveProperty("payment_visible_method_alipay_enabled");
     expect(payload).not.toHaveProperty("payment_visible_method_wxpay_enabled");
     expect(payload?.payment_paused_usdt_networks).toBeUndefined();
+    expect(payload?.payment_usdt_transfer_notice).toBeUndefined();
+  });
+
+  it("previews the USDT notice with the draft timeout and only saves explicit edits", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse, payment_order_timeout_minutes: 17,
+      payment_usdt_transfer_notice: "请在 {minutes} 分钟内转账",
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openTab(wrapper, "payment");
+    const input = wrapper.get("#usdt-transfer-notice");
+    const preview = () => wrapper.get('[data-testid="usdt-notice-preview"]').text();
+    const save = async () => {
+      await wrapper.get("form").trigger("submit.prevent");
+      await flushPromises();
+    };
+    expect(preview()).toBe("请在 17 分钟内转账");
+    const form = (wrapper.vm as unknown as { form: Record<string, unknown> }).form;
+    form.payment_order_timeout_minutes = 12;
+    await flushPromises();
+    expect(preview()).toBe("请在 12 分钟内转账");
+    form.payment_order_timeout_minutes = 17;
+    await input.setValue("请在 {minute} 分钟内转账");
+    expect(input.attributes("aria-invalid")).toBe("true");
+    await save();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await input.setValue("请按收银台数量转账");
+    expect(preview()).toBe("请按收银台数量转账");
+    await save();
+    expect(updateSettings).toHaveBeenLastCalledWith({ payment_usdt_transfer_notice: "请按收银台数量转账" });
+    await input.setValue("");
+    await save();
+    expect(updateSettings).toHaveBeenLastCalledWith({ payment_usdt_transfer_notice: "" });
+    expect(preview()).toBe("payment.rechargeQuote.usdt.deadline");
+    expect(updateProvider).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 
   it("saves only the selected USDT network pause without editing any provider instance", async () => {

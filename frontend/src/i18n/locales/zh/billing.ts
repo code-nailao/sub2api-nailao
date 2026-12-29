@@ -49,6 +49,16 @@ export default {
     rechargeQuote: {
       discountedBase: '折后金额（优惠 {percent}%）',
       estimatedCredit: '预计到账',
+      usdt: {
+        reference: '参考汇率',
+        estimatedPay: '预计支付',
+        balance: '预计到账（站内余额）',
+        provider: '币安 USD/CNY',
+        fetched: '{time} 获取',
+        deadline: '下单后请在 {minutes} 分钟内按收银台显示的数量转账。',
+        unavailable: '暂时无法获取参考汇率，实际转账数量以收银台为准。',
+        loading: '正在获取参考汇率…',
+      },
       loading: '正在获取实时报价…',
       unavailable: '暂时无法获取报价，请刷新重试。',
       changed: '报价已变化。请核对新金额，再确认支付。',
