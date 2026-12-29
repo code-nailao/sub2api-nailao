@@ -309,6 +309,7 @@ type UpdateSettingsRequest struct {
 	PaymentMaxPendingOrders          *int     `json:"payment_max_pending_orders"`
 	PaymentEnabledTypes              []string `json:"payment_enabled_types"`
 	PaymentPausedUSDTNetworks        []string `json:"payment_paused_usdt_networks"`
+	PaymentUSDTTransferNotice        *string  `json:"payment_usdt_transfer_notice"`
 	PaymentBalanceDisabled           *bool    `json:"payment_balance_disabled"`
 	PaymentBalanceRechargeMultiplier *float64 `json:"payment_balance_recharge_multiplier"`
 	PaymentSubscriptionUSDToCNYRate  *float64 `json:"payment_subscription_usd_to_cny_rate"`
@@ -546,6 +547,12 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	auditReq := settingsAuditRequest(req)
 	omitted := omittedSettingKeys(sentFields)
+	if req.PaymentUSDTTransferNotice != nil {
+		if err := service.ValidateUSDTTransferNotice(*req.PaymentUSDTTransferNotice); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
 	if req.InvoiceMode != nil && !service.ValidSupportMode(*req.InvoiceMode) {
 		response.BadRequest(c, "Invalid invoice_mode")
 		return
@@ -2242,6 +2249,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			MaxPendingOrders:              req.PaymentMaxPendingOrders,
 			EnabledTypes:                  req.PaymentEnabledTypes,
 			PausedUSDTNetworks:            req.PaymentPausedUSDTNetworks,
+			USDTTransferNotice:            req.PaymentUSDTTransferNotice,
 			BalanceDisabled:               req.PaymentBalanceDisabled,
 			BalanceRechargeMultiplier:     req.PaymentBalanceRechargeMultiplier,
 			SubscriptionUSDToCNYRate:      req.PaymentSubscriptionUSDToCNYRate,
@@ -2525,6 +2533,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		PaymentMaxPendingOrders:                                updatedPaymentCfg.MaxPendingOrders,
 		PaymentEnabledTypes:                                    updatedPaymentCfg.EnabledTypes,
 		PaymentPausedUSDTNetworks:                              updatedPaymentCfg.PausedUSDTNetworks,
+		PaymentUSDTTransferNotice:                              updatedPaymentCfg.USDTTransferNotice,
 		PaymentBalanceDisabled:                                 updatedPaymentCfg.BalanceDisabled,
 		PaymentBalanceRechargeMultiplier:                       updatedPaymentCfg.BalanceRechargeMultiplier,
 		PaymentSubscriptionUSDToCNYRate:                        updatedPaymentCfg.SubscriptionUSDToCNYRate,
@@ -2625,6 +2634,7 @@ func hasPaymentFields(req UpdateSettingsRequest) bool {
 		req.PaymentMaxAmount != nil || req.PaymentDailyLimit != nil ||
 		req.PaymentOrderTimeoutMin != nil || req.PaymentMaxPendingOrders != nil ||
 		req.PaymentEnabledTypes != nil || req.PaymentPausedUSDTNetworks != nil || req.PaymentBalanceDisabled != nil ||
+		req.PaymentUSDTTransferNotice != nil ||
 		req.PaymentBalanceRechargeMultiplier != nil || req.PaymentSubscriptionUSDToCNYRate != nil ||
 		req.PaymentRechargeFeeRate != nil ||
 		req.PaymentRechargeBonusTiers != nil || req.PaymentRechargeBonusMode != nil || req.PaymentRechargeBonusNotice != nil ||

@@ -46,6 +46,14 @@ func TestPaymentResponseProjectsFrozenRechargePricing(t *testing.T) {
 	require.Nil(t, sanitizePaymentOrderForResponse(order).RechargePricing)
 }
 
+func TestUSDTReferenceRequiresAuthentication(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/payment/usdt-reference?payment_type=usdt_bsc", nil)
+	NewPaymentHandler(nil, nil).GetUSDTReference(c)
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+}
+
 func TestRechargeQuoteRequiresAuthenticationBeforeParsing(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)

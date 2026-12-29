@@ -101,6 +101,7 @@
                   <RechargePricingBreakdown
                     :pricing="rechargeQuote"
                     :locale="localeCode"
+                    :usdt="usdtPreview"
                     estimate
                     class="text-sm"
                   />
@@ -287,6 +288,7 @@ import { formatBalanceRechargeMultiplier } from '@/utils/rechargeBonus'
 import RechargePricingBreakdown from '@/features/sources/payment-policy/RechargePricingBreakdown.vue'
 import { formatPricingAmount } from '@/features/sources/payment-policy/pricingDisplay'
 import { useRechargeQuote } from '@/features/sources/payment-policy/useRechargeQuote'
+import { useUSDTReference } from '@/features/sources/payment-policy/useUSDTReference'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
@@ -650,6 +652,10 @@ const {
   error: rechargeQuoteErrorSource,
   refresh: refreshRechargeQuote,
 } = useRechargeQuote(rechargeQuoteRequest)
+const usdtPreview = useUSDTReference(computed(() => {
+  const request = rechargeQuoteRequest.value
+  return selectedCurrency.value === 'CNY' && !request?.wechat_resume_token ? request?.payment_type : undefined
+}))
 const reconfirmRequest = shallowRef<RechargeQuoteRequest | null>(null)
 const rechargeNeedsConfirmation = computed(() => !!reconfirmRequest.value && reconfirmRequest.value === rechargeQuoteRequest.value)
 const rechargeQuoteError = computed(() => rechargeQuoteErrorSource.value

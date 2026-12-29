@@ -528,6 +528,10 @@
             {{ t('admin.settings.payment.usdtNetworkCheckoutHint') }}
           </p>
         </div>
+        <USDTTransferNoticeField
+          v-model="form.payment_usdt_transfer_notice"
+          :minutes="Number(form.payment_order_timeout_minutes)"
+        />
         <!-- Row 5: Help image + text -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
@@ -644,6 +648,8 @@ import Toggle from "@/components/common/Toggle.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import RechargeMethodPolicySettings from "@/features/sources/payment-policy/RechargeMethodPolicySettings.vue";
+import USDTTransferNoticeField from "@/features/sources/payment-policy/USDTTransferNoticeField.vue";
+import { validUSDTTransferNotice, minutesToken } from "@/features/sources/payment-policy/transferNotice";
 import { useSettingsPage, useSettingsText } from "./useSettingsPage";
 import { useAppStore } from "@/stores";
 
@@ -678,6 +684,7 @@ const form = reactive({
   payment_recharge_bonus_notice: "",
   payment_enabled_types: [] as string[],
   payment_paused_usdt_networks: [] as string[],
+  payment_usdt_transfer_notice: "",
   payment_help_image_url: "",
   payment_help_text: "",
   payment_product_name_prefix: "",
@@ -1080,6 +1087,13 @@ async function handleDeleteProvider() {
 
 const tab = useSettingsTab({
   form,
+  validate(edited) {
+    if (edited.has("payment_usdt_transfer_notice") && !validUSDTTransferNotice(form.payment_usdt_transfer_notice)) {
+      appStore.showError(t("admin.settings.payment.usdtTransferNoticeInvalid", { token: minutesToken }));
+      return false;
+    }
+    return true;
+  },
   load(settings, accept) {
     if (accept("payment_paused_usdt_networks")) {
       form.payment_paused_usdt_networks = [...(settings.payment_paused_usdt_networks ?? [])];
@@ -1117,6 +1131,7 @@ const tab = useSettingsTab({
     payment_recharge_bonus_notice: form.payment_recharge_bonus_notice,
     payment_enabled_types: form.payment_enabled_types,
     payment_paused_usdt_networks: form.payment_paused_usdt_networks,
+    payment_usdt_transfer_notice: form.payment_usdt_transfer_notice.trim(),
     payment_load_balance_strategy: form.payment_load_balance_strategy,
     payment_product_name_prefix: form.payment_product_name_prefix,
     payment_product_name_suffix: form.payment_product_name_suffix,

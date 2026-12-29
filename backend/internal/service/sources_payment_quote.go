@@ -46,21 +46,29 @@ func (s *PaymentService) QuoteBalanceRecharge(ctx context.Context, req CreateOrd
 	return QuoteRechargePricing(cfg, req.Amount, req.PaymentType, currency, sources)
 }
 
-// rechargeQuoteRoute uses the same visible-method grouping as checkout. A
-// misconfigured candidate must not silently supply a guessed payment currency.
-func (s *PaymentConfigService) rechargeQuoteRoute(ctx context.Context, method string) (string, []string, error) {
+// Match the checkout candidates without choosing an instance or reserving capacity.
+func (s *PaymentConfigService) rechargeQuoteInstances(ctx context.Context, method string) ([]*dbent.PaymentProviderInstance, error) {
 	method = NormalizeVisibleMethod(method)
 	if method == "" || s == nil || s.entClient == nil {
-		return "", nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured")
+		return nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured")
 	}
 	instances, err := s.entClient.PaymentProviderInstance.Query().Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
-		return "", nil, fmt.Errorf("read recharge payment methods: %w", err)
+		return nil, fmt.Errorf("read recharge payment methods: %w", err)
 	}
 	grouped := s.pcApplyEnabledVisibleMethodInstances(ctx, pcGroupByPaymentType(instances), instances)
 	matching := grouped[method]
 	if len(matching) == 0 {
-		return "", nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured")
+		return nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured")
+	}
+	return matching, nil
+}
+
+// A misconfigured candidate must not silently supply a guessed payment currency.
+func (s *PaymentConfigService) rechargeQuoteRoute(ctx context.Context, method string) (string, []string, error) {
+	matching, err := s.rechargeQuoteInstances(ctx, method)
+	if err != nil {
+		return "", nil, err
 	}
 	currency := ""
 	sources := make([]string, 0, len(matching))

@@ -51,6 +51,16 @@ export default {
     rechargeQuote: {
       discountedBase: 'Discounted amount ({percent}% off)',
       estimatedCredit: 'Estimated balance credit',
+      usdt: {
+        reference: 'Reference rate',
+        estimatedPay: 'Estimated payment',
+        balance: 'Estimated account credit',
+        provider: 'Binance USD/CNY',
+        fetched: 'Fetched at {time}',
+        deadline: 'Send the exact amount shown at checkout within {minutes} minutes of ordering.',
+        unavailable: 'Reference rate unavailable. Use the exact amount shown at checkout.',
+        loading: 'Getting the reference rate…',
+      },
       loading: 'Getting the current quote…',
       unavailable: 'Could not get a quote. Refresh to try again.',
       changed: 'The quote has changed. Review the new amounts and confirm again.',

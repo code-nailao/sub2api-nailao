@@ -60,6 +60,18 @@ export interface RechargeQuoteRequest {
   wechat_resume_token?: string
 }
 
+/** Display-only reference, never sent back on an order. */
+export interface USDTReference {
+  payment_type: string
+  source: 'binance_reference'
+  source_url: string
+  rate: string
+  fetched_at: string
+  refresh_after_ms: number
+  order_timeout_minutes: number
+  transfer_notice?: string
+}
+
 /** Amounts and rates are decimal strings supplied by the server. */
 export interface RechargePricing {
   schema_version: number

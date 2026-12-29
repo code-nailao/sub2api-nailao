@@ -276,6 +276,7 @@ type SystemSettings struct {
 	PaymentMaxPendingOrders          int      `json:"payment_max_pending_orders"`
 	PaymentEnabledTypes              []string `json:"payment_enabled_types"`
 	PaymentPausedUSDTNetworks        []string `json:"payment_paused_usdt_networks,omitempty"`
+	PaymentUSDTTransferNotice        string   `json:"payment_usdt_transfer_notice"`
 	PaymentBalanceDisabled           bool     `json:"payment_balance_disabled"`
 	PaymentBalanceRechargeMultiplier float64  `json:"payment_balance_recharge_multiplier"`
 	PaymentSubscriptionUSDToCNYRate  float64  `json:"payment_subscription_usd_to_cny_rate"`
