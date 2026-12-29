@@ -11,15 +11,14 @@ import (
 
 // Apply presentation only after Main visibility and the Studio capability
 // checks. Never send the unfiltered list of IDs to a user or use it for routing.
-func (s *StudioService) applyDisplay(groups []StudioGroup) bool {
-	state, _ := s.registrySnapshot()
+func (state studioRegistryState) applyDisplay(groups []StudioGroup) {
 	for i := range groups {
 		if desc := state.DisplayDescriptions[groups[i].ID]; desc != "" {
 			groups[i].Description = desc
 		}
 	}
 	if len(state.DisplayOrder) == 0 {
-		return false
+		return
 	}
 	positions := make(map[int64]int, len(state.DisplayOrder))
 	for i, id := range state.DisplayOrder {
@@ -29,7 +28,6 @@ func (s *StudioService) applyDisplay(groups []StudioGroup) bool {
 	slices.SortStableFunc(groups, func(a, b StudioGroup) int {
 		return cmp.Compare(positions[a.ID], positions[b.ID])
 	})
-	return true
 }
 
 func validStudioDisplay(order []int64, descriptions map[int64]string) bool {
@@ -90,6 +88,9 @@ func (s *StudioService) editDisplay(edit studioDisplayEdit, adminID int64) error
 	}
 	registered := make(map[int64]bool, len(s.effective))
 	for _, group := range s.effective {
+		registered[group.GroupID] = true
+	}
+	for _, group := range s.registry.VideoGroups {
 		registered[group.GroupID] = true
 	}
 	next := s.registry

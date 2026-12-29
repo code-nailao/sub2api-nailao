@@ -48,6 +48,7 @@ type studioRegistryState struct {
 	CustomAPIDefault    string               `json:"custom_api_default,omitempty"`
 	CustomDisabled      bool                 `json:"custom_disabled"`
 	Groups              []StudioManagedGroup `json:"groups"`
+	VideoGroups         []StudioVideoGroup   `json:"video_groups,omitempty"`
 	DisplayOrder        []int64              `json:"display_order,omitempty"`
 	DisplayDescriptions map[int64]string     `json:"display_descriptions,omitempty"`
 }
@@ -129,6 +130,9 @@ func (s *StudioService) loadRegistry() error {
 		return ErrStudioRegistry
 	}
 	if state.Groups, e = studioManagedGroups(state.Groups); e != nil {
+		return e
+	}
+	if state.VideoGroups, e = studioVideoGroups(state.VideoGroups); e != nil {
 		return e
 	}
 	if e = validateStudioAPILabels(state.CustomAPILabels, state.CustomAPIDefault); e != nil {
@@ -224,11 +228,13 @@ type studioMainGroup struct {
 
 // studioRegistryRow is one group as the settings dialog shows it.
 type studioRegistryRow struct {
-	Description        string `json:"description"`
-	DisplayDescription string `json:"display_description,omitempty"`
-	GroupID            int64  `json:"group_id"`
-	Name               string `json:"name"`
-	Platform           string `json:"platform"`
+	VideoEligible      bool     `json:"video_eligible"`
+	VideoModels        []string `json:"video_models"`
+	Description        string   `json:"description"`
+	DisplayDescription string   `json:"display_description,omitempty"`
+	GroupID            int64    `json:"group_id"`
+	Name               string   `json:"name"`
+	Platform           string   `json:"platform"`
 	// Source is "file" (registry file only), "managed" (added in the browser),
 	// "override" (file entry changed in the browser) or "none".
 	Source string `json:"source"`
@@ -256,12 +262,20 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 	for _, group := range state.Groups {
 		managed[group.GroupID] = group
 	}
+	videos := make(map[int64][]string, len(state.VideoGroups))
+	for _, group := range state.VideoGroups {
+		videos[group.GroupID] = group.Models
+	}
 	file := make(map[int64]StudioCapability, len(s.Studio.Capabilities))
 	for _, c := range s.Studio.Capabilities {
 		file[c.GroupID] = c
 	}
 	row := func(id int64) studioRegistryRow {
 		out := studioRegistryRow{GroupID: id, Source: "none", Models: []string{}, Blockers: []string{}}
+		out.VideoModels = videos[id]
+		if out.VideoModels == nil {
+			out.VideoModels = []string{}
+		}
 		c, inFile := file[id]
 		group, isManaged := managed[id]
 		if inFile {
@@ -284,6 +298,7 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 		listed[g.ID] = true
 		out := row(g.ID)
 		out.Name, out.Platform = g.Name, g.Platform
+		out.VideoEligible = s.CanvasURL != "" && s.Studio.videoEligible(g.ID, g.Status, g.Platform)
 		out.Description, out.DisplayDescription = g.Description, state.DisplayDescriptions[g.ID]
 		if g.Status != "active" {
 			out.Blockers = append(out.Blockers, "group_inactive")
@@ -311,10 +326,14 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 	for _, group := range state.Groups {
 		missing(group.GroupID)
 	}
+	for _, group := range state.VideoGroups {
+		missing(group.GroupID)
+	}
 	_, _, source := s.Studio.customAPISettings()
 	return map[string]any{
 		"revision": state.Revision, "writable": writable, "groups": rows, "display_order": state.DisplayOrder,
-		"custom_disabled": state.CustomDisabled, "api_host": s.Studio.customAPIHost(),
+		"video_candidates": studioVideoCandidates,
+		"custom_disabled":  state.CustomDisabled, "api_host": s.Studio.customAPIHost(),
 		"custom_api_labels": state.CustomAPILabels, "custom_api_default": state.CustomAPIDefault,
 		"deployment_api_labels":  s.Studio.deploymentLabels,
 		"deployment_api_default": firstStudioAPILabel(s.Studio.deploymentLabels),

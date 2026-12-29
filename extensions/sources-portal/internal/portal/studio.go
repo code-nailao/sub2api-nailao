@@ -173,63 +173,88 @@ func OpenStudio(dir, origin string, capabilities []StudioCapability, mediaEngine
 	}
 	return s, nil
 }
-func (s *Server) studioGroups(r *http.Request) ([]StudioGroup, error) {
-	groups, err := s.studioAvailableGroups(r, s.Studio.capabilities())
-	if err == nil {
-		s.Studio.applyDisplay(groups)
-	}
-	return groups, err
+
+// Each list has its own capability for a group. A single ordinary key may
+// be eligible in both lists, but each protocol has its own connection ID.
+type studioCatalog struct {
+	Groups []StudioGroup
+	ByID   map[int64]StudioCapability
 }
 
-func (s *Server) studioAvailableGroups(r *http.Request, capabilities []StudioCapability) ([]StudioGroup, error) {
-	var groups []StudioGroup
-	if e := s.mainAPI(r, "GET", "/api/v1/groups/available", nil, "", &groups); e != nil {
-		return nil, e
+func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, studioCatalog, bool, error) {
+	var available []StudioGroup
+	if err := s.mainAPI(r, http.MethodGet, "/api/v1/groups/available", nil, "", &available); err != nil {
+		return studioCatalog{}, studioCatalog{}, false, err
 	}
-	out := []StudioGroup{}
-	for _, g := range groups {
-		for _, c := range capabilities {
-			if g.ID == c.GroupID && g.Status == "active" && g.AllowImages && ((c.Engine == "sub2api" && (g.Platform == "openai" || g.Platform == "grok" || g.Platform == "gemini")) || (c.Engine == s.Studio.mediaEngine && (g.Platform == "openai" || g.Platform == "gemini"))) {
-				out = append(out, g)
+	st := s.Studio
+	st.mu.Lock()
+	state, capabilities := st.registry, st.effective
+	st.mu.Unlock()
+	images := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
+	videos := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
+	for _, g := range available {
+		if g.Status != "active" {
+			continue
+		}
+		if g.AllowImages {
+			for _, c := range capabilities {
+				if c.GroupID != g.ID {
+					continue
+				}
+				if !(c.Engine == "sub2api" && studioNativePlatform(g.Platform) || c.Engine == st.mediaEngine && (g.Platform == "openai" || g.Platform == "gemini")) {
+					break
+				}
+				c.DisplayName = g.Name
+				c.Protocol = "openai_images"
+				switch {
+				case g.Platform == "grok":
+					c.Protocol = "grok_image"
+				case g.Platform == "gemini" && c.Engine == "sub2api":
+					// 原生 Gemini 同步返回。媒体引擎继续使用原持久任务。
+					c.Protocol = "gemini_native"
+				}
+				images.Groups = append(images.Groups, g)
+				images.ByID[g.ID] = c
 				break
 			}
 		}
+		if canvas && st.videoEligible(g.ID, g.Status, g.Platform) {
+			for _, v := range state.VideoGroups {
+				if v.GroupID == g.ID {
+					videos.Groups = append(videos.Groups, g)
+					videos.ByID[g.ID] = StudioCapability{GroupID: g.ID, DisplayName: g.Name, Engine: "sub2api", Protocol: "grok_video", Models: v.Models}
+					break
+				}
+			}
+		}
 	}
-	return out, nil
+	state.applyDisplay(images.Groups)
+	if canvas {
+		state.applyDisplay(videos.Groups)
+	}
+	return images, videos, len(state.DisplayOrder) > 0, nil
 }
 
 type studioConnectionRequest struct {
-	GroupID     int64 `json:"group_id"`
-	KeyID       int64 `json:"key_id"`
-	CreateKey   bool  `json:"create_key"`
-	RestoreOnly bool  `json:"restore_only"`
+	GroupID     int64  `json:"group_id"`
+	KeyID       int64  `json:"key_id"`
+	CreateKey   bool   `json:"create_key"`
+	RestoreOnly bool   `json:"restore_only"`
+	MediaType   string `json:"media_type"`
 }
 
-func (s *Server) studioRegisteredCapability(r *http.Request, groupID int64) (StudioCapability, error) {
-	capabilities := s.Studio.capabilities()
-	groups, err := s.studioAvailableGroups(r, capabilities)
+func (s *Server) studioRegisteredCapability(r *http.Request, in studioConnectionRequest) (StudioCapability, error) {
+	video := in.MediaType == "video"
+	images, videos, _, err := s.studioCatalogs(r, video)
 	if err != nil {
 		return StudioCapability{}, err
 	}
-	for _, group := range groups {
-		if group.ID != groupID {
-			continue
-		}
-		for _, capability := range capabilities {
-			if capability.GroupID != groupID {
-				continue
-			}
-			capability.DisplayName = group.Name
-			capability.Protocol = "openai_images"
-			switch {
-			case group.Platform == "grok":
-				capability.Protocol = "grok_image"
-			case group.Platform == "gemini" && capability.Engine == "sub2api":
-				// 原生 Gemini 同步返回。媒体引擎继续使用原持久任务。
-				capability.Protocol = "gemini_native"
-			}
-			return capability, nil
-		}
+	media := images
+	if video {
+		media = videos
+	}
+	if capability, ok := media.ByID[in.GroupID]; ok {
+		return capability, nil
 	}
 	return StudioCapability{}, ErrCredential
 }
@@ -347,6 +372,9 @@ func (s *Server) studioConnection(r *http.Request, capability StudioCapability, 
 			Name string `json:"name"`
 		}
 		name := studioKeyDisplayName(capability.DisplayName)
+		if in.MediaType == "video" {
+			name = studioNamedKey("视频 · ", capability.DisplayName)
+		}
 		err := s.mainAPI(r, http.MethodPatch, "/api/v1/keys/"+strconv.FormatInt(key.ID, 10)+"/name", map[string]any{"name": name, "expected_name": key.Name, "expected_group_id": groupID}, "", &renamed)
 		if err == nil && renamed.ID == key.ID && renamed.Name == html.EscapeString(name) {
 			key.Name = renamed.Name
@@ -358,7 +386,10 @@ func (s *Server) studioConnection(r *http.Request, capability StudioCapability, 
 }
 
 func studioKeyDisplayName(groupName string) string {
-	name := "生图 · "
+	return studioNamedKey("生图 · ", groupName)
+}
+
+func studioNamedKey(name, groupName string) string {
 	for _, r := range strings.TrimSpace(groupName) {
 		next := name + string(r)
 		if len(html.EscapeString(next)) > 100 {
@@ -378,13 +409,13 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /api/studio/groups", func(w http.ResponseWriter, r *http.Request) {
-		groups, e := s.studioGroups(r)
+		images, _, _, e := s.studioCatalogs(r, false)
 		if e != nil {
 			apiError(w, e)
 			return
 		}
 		user := r.Context().Value(identityKey{}).(Identity)
-		jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": groups, "studio_url": s.StudioURL, "main_origin": s.SubOrigin, "viewer": studioViewer(user), "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin", "manage_id": studioManageID})
+		jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": images.Groups, "studio_url": s.StudioURL, "main_origin": s.SubOrigin, "viewer": studioViewer(user), "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin", "manage_id": studioManageID})
 	})
 	mux.HandleFunc("GET /api/studio/guide", s.studioGuide)
 	connection := func(w http.ResponseWriter, r *http.Request) {
@@ -393,7 +424,14 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_json"})
 			return
 		}
-		if in.GroupID < 1 || in.KeyID < 0 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
+		if in.MediaType == "" {
+			in.MediaType = "image"
+		}
+		video := in.MediaType == "video"
+		// Only legacy image requests can omit both fields. A Canvas video
+		// always needs the selected key or an explicit creation action.
+		if (in.MediaType != "image" && !video) || video && (r.URL.Path != "/api/canvas/connection" || in.GroupID >= studioReservedGroupID || in.KeyID == 0 && !in.CreateKey) ||
+			in.GroupID < 1 || in.KeyID < 0 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
 			in.GroupID == studioCustomGroupID && (in.KeyID > 0 || in.CreateKey) {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_studio_connection"})
 			return
@@ -420,7 +458,7 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 				return
 			}
 		} else {
-			c, e = s.studioRegisteredCapability(r, in.GroupID)
+			c, e = s.studioRegisteredCapability(r, in)
 			if e == nil {
 				if in.KeyID > 0 {
 					key, connectionID, e = s.studioPersonalConnection(r, in)
@@ -434,6 +472,9 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 			studioConnectionError(w, e, in)
 			return
 		}
+		if video {
+			connectionID = fmt.Sprintf("video-group-%d-key-%d", in.GroupID, key.ID)
+		}
 		models := []map[string]any{}
 		for i, m := range c.Models {
 			models = append(models, map[string]any{"id": m, "label": m, "isDefault": i == 0, "parameters": studioModelParameters(c.Engine == s.Studio.mediaEngine, c.Protocol, m)})
@@ -442,7 +483,7 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		if key.ExpiresAt != nil {
 			transport["expiresAt"] = key.ExpiresAt.Unix()
 		}
-		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": connectionID, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": connectionID, "displayName": c.DisplayName, "connectionId": connectionID, "protocol": c.Protocol, "mediaType": "image", "inputModes": []string{"text", "image"}, "models": models, "task": task}}, "defaults": map[string]string{"image": connectionID + ":" + c.Models[0]}, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
+		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": connectionID, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": connectionID, "displayName": c.DisplayName, "connectionId": connectionID, "protocol": c.Protocol, "mediaType": in.MediaType, "inputModes": []string{"text", "image"}, "models": models, "task": task}}, "defaults": map[string]string{in.MediaType: connectionID + ":" + c.Models[0]}, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
 		payload["selectedConnectionId"] = connectionID
 		payload["selectActive"] = !in.RestoreOnly
 		payload["authorizationName"] = key.displayName()
@@ -458,15 +499,17 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 	s.studioRegistryRoutes(mux)
 	s.studioCustomRoutes(mux)
 	if s.CanvasURL != "" {
+		mux.HandleFunc("GET /api/canvas/guide", s.studioGuide)
+		mux.HandleFunc("PUT /api/studio/admin/video-groups", s.saveCanvasVideoGroups)
 		mux.HandleFunc("POST /api/canvas/connection", connection)
 		mux.HandleFunc("GET /api/canvas/groups", func(w http.ResponseWriter, r *http.Request) {
-			groups, e := s.studioGroups(r)
+			images, videos, _, e := s.studioCatalogs(r, true)
 			if e != nil {
 				apiError(w, e)
 				return
 			}
 			user := r.Context().Value(identityKey{}).(Identity)
-			jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"})
+			jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": images.Groups, "video_groups": videos.Groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"})
 		})
 		mux.HandleFunc("GET /canvas", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, webFiles, "web/canvas.html") })
 	}
@@ -512,6 +555,9 @@ func (s *StudioService) save(index string, binding StudioBinding) error {
 // studioTask is the request contract of a registered group: native Gemini
 // answers in the same request, every other protocol submits a task and polls.
 func studioTask(engine, protocol string) map[string]any {
+	if protocol == "grok_video" {
+		return map[string]any{"engine": engine, "modes": []string{"async"}, "createPath": "/v1/videos", "statusPathTemplate": "/v1/videos/{id}", "resultKind": "video"}
+	}
 	if protocol == "gemini_native" {
 		// 原生 Gemini 同步返回 inlineData，不宣称存在异步任务查询接口。
 		return map[string]any{"engine": engine, "modes": []string{"sync"}, "createPath": "/v1beta/models/{model}:generateContent", "editPath": "/v1beta/models/{model}:generateContent", "resultKind": "image"}
@@ -522,6 +568,9 @@ func studioTask(engine, protocol string) map[string]any {
 // These declarations describe the adapter contract, not inferred capabilities
 // from a model's name. Main validates the same allowlist before staging inputs.
 func studioModelParameters(mediaEngine bool, protocol, model string) []any {
+	if protocol == "grok_video" {
+		return []any{map[string]any{"key": "duration", "type": "integer", "supported": true, "min": 1, "max": 15}}
+	}
 	if protocol == "gemini_native" {
 		return []any{
 			map[string]any{"key": "size", "type": "string", "supported": true},

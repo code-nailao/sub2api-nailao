@@ -124,32 +124,32 @@ func (s *Server) studioVisitKeys(r *http.Request, groupID int64, visit func(stud
 
 func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 	user := r.Context().Value(identityKey{}).(Identity)
-	capabilities := s.Studio.capabilities()
-	groups, err := s.studioAvailableGroups(r, capabilities)
+	canvas := r.URL.Path == "/api/canvas/guide"
+	images, videos, ordered, err := s.studioCatalogs(r, canvas)
 	if err != nil {
 		apiError(w, err)
 		return
 	}
-	ordered := s.Studio.applyDisplay(groups)
-	guide := make([]studioGuideGroup, 0, len(groups))
-	byID := make(map[int64]int, len(groups))
-	models := make(map[int64][]string, len(capabilities))
-	for _, capability := range capabilities {
-		models[capability.GroupID] = capability.Models
-	}
-
+	// Read keys once even if a group is on both lists. The combined slice
+	// is fully built before we collect pointers to its entries.
 	st := s.Studio
+	guide := make([]studioGuideGroup, 0, len(images.Groups)+len(videos.Groups))
 	st.mu.Lock()
-	for _, group := range groups {
-		binding := st.bindings[studioBindingIndex(user.ID, group.ID)]
-		byID[group.ID] = len(guide)
-		guide = append(guide, studioGuideGroup{
-			StudioGroup: group, Models: models[group.ID], Keys: []studioGuideKey{},
-			BoundKeyID: binding.KeyID, CreateBlocked: st.failed != nil || (binding.Attempted && binding.KeyID == 0),
-		})
+	for _, catalog := range []studioCatalog{images, videos} {
+		for _, group := range catalog.Groups {
+			binding := st.bindings[studioBindingIndex(user.ID, group.ID)]
+			guide = append(guide, studioGuideGroup{
+				StudioGroup: group, Models: catalog.ByID[group.ID].Models, Keys: []studioGuideKey{},
+				BoundKeyID: binding.KeyID, CreateBlocked: st.failed != nil || (binding.Attempted && binding.KeyID == 0),
+			})
+		}
 	}
 	st.mu.Unlock()
-
+	byID := make(map[int64][]*studioGuideGroup, len(guide))
+	for i := range guide {
+		id := guide[i].ID
+		byID[id] = append(byID[id], &guide[i])
+	}
 	custom := s.studioCustomInfo(user)
 	custom["usable"] = false
 	customBinding, configured := st.customBinding(user.ID)
@@ -157,8 +157,10 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 	if len(guide) > 0 || customEnabled {
 		now := time.Now()
 		err = s.studioVisitKeys(r, 0, func(key studioKey) {
-			if i, found := byID[key.GroupID]; found && key.studioDirect(user.ID, key.GroupID, now, false) {
-				guide[i].Keys = append(guide[i].Keys, key.guideKey())
+			if matches := byID[key.GroupID]; len(matches) > 0 && key.studioDirect(user.ID, key.GroupID, now, false) {
+				for _, group := range matches {
+					group.Keys = append(group.Keys, key.guideKey())
+				}
 			}
 			if customEnabled && key.ID == customBinding.KeyID && key.UserID == user.ID &&
 				key.GroupID > 0 && key.Key != "" && key.Status == "active" &&
@@ -198,11 +200,15 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 			return cmp.Compare(a.ID, b.ID)
 		})
 	}
-	jsonResponse(w, 200, map[string]any{
-		"user_id": user.ID, "groups": guide, "custom": custom, "display_ordered": ordered,
+	out := map[string]any{
+		"user_id": user.ID, "groups": guide[:len(images.Groups)], "custom": custom, "display_ordered": ordered,
 		"studio_url": s.StudioURL, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin,
 		"viewer": studioViewer(user), "can_manage": user.Role == "admin", "manage_id": studioManageID,
-	})
+	}
+	if canvas {
+		out["video_groups"] = guide[len(images.Groups):]
+	}
+	jsonResponse(w, 200, out)
 }
 
 func (s *Server) studioPersonalConnection(r *http.Request, in studioConnectionRequest) (studioKey, string, error) {

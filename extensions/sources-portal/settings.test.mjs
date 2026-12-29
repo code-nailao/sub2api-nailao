@@ -77,7 +77,7 @@ test('admin address validation requires unique lowercase labels and a listed def
 });
 
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
-async function displayEditor({ conflict = false, manual = false } = {}) {
+async function displayEditor({ conflict = false, manual = false, mode = "display", extra = [] } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
   const { window } = dom;
   const ctx = dom.getInternalVMContext();
@@ -95,7 +95,8 @@ async function displayEditor({ conflict = false, manual = false } = {}) {
       }
       assert.equal(path, '/api/studio/admin/registry');
       return { ok: true, data: { revision: 3, writable: true, display_order: manual ? [20, 10] : [],
-        groups: [
+        video_candidates: ['video-a', 'video-b'], groups: [
+          ...extra,
           { name: 'Group A', group_id: 10, description: 'Original', display_description: 'For artists', enabled: true, blockers: [] },
           { name: 'Group B', group_id: 20, locked: true, enabled: true, blockers: [] },
           { name: 'Disabled', group_id: 30, enabled: false, blockers: [] },
@@ -106,7 +107,7 @@ async function displayEditor({ conflict = false, manual = false } = {}) {
   const settings = new vm.SourceTextModule(source, { context: ctx });
   await settings.link(() => api);
   await settings.evaluate();
-  settings.namespace.openGroupSettings({ mode: 'display', isCurrent: () => true, onSaved: () => { saved = true; } });
+  settings.namespace.openGroupSettings({ mode, isCurrent: () => true, onSaved: () => { saved = true; } });
   await new Promise(resolve => setImmediate(resolve));
   return { window, get, writes, get saved() { return saved; },
     async submit() {
@@ -149,5 +150,55 @@ test('resetting description retains manual order, and a conflict keeps the draft
   get('.display-toolbar button').click();
   await editor.submit();
   assert.deepEqual(writes[1].body.order, []);
+  window.close();
+});
+
+
+const videoRows = [
+  { group_id: 50, name: 'Video only', video_eligible: true, video_models: ['video-a'], blockers: ['image_generation_disabled'] },
+  { group_id: 60, name: 'Both', enabled: true, models: ['image'], video_eligible: true, video_models: ['video-b'], blockers: [] },
+  { group_id: 70, name: 'Unregistered', video_eligible: true, video_models: [], blockers: [] },
+];
+
+test('video settings only submit explicitly selected video models and preserve the rest', async () => {
+  const editor = await displayEditor({ mode: 'video', extra: videoRows });
+  const { window, get, writes } = editor;
+  assert.equal(window.document.querySelectorAll('.portal-row').length, 3);
+  assert.equal(get('.portal-primary').disabled, true);
+  assert.equal(get('[aria-label="Video only"] button').getAttribute('aria-pressed'), 'true');
+  get('[aria-label="Unregistered"] button').click();
+  get('[aria-label="Video only"] button').click();
+  await editor.submit();
+  assert.equal(editor.saved, true);
+  assert.deepEqual(writes, [{ path: '/api/studio/admin/video-groups', body: { revision: 3,
+    groups: [{ group_id: 60, models: ['video-b'] }, { group_id: 70, models: ['video-a'] }] } }]);
+  assert.equal(get('dialog'), null);
+  window.close();
+});
+
+test('unavailable video entries must be removed explicitly and conflicts leave changes visible', async () => {
+  const missing = { group_id: 80, name: 'Missing', video_models: ['video-b'], video_eligible: false };
+  const editor = await displayEditor({ mode: 'video', extra: [videoRows[0], missing], conflict: true });
+  const { window, get, writes } = editor;
+  get('[aria-label="Video only"] button').click();
+  assert.equal(get('.portal-primary').disabled, true);
+  get('[aria-label="Missing"] button').click();
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, groups: [] });
+  assert.equal(editor.saved, false);
+  assert.match(get('.portal-dialog-status').textContent, /重新加载/);
+  assert.equal(get('[aria-label="Video only"] button').getAttribute('aria-pressed'), 'false');
+  window.close();
+});
+
+test('display ordering includes video-only groups, with a single row for shared groups', async () => {
+  const editor = await displayEditor({ extra: videoRows });
+  const { window, get, writes } = editor;
+  assert.equal(window.document.querySelectorAll('.display-row').length, 4);
+  assert.match(get('.display-row-heading').textContent, /仅视频/);
+  assert.equal(get('[aria-label="Unregistered的创作区描述"]'), null);
+  get('[aria-label="下移 Video only"]').click();
+  await editor.submit();
+  assert.deepEqual(writes[0].body, { revision: 3, order: [60, 50, 10, 20] });
   window.close();
 });

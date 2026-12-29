@@ -85,7 +85,9 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
   const { parseConnection } = await helpers();
   assert.deepEqual({ ...parseConnection(`group-${CUSTOM_ID}`) }, { group_id: CUSTOM_ID });
   assert.deepEqual({ ...parseConnection('group-26-key-2698') }, { group_id: 26, key_id: 2698 });
-  for (const invalid of [null, 'group-0', 'group-26-key-0', 'group-26-key-06', 'group-26-key-9007199254740992', 'group-9007199254740992', 'group-1/restore']) {
+  assert.deepEqual({ ...parseConnection('video-group-26-key-2698') }, { group_id: 26, key_id: 2698, media_type: 'video' });
+  for (const invalid of [null, 'group-0', 'group-26-key-0', 'group-26-key-06', 'group-26-key-9007199254740992', 'group-9007199254740992', 'group-1/restore',
+    'video-group-26', 'video-group-26-key-0', 'video-group-1-key-9007199254740992', 'video-video-group-1-key-1']) {
     assert.equal(parseConnection(invalid), null, String(invalid));
   }
 });
@@ -94,8 +96,8 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
 // not the browser's top layer and scroll behavior.
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
 
-async function openGuide(groups, view = {}, admin = false, initialId) {
-  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/studio', runScripts: 'outside-only' });
+async function openGuide(groups, { admin = false, initialId, surface = 'studio', ...view } = {}) {
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/' + surface, runScripts: 'outside-only' });
   const { window } = dom;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -104,10 +106,12 @@ async function openGuide(groups, view = {}, admin = false, initialId) {
   await entry.link(() => assert.fail('unexpected import'));
   await entry.evaluate();
   const selected = [];
-  const picker = entry.namespace.creationGuide('studio', {
+  const picker = entry.namespace.creationGuide(surface, {
     choose: body => selected.push({ ...body }), manage: mode => selected.push(mode),
   });
   picker.show({ custom: { enabled: true }, can_manage: admin }, { groups, initialId }, view);
+  assert.equal(window.document.querySelector('.guide-billing'), null);
+  assert.doesNotMatch(window.document.querySelector('dialog').textContent, /按所选分组计费/);
   return { window, picker, selected, get: s => window.document.querySelector(s) };
 }
 
@@ -127,6 +131,87 @@ test('the displayed personal key is selected by ID and untrusted labels are text
   get('.guide-go').click();
   assert.deepEqual(selected, [{ group_id: 27, key_id: 24 }]);
   assert.equal(picker.open, false);
+  window.close();
+});
+
+test('Studio only offers images, even when the caller supplies video options', async () => {
+  const { window, get, selected } = await openGuide([group(1, [guideKey(11)])], {
+    admin: true, mediaType: 'video', videoOptions: { groups: [group(2)] },
+  });
+  assert.equal(get('.guide-media:not([hidden])'), null);
+  assert.equal(get('[data-action=video-admin]:not([hidden])'), null);
+  assert.equal(get('input[value="2"]'), null);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 1, key_id: 11 }]);
+  window.close();
+});
+
+test('Canvas keeps independent drafts for each tab and only confirms the visible one', async () => {
+  const shared = group(2, [guideKey(21), guideKey(22), guideKey(23)]);
+  for (const mediaType of ['image', 'video']) {
+    const { window, get, selected, picker } = await openGuide([group(1), shared], {
+      surface: 'canvas', videoOptions: { groups: [group(3), shared] }, switching: true, mediaType,
+    });
+    assert.equal(picker.mediaType, mediaType);
+    for (const [kind, key] of [['image', '22'], ['video', '23']]) {
+      get('[data-media=' + kind + ']').click();
+      assert.equal(get('[data-media][aria-pressed=true]').dataset.media, kind);
+      assert.equal(get('[data-action=custom]').hidden, kind === 'video');
+      assert.equal(get('[data-action=video-admin]').hidden, true);
+      assert.equal(get('input:checked').value, kind === 'image' ? '1' : '3');
+      get('input[value="2"]').click();
+      get('#guide-key').value = key;
+    }
+    for (const kind of ['image', 'video', mediaType]) {
+      get('[data-media=' + kind + ']').click();
+      assert.equal(get('input:checked').value, '2');
+      assert.equal(get('#guide-key').value, kind === 'image' ? '22' : '23');
+    }
+    assert.deepEqual(selected, []);
+    get('.guide-go').click();
+    assert.deepEqual(selected, [mediaType === 'video'
+      ? { group_id: 2, key_id: 23, media_type: 'video' } : { group_id: 2, key_id: 22 }]);
+    window.close();
+  }
+});
+
+test('an empty video tab hides the image key and only administrators can open video settings', async () => {
+  for (const admin of [false, true]) {
+    const { window, get, selected } = await openGuide([group(1, [guideKey(11)])], {
+      surface: 'canvas', admin, videoOptions: { groups: [] },
+    });
+    get('[data-media=video]').click();
+    assert.equal(get('.guide-credentials').hidden, true);
+    assert.equal(get('#guide-key').options.length, 0);
+    assert.equal(get('[data-action=video-admin]').hidden, true);
+    assert.match(get('.guide-media-empty').textContent, /视频分组/);
+    if (admin) {
+      assert.match(get('.guide-go').textContent, /视频分组/);
+      get('.guide-go').click();
+      assert.deepEqual(selected, ['video']);
+    } else {
+      assert.match(get('.guide-go').textContent, /刷新/);
+      get('[data-media=image]').click();
+      assert.equal(get('#guide-key').value, '11');
+      assert.deepEqual(selected, []);
+    }
+    window.close();
+  }
+});
+
+test('opening the video tab never creates a key until the user confirms it', async () => {
+  const { window, get, selected } = await openGuide([], {
+    surface: 'canvas', admin: true, mediaType: 'video',
+    videoOptions: { groups: [group(3, [], { models: ['fixture-video-model'] })] },
+  });
+  assert.equal(get('[data-action=video-admin]').hidden, false);
+  assert.equal(get('.guide-credentials').hidden, false);
+  assert.equal(get('#guide-key').hidden, true);
+  assert.doesNotMatch(get('.guide-options').textContent, /fixture-video-model/);
+  assert.match(get('.guide-go').textContent, /创建密钥/);
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 3, media_type: 'video', create_key: true }]);
   window.close();
 });
 
@@ -234,7 +319,7 @@ test('manual display order is independent of the preselected and restored person
 
 test('only admins see the display editor and ordering does not change the key being confirmed', async () => {
   for (const admin of [true, false]) {
-    const { window, get, selected } = await openGuide([group(4), group(3, [guideKey(31)])], {}, admin, 3);
+    const { window, get, selected } = await openGuide([group(4), group(3, [guideKey(31)])], { admin, initialId: 3 });
     const edit = get('[data-action=display]');
     assert.equal(edit.hidden, !admin);
     assert.equal(get('input:checked').value, '3');

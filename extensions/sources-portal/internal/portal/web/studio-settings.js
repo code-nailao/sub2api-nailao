@@ -244,6 +244,7 @@ function modelPicker({ selected, load, onChange = () => {}, preselect = false })
 /** Administrator: which groups the workbench and the canvas offer. */
 export function openGroupSettings({ onSaved = () => {}, isCurrent, mode } = {}) {
   if (mode === "display") return openDisplaySettings(isCurrent, onSaved);
+  if (mode === "video") return openVideoSettings(isCurrent, onSaved);
   const view = openDialog("工作台分组设置", "勾选的分组会出现在图片工作台和无限画布里，仍然只有对该分组有权限的用户能看到它。保存后立即生效，不需要重启。");
   const call = (path, options, messages) => request(path, { ...options, isCurrent }, messages);
   const messages = {
@@ -454,10 +455,103 @@ export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
   });
 }
 
+// Only an explicit model selection enables a group for video. Image settings
+// and custom API addresses belong to the separate image registry editor.
+function openVideoSettings(isCurrent, onSaved) {
+  const view = openDialog("视频分组设置", "为已接入视频接口的分组选择可用模型。取消全部模型后，该分组将从画布的视频列表中隐藏。");
+  const list = el("ul", { class: "portal-rows" });
+  const messages = {
+    invalid_studio_registry: "分组或模型已变化，请重新加载后再试。",
+    source_changed_refresh_page: "其他管理员已修改设置。请核对当前选择，再重新加载。",
+    persistence_uncertain_restart_required: "保存状态待核对，请重新加载查看当前设置。",
+    admin_required: "只有管理员可以修改视频分组。",
+  };
+  const reload = button("重新加载", load);
+  const save = button("保存更改", submit, "portal-primary");
+  let revision, rows;
+  function update() {
+    save.disabled = rows.some(row => !row.group.video_eligible && row.models.size > 0) ||
+      !rows.some(row => [...row.models].join() !== row.original.join());
+  }
+  function row(group, candidates) {
+    const original = group.video_models || [];
+    const models = new Set(original);
+    const name = group.name || `分组 #${group.group_id}`;
+    const controls = el("div", { class: "portal-candidates", role: "group", "aria-label": name });
+    const note = el("span", { class: "portal-note" });
+    const node = el("li", { class: "portal-row" },
+      el("div", { class: "portal-row-head" }, el("strong", { class: "portal-row-name", text: name }), note), controls);
+    function draw() {
+      if (!group.video_eligible) {
+        note.textContent = models.size ? "分组已不可用，请移除后再保存。" : "保存后移除";
+        const toggle = button(models.size ? "移除" : "撤销移除", () => {
+          if (models.size) models.clear();
+          else original.forEach(id => models.add(id));
+          draw();
+          update();
+        }, "portal-link");
+        controls.replaceChildren(el("span", { class: "portal-note", text: original.join("、") }), toggle);
+        return;
+      }
+      note.textContent = models.size ? `已选 ${models.size} 个模型` : "未启用";
+    }
+    if (group.video_eligible) for (const id of candidates) {
+      const option = button(id, () => {
+        if (models.has(id)) models.delete(id);
+        else models.add(id);
+        option.setAttribute("aria-pressed", String(models.has(id)));
+        draw();
+        update();
+      }, "portal-candidate");
+      option.setAttribute("aria-pressed", String(models.has(id)));
+      controls.append(option);
+    }
+    draw();
+    return { group, original, models, node };
+  }
+  async function load() {
+    save.hidden = reload.hidden = view.body.inert = true;
+    say(view, "正在读取视频分组…");
+    try {
+      const data = await request("/api/studio/admin/registry", { isCurrent }, messages);
+      if (view.closed) return;
+      revision = data.revision;
+      rows = data.groups.filter(group => group.video_eligible || group.video_models?.length)
+        .map(group => row(group, data.video_candidates));
+      list.replaceChildren(...rows.map(item => item.node));
+      save.hidden = view.body.inert = data.writable !== true || !rows.length;
+      say(view, !rows.length ? "主站暂无支持视频接口的分组。" : !data.writable ? messages.persistence_uncertain_restart_required : "");
+      update();
+    } catch (error) {
+      say(view, error.message, "error");
+      reload.hidden = false;
+    }
+  }
+  async function submit() {
+    if (save.disabled || view.closed) return;
+    const groups = rows.filter(item => item.models.size)
+      .map(({ group, models }) => ({ group_id: group.group_id, models: [...models] }));
+    view.node.oncancel = event => event.preventDefault();
+    await busy(view, "正在保存…", async () => {
+      await request("/api/studio/admin/video-groups", { isCurrent, method: "PUT", body: { revision, groups } }, messages);
+      if (view.closed) return;
+      view.close();
+      onSaved();
+    });
+    if (!view.closed) {
+      reload.hidden = false;
+      view.node.oncancel = null;
+    }
+  }
+  view.body.append(list);
+  view.actions.append(reload, button("取消", view.close), save);
+  void load();
+}
+
 // Editing presentation never submits the registry's enabled flags, model
 // lists or endpoint settings. A locked engine can still have display text.
 function openDisplaySettings(isCurrent, onSaved) {
-  const view = openDialog("生图分组排序与描述", "仅在图片工作台和无限画布中生效。描述留空时沿用主站原文。");
+  const view = openDialog("创作分组排序与描述", "仅在图片工作台和无限画布中生效。图片和视频共用同一分组的描述，留空沿用主站原文。");
   view.node.classList.add("display-settings");
   const list = el("ol", { class: "display-list" });
   const mode = el("span");
@@ -516,6 +610,8 @@ function openDisplaySettings(isCurrent, onSaved) {
     (direction.disabled ? (target === 0 ? row.down : row.up) : direction).focus({ preventScroll: true });
     row.node.scrollIntoView({ block: "nearest" });
   }
+  const hasImages = g => g.enabled && !g.blockers.length;
+  const hasVideos = g => g.video_eligible && g.video_models?.length;
   function buildRow(group) {
     const name = group.name;
     const index = el("span", { class: "display-number", "aria-hidden": "true" });
@@ -530,7 +626,8 @@ function openDisplaySettings(isCurrent, onSaved) {
     const down = button("↓", () => move(row, rows.indexOf(row) + 1), "display-move", "下移 " + name);
     const node = el("li", { class: "display-row" }, handle,
       el("div", { class: "display-edit" },
-        el("div", { class: "display-row-heading" }, el("strong", { text: name }), restore),
+        el("div", { class: "display-row-heading" }, el("div", {}, el("strong", { text: name }),
+          hasVideos(group) ? el("span", { class: "portal-note", text: hasImages(group) ? " · 图片和视频" : " · 仅视频" }) : null), restore),
         input, source),
       el("div", { class: "display-moves" }, up, down));
     const row = { group, node, index, input, restore, up, down };
@@ -569,7 +666,7 @@ function openDisplaySettings(isCurrent, onSaved) {
       if (view.closed) return;
       const positions = new Map((data.display_order || []).map((id, i) => [id, i]));
       revision = data.revision;
-      original = data.groups.filter(g => g.enabled && !g.blockers.length).map(buildRow);
+      original = data.groups.filter(g => hasImages(g) || hasVideos(g)).map(buildRow);
       rows = [...original];
       manual = positions.size > 0;
       if (manual) rows.sort((a, b) => (positions.get(a.group.group_id) ?? Infinity) - (positions.get(b.group.group_id) ?? Infinity));

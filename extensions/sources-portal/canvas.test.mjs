@@ -448,3 +448,199 @@ test('Canvas can recover after an unknown key-create result without repeating th
   assert.equal(f.guide.open, true);
   assert.equal(connections(f).length, 1);
 });
+
+const videoGroups = [{ id: 26, name: 'Videos', keys: [guideKey(2698), guideKey(2699)] }];
+const selectedVideo = { group: 26, key: 2698 };
+const openVideo = { type: 'sub2api:open-creation-guide', version: 1, mediaType: 'video' };
+const payload = f => f.last('sub2api:media-studio-config').payload;
+const savedImage = f => JSON.parse(f.values.get('sources:creation:9:canvas') ?? 'null');
+const savedVideo = f => JSON.parse(f.values.get('sources:creation:9:canvas-video') ?? 'null');
+const requests = f => connections(f).map(call => ({ ...call.options.body }));
+
+function assertActive(f, ids) {
+  const config = payload(f);
+  assert.deepEqual({ ...config.activeConnections }, ids);
+  assert.deepEqual({ ...config.defaults }, Object.fromEntries(
+    Object.entries(ids).map(([kind, id]) => [kind, id + ':fixture-' + kind])));
+  for (const [kind, id] of Object.entries(ids)) {
+    assert.equal(config.capabilities.find(item => item.id === id)?.mediaType, kind);
+    assert.equal(config.connections.filter(item => item.id === id).length, 1);
+  }
+}
+
+test('a video-only account opens the video tab and enters Canvas without an image grant', async () => {
+  const f = await fixture({ groups: [], saved: null, videoGroups: [{ id: 28, name: 'Videos', keys: [] }] });
+  assert.equal(f.calls[0].path, '/api/canvas/guide');
+  assert.equal(f.guide.view.mediaType, 'video');
+  assert.equal(f.guide.view.videoOptions.initialId, 28);
+  assert.equal(f.guide.options.groups.length, 0);
+  assert.deepEqual(requests(f), []);
+  const choice = { group_id: 28, media_type: 'video', create_key: true };
+  await f.guide.choose(choice);
+  f.loaded();
+  assertActive(f, { video: 'video-group-28-key-2801' });
+  await f.ack({ profileId: 'sub2api-media-studio-group-28-key-2801' });
+  assert.equal(f.frame.hidden, true);
+  assert.equal(savedVideo(f), null);
+  await f.ack();
+  assert.equal(f.frame.hidden, false);
+  assert.equal(savedImage(f), null);
+  assert.deepEqual(savedVideo(f), { group: 28, key: boundKey(28) });
+  assert.deepEqual(requests(f), [choice]);
+
+  const next = await fixture({ saved: null, savedVideo: savedVideo(f), videoGroups: [
+    { id: 28, name: 'Videos', keys: [guideKey(boundKey(28))] },
+  ] });
+  assert.equal(next.guide.open, false);
+  next.loaded();
+  assertActive(next, { video: 'video-group-28-key-2801' });
+  assert.deepEqual(requests(next), [{ group_id: 28, media_type: 'video', key_id: boundKey(28) }]);
+});
+
+test('an image and a video in the same group retain their own confirmed key on every switch and reload', async () => {
+  const f = await fixture({ saved: null, videoGroups });
+  assert.equal(f.guide.view.mediaType, 'image');
+  assert.deepEqual(requests(f), []);
+  const image = { group_id: 26, key_id: boundKey(26) };
+  const video = { group_id: 26, key_id: 2698, media_type: 'video' };
+  await f.guide.choose(image);
+  f.loaded();
+  await f.ack();
+  assertActive(f, { image: 'group-26' });
+  assert.equal(savedVideo(f), null);
+  f.send(openVideo);
+  await flush();
+  assert.equal(f.guide.view.mediaType, 'video');
+  assert.equal(f.guide.view.switching, true);
+  assert.equal(f.guide.view.videoOptions.groups[0].name, 'Videos');
+  assert.deepEqual(requests(f), [image]);
+  await f.guide.choose(video);
+  assert.equal(payload(f).selectedConnectionId, 'video-group-26-key-2698');
+  assert.equal(payload(f).selectedGroupName, 'Videos');
+  assertActive(f, { image: 'group-26', video: 'video-group-26-key-2698' });
+  await f.ack({ profileId: 'sub2api-media-studio-group-26' });
+  assert.equal(savedVideo(f), null);
+  await f.ack();
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.deepEqual(savedImage(f), { group: 26, key: boundKey(26) });
+
+  const otherImage = { group_id: 27, key_id: boundKey(27) };
+  f.send({ ...openVideo, mediaType: 'image' });
+  await flush();
+  assert.equal(f.guide.view.mediaType, 'image');
+  await f.guide.choose(otherImage);
+  assertActive(f, { image: 'group-27', video: 'video-group-26-key-2698' });
+  await f.ack();
+  assert.equal(f.frame.frameSets, 1);
+  assert.deepEqual(requests(f), [image, video, otherImage]);
+  assert.deepEqual(savedImage(f), { group: 27, key: boundKey(27) });
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.doesNotMatch(JSON.stringify([...f.values]), /fixture-key/);
+
+  const next = await fixture({ saved: savedImage(f), savedVideo: savedVideo(f), videoGroups });
+  assert.equal(next.guide.open, false);
+  next.loaded();
+  assert.deepEqual(requests(next), [otherImage, video]);
+  assertActive(next, { image: 'group-27', video: 'video-group-26-key-2698' });
+  await next.ack();
+  assert.equal(next.frame.hidden, false);
+});
+
+test('an unavailable saved video key cannot trigger a replacement or block a confirmed image', async () => {
+  for (const key of [2697, 2698]) {
+    const f = await fixture({ videoGroups, savedVideo: { group: 26, key }, connection: ({ body }, config) =>
+      body.media_type === 'video' ? { ok: false, status: 403, data: { error: 'studio_key_unavailable' } }
+        : { ok: true, data: config(body.group_id, body.key_id) } });
+    f.loaded();
+    await f.ack();
+    assert.equal(f.frame.hidden, false);
+    assertActive(f, { image: 'group-26' });
+    const expected = [{ group_id: 26, key_id: boundKey(26) }];
+    if (key === 2698) expected.push({ group_id: 26, key_id: key, media_type: 'video' });
+    assert.deepEqual(requests(f), expected);
+    assert.deepEqual(savedVideo(f), { group: 26, key });
+  }
+});
+
+test('untrusted or malformed Canvas messages cannot create, authorize or restore a video', async () => {
+  const f = await fixture({ videoGroups });
+  f.loaded();
+  await f.ack();
+  const initialCalls = f.calls.length;
+  const restore = { type: 'sub2api:canvas-restore-connection', connectionId: 'video-group-26-key-2698', requestId: crypto.randomUUID() };
+  for (const message of [openVideo, restore]) {
+    f.send(message, { from: f.parent });
+    f.send(message, { fromOrigin: 'https://outside.example' });
+  }
+  f.send({ ...openVideo, version: 2 });
+  f.send({ ...openVideo, mediaType: 'audio' });
+  f.send({ ...restore, connectionId: 'video-group-26' });
+  f.send({ ...restore, requestId: 'invalid' });
+  await flush();
+  assert.equal(f.guide.open, false);
+  assert.equal(f.calls.length, initialCalls);
+  f.send({ ...openVideo, group_id: 26, create_key: true });
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.equal(f.calls.length, initialCalls + 1);
+  assert.equal(f.calls.at(-1).path, '/api/canvas/guide');
+  assert.equal(savedVideo(f), null);
+});
+
+test('restoring a prior video task rechecks its original key without changing either active selection', async () => {
+  const f = await fixture({ videoGroups, savedVideo: selectedVideo });
+  f.send({ type: 'sub2api:canvas-ready' });
+  await f.ack();
+  const requestId = crypto.randomUUID();
+  const connectionId = 'video-group-26-key-2699';
+  f.send({ type: 'sub2api:canvas-restore-connection', connectionId, requestId });
+  await flush();
+  assert.deepEqual(requests(f).at(-1), { group_id: 26, media_type: 'video', key_id: 2699, restore_only: true });
+  assert.equal(payload(f).requestId, requestId);
+  assert.equal(payload(f).selectedConnectionId, connectionId);
+  assert.equal(payload(f).selectActive, false);
+  f.send({ type: 'sub2api:canvas-ready' });
+  assertActive(f, { image: 'group-26', video: 'video-group-26-key-2698' });
+  await f.ack();
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.deepEqual(savedImage(f), { group: 26, key: boundKey(26) });
+  assert.equal(connections(f).length, 3);
+});
+
+test('Canvas restart drops a video switch that the previous child never acknowledged', async () => {
+  const f = await fixture({ videoGroups, savedVideo: selectedVideo });
+  f.send({ type: 'sub2api:canvas-ready' });
+  await f.ack();
+  f.send(openVideo);
+  await flush();
+  await f.guide.choose({ group_id: 26, media_type: 'video', key_id: 2699 });
+  const switching = payload(f);
+  assertActive(f, { image: 'group-26', video: 'video-group-26-key-2699' });
+  f.send({ type: 'sub2api:canvas-ready' });
+  assertActive(f, { image: 'group-26', video: 'video-group-26-key-2698' });
+  assert.equal(payload(f).connections.some(c => c.id === switching.selectedConnectionId), false);
+  await f.ack({ requestId: switching.requestId });
+  assert.equal(f.frame.hidden, true);
+  await f.ack();
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.equal(connections(f).length, 3);
+});
+
+test('removing a custom image connection preserves the acknowledged video without reauthorizing it', async () => {
+  const f = await fixture({ custom: 'configured', saved: { group: CUSTOM_ID, key: boundKey(CUSTOM_ID) },
+    videoGroups, savedVideo: selectedVideo });
+  f.send({ type: 'sub2api:canvas-ready' });
+  await f.ack();
+  assertActive(f, { image: 'group-' + CUSTOM_ID, video: 'video-group-26-key-2698' });
+  f.elements['#canvas-own-key'].onclick();
+  f.state.custom = 'available';
+  f.settings.at(-1).onSaved(false);
+  await flush();
+  f.send({ type: 'sub2api:canvas-ready' });
+  assertActive(f, { video: 'video-group-26-key-2698' });
+  assert.equal(payload(f).connections.some(c => c.id === 'group-' + CUSTOM_ID), false);
+  await f.ack();
+  assert.equal(f.frame.hidden, false);
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.equal(connections(f).length, 2);
+});

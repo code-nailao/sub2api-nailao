@@ -33,7 +33,7 @@
 .guide-heading, .guide-field { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .guide-heading h2 { outline: none; margin: 0; font-size: 22px; font-weight: 620; letter-spacing: .01em; }
 .guide-count { font-size: 12px; font-weight: 400; color: var(--studio-muted); margin-inline-start: 12px; }
-.guide-intro, .guide-billing, .guide-note { color: var(--studio-muted); line-height: 1.65; margin: 6px 0 0; text-wrap: pretty; }
+.guide-intro, .guide-note { color: var(--studio-muted); line-height: 1.65; margin: 6px 0 0; text-wrap: pretty; }
 .guide-note { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--studio-selected); color: var(--studio-text); font-size: 13px; }
 .guide-options { display: grid; gap: 10px; margin: 20px -4px 0; padding: 4px; max-height: clamp(168px, 36vh, 290px); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .guide-options:empty { display: none; }
@@ -69,7 +69,6 @@ body[data-surface] .guide-option input { width: 17px; height: 17px; margin: 3px 
 .guide-detail[aria-hidden="true"] { visibility: hidden; }
 body[data-surface] #guide-key { width: 100%; min-height: 42px; border-radius: 10px; text-overflow: ellipsis; }
 .guide-detail { margin: 0; line-height: 1.6; font-size: 13px; }
-.guide-billing { font-size: 13px; }
 body[data-surface] .creation-guide button.guide-go { width: 100%; margin-top: 22px; min-height: 46px; border-radius: 12px; font-size: 15px; }
 .guide-footer { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 16px; margin-top: 10px; }
 body[data-surface] .creation-guide .guide-link {
@@ -154,7 +153,6 @@ body[data-surface] .guide-many .guide-option input { margin-top: 0; }
 .guide-many .guide-credentials { grid-area: credentials; min-width: 0; margin-top: 10px; }
 .guide-many .guide-key-slot { margin-top: 2px; }
 body[data-surface] .guide-many button.guide-go { grid-area: go; align-self: start; margin-top: 44px; min-height: 42px; }
-.guide-many .guide-billing { margin-top: 4px; font-size: 12px; }
 .guide-many .guide-footer { grid-area: footer; margin-top: 4px; }
 @media (max-width: 760px) {
   .creation-guide.guide-many[open] { width: min(540px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); }
@@ -186,4 +184,54 @@ body[data-surface] .creation-guide .guide-display {
 @media(max-width:440px) {
   .guide-heading:has(.guide-display:not([hidden])) .guide-count { display: none; }
   .guide-heading { gap: 6px; }
+}
+
+.creation-guide.guide-dual[open] {
+  height: calc(266px + var(--guide-rows) * 54px);
+}
+.guide-dual .guide-media {
+  grid-area: media;
+  display: inline-flex;
+  justify-self: start;
+  gap: 4px;
+  padding: 3px;
+  background: var(--studio-soft);
+  border-radius: 11px;
+  margin-top: 12px;
+}
+body[data-surface] .guide-media button {
+  padding: 5px 16px;
+  border: none;
+  font-size: 13px;
+  min-height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--studio-muted);
+}
+body[data-surface] .guide-media button[aria-pressed=true] {
+  background: var(--studio-surface);
+  box-shadow: 0 1px 4px #0001;
+  color: var(--studio-accent);
+  font-weight: 600;
+}
+.guide-dual .guide-content {
+  grid-template-areas: "heading heading" "intro intro" "media media" "note note" "groups groups" "credentials go" "footer footer";
+  grid-template-rows: auto auto auto auto minmax(100px, 1fr) auto auto;
+}
+.guide-dual .guide-options { margin-top: 8px; }
+.guide-media-empty { padding: 14px; background: var(--studio-soft); border-radius: 10px; margin: 0; }
+@media (max-width: 760px) {
+  .guide-dual .guide-content {
+    grid-template-areas: "heading" "intro" "media" "note" "groups" "credentials" "go" "footer";
+    grid-template-rows: auto auto auto auto minmax(100px, 1fr) auto auto auto;
+  }
+  .creation-guide.guide-dual[open] { height: calc(350px + var(--guide-rows) * 88px); }
+  .guide-dual .guide-media { justify-self: stretch; }
+  .guide-dual .guide-media button { flex: 1; }
+}
+
+@media (min-width: 761px) and (max-height: 740px) {
+  .guide-dual .guide-content { padding-block: 16px 8px; }
+  .guide-dual .guide-media { margin-top: 8px; }
+  .guide-dual .guide-option { padding-block: 6px; min-height: 46px; }
 }

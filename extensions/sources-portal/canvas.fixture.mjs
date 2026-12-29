@@ -10,10 +10,10 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 export { CUSTOM_ID };
 
 // custom: 'off' | 'available' | 'configured'; admin shows the group settings button.
-export async function createCanvasFixture({ groups = initialGroups, saved = { group: 26, key: boundKey(26) }, otherSaved, recommended, connection, session, groupsResponse, standalone = false, custom = 'off', admin = false } = {}) {
+export async function createCanvasFixture({ groups = initialGroups, videoGroups = [], savedVideo, saved = { group: 26, key: boundKey(26) }, otherSaved, recommended, connection, session, groupsResponse, standalone = false, custom = 'off', admin = false } = {}) {
   const origin = 'https://main.example', canvasOrigin = 'https://canvas.example';
   const parentMessages = [], canvasMessages = [], calls = [], frames = [];
-  const settings = [], state = { custom, admin, groups };
+  const settings = [], state = { custom, admin, groups, videoGroups };
   const window = new EventTarget();
   const parent = standalone ? window : { postMessage: (data, target) => { assert.equal(target, origin); parentMessages.push(data); } };
   window.parent = parent;
@@ -33,6 +33,7 @@ export async function createCanvasFixture({ groups = initialGroups, saved = { gr
   elements['#canvas-connection-menu'] = menu;
   const document = { body: { dataset: { surface: 'canvas', state: 'loading', shellMode: 'embedded' }, setAttribute(key, value) { this[key] = value; } }, documentElement: { dataset: {}, style: {} }, visibilityState: 'visible', querySelector: (selector) => elements[selector], createElement: (tag) => { if (tag === 'option') return {}; assert.equal(tag, 'iframe'); return makeFrame(); } };
   const { localStorage, values } = storageFixture('canvas', { saved, otherSaved });
+  if (savedVideo) values.set('sources:creation:9:canvas-video', JSON.stringify(savedVideo));
   const timers = new Map(); let timerID = 0, locked = false;
   const context = vm.createContext({ window, document, URL, URLSearchParams, crypto: webcrypto, location: new URL(origin + '/canvas?ui_mode=embedded'),
     localStorage, fetch: settingsFetch(recommended),
@@ -40,25 +41,27 @@ export async function createCanvasFixture({ groups = initialGroups, saved = { gr
     setTimeout: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; }, clearTimeout: (id) => timers.delete(id),
   });
   const { guide, modules } = guideFixture(context);
-  const config = (id, keyId, restore) => {
-    const connectionId = fixtureConnectionId(id, keyId, restore);
+  const config = (id, keyId, restore, mediaType = 'image') => {
+    const video = mediaType === 'video';
+    const connectionId = video ? `video-group-${id}-key-${keyId || boundKey(id)}` : fixtureConnectionId(id, keyId, restore);
     return { version: 2, surface: 'media', user_id: 9, main_origin: origin,
       selectedConnectionId: connectionId, authorizationKeyId: keyId || boundKey(id),
       connections: [{ id: connectionId, apiKey: 'fixture-key' }],
-      capabilities: [{ id: connectionId, groupId: id, displayName: state.groups.find(group => group.id === id)?.name }],
+      defaults: { [mediaType]: connectionId + ":fixture-" + mediaType },
+      capabilities: [{ id: connectionId, groupId: id, mediaType, displayName: (video ? state.videoGroups : state.groups).find(group => group.id === id)?.name }],
     };
   };
-  const groupsData = () => ({ user_id: 9, canvas_url: canvasOrigin + '/infinite/canvas', main_origin: origin, groups: state.groups,
+  const groupsData = () => ({ user_id: 9, canvas_url: canvasOrigin + '/infinite/canvas', main_origin: origin, groups: state.groups, video_groups: state.videoGroups,
     custom: { group_id: CUSTOM_ID, enabled: state.custom !== 'off', configured: state.custom === 'configured' }, can_manage: state.admin });
   const auth = new vm.SyntheticModule(['authorizedJSON', 'clearSession', 'currentToken'], function () {
     this.setExport('authorizedJSON', async (path, options) => {
       calls.push({ path, options });
-      if (path === '/api/canvas/groups' || path === '/api/studio/guide') {
+      if (path === '/api/canvas/groups' || path === '/api/canvas/guide') {
         const result = groupsResponse ? await groupsResponse(path) : { ok: true, status: 200, data: groupsData() };
-        if (path === '/api/studio/guide' && result.ok) return { ...result, data: guideData(result.data) };
+        if (path === '/api/canvas/guide' && result.ok) return { ...result, data: guideData(result.data) };
         return result;
       }
-      return connection ? connection(options, config) : { ok: true, status: 200, data: config(options.body.group_id, options.body.key_id, options.body.restore_only) };
+      return connection ? connection(options, config) : { ok: true, status: 200, data: config(options.body.group_id, options.body.key_id, options.body.restore_only, options.body.media_type) };
     });
     this.setExport('clearSession', () => { locked = true; window.dispatchEvent(new Event('sources:locked')); });
     this.setExport('currentToken', async () => { if (locked) throw Error('locked'); await session?.(); return 'must-not-send-main-token'; });
