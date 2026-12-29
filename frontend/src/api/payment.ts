@@ -14,6 +14,7 @@ import type {
   PaymentOrder,
   RechargePricing,
   RechargeQuoteRequest,
+  USDTReference,
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
@@ -54,6 +55,12 @@ export const paymentAPI = {
   /** Preview the selected method's server-calculated recharge pricing. */
   getRechargeQuote(data: RechargeQuoteRequest, signal?: AbortSignal) {
     return apiClient.post<RechargePricing>('/payment/recharge-quote', data, { signal })
+  },
+
+  getUSDTReference(method: string, signal: AbortSignal) {
+    return apiClient.get<USDTReference | null>('/payment/usdt-reference', {
+      params: { payment_type: method }, signal, timeout: 8000,
+    })
   },
 
   /** Create a new payment order */

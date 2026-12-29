@@ -703,6 +703,7 @@ export interface SystemSettings extends ConsolePreferences {
   payment_max_pending_orders: number;
   payment_enabled_types: string[];
   payment_paused_usdt_networks?: string[];
+  payment_usdt_transfer_notice?: string;
   payment_balance_disabled: boolean;
   payment_balance_recharge_multiplier: number;
   payment_subscription_usd_to_cny_rate: number;
@@ -1043,6 +1044,7 @@ export interface UpdateSettingsRequest extends ConsolePreferences {
   payment_max_pending_orders?: number;
   payment_enabled_types?: string[];
   payment_paused_usdt_networks?: string[];
+  payment_usdt_transfer_notice?: string;
   payment_balance_disabled?: boolean;
   payment_balance_recharge_multiplier?: number;
   payment_subscription_usd_to_cny_rate?: number;

@@ -48,6 +48,7 @@ func RegisterPaymentRoutes(
 		authenticated.GET("/plans", paymentHandler.GetPlans)
 		authenticated.GET("/limits", paymentHandler.GetLimits)
 		authenticated.POST("/recharge-quote", paymentHandler.GetRechargeQuote)
+		authenticated.GET("/usdt-reference", paymentHandler.GetUSDTReference)
 
 		orders := authenticated.Group("/orders")
 		{

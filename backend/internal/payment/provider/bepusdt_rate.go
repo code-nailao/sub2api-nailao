@@ -13,12 +13,26 @@ import (
 
 const binanceFiatReferenceURL = "https://www.binance.com/bapi/asset/v1/public/asset-service/product/currency"
 
+// FetchUSDTPreviewRate uses only the public reference, never a merchant client,
+// configured gateway address or wallet. The link points to exactly the data read.
+func FetchUSDTPreviewRate(ctx context.Context) (rate, sourceURL string, err error) {
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	rate, err = readBinanceReferenceRate(ctx, client)
+	return rate, binanceFiatReferenceURL, err
+}
+
 // binanceReferenceRate reads Binance's public CNY-per-USD reference. Opting in
 // explicitly adopts that number as the merchant's CNY-per-USDT pricing reference;
 // it is not a C2C/Convert execution quote or a claim of USDT/USD parity. The
 // gateway still allocates the exact payable amount and locks it on the order.
-// Fetch only for new orders, never when querying or fulfilling an existing order.
+// New orders always fetch afresh, independent of the display-only preview.
 func (b *BEPusdt) binanceReferenceRate(ctx context.Context) (string, error) {
+	return readBinanceReferenceRate(ctx, b.client)
+}
+
+func readBinanceReferenceRate(ctx context.Context, client *http.Client) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, binanceFiatReferenceURL, nil)
@@ -26,7 +40,7 @@ func (b *BEPusdt) binanceReferenceRate(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("bepusdt: Binance fiat reference request invalid")
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := b.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("bepusdt: Binance fiat reference temporarily unavailable")
 	}

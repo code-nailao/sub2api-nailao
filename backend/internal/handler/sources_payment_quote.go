@@ -46,3 +46,17 @@ func (h *PaymentHandler) GetRechargeQuote(c *gin.Context) {
 	}
 	response.Success(c, quote)
 }
+
+// GetUSDTReference is independent of the payable fiat quote and order creation.
+func (h *PaymentHandler) GetUSDTReference(c *gin.Context) {
+	if _, ok := requireAuth(c); !ok {
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	ref, err := h.paymentService.USDTReference(c.Request.Context(), c.Query("payment_type"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, ref)
+}

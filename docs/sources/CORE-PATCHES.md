@@ -214,6 +214,8 @@ python3 scripts/sources_extensions/check_boundaries.py
 
 ### 原生支付核验
 
+- `usdt_recharge_reference` 只在可用渠道均采用同一公开参考价的 USDT 余额充值中试算，缓存与下单取价相互独立。`usdt_transfer_notice` 允许管理员修改明细底部纯文本和预览超时变量。两者均不参与支付确认、余额或历史凭证。
+
 EasyPay V2 以 `apiVersion=v2` 在现有适配器入口选择协议，实现集中在 `easypay_v2*.go`。请求签名、成功响应与回调验签在提供商边界完成，主动查单仍走 `payment_verified.go` 的原订单和唯一凭证路径，不新增余额入口。`payment_config_providers.go` 保护协议与密钥、屏蔽敏感字段并限制未实现的 V2 退款；实例表单复用原配置组件，未配置版本的实例保持 V1。具体协议和填写方式见 [支付实施](PAYMENT-IMPLEMENTATION.md#easypay-v2rsa)。
 
 标签：`verified_native_payment`、`cross_instance_payment_provider`、`mobile_payment_labels`。
