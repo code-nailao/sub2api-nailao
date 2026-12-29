@@ -578,6 +578,14 @@
       ]
     },
     {
+      "path": "backend/internal/handler/admin/account_upstream_billing_probe_test.go",
+      "sha256": "cc3e11a72c730e97038c97a9d16e1ec09d414f0f00818c128a4a645cf92b0f0b",
+      "features": [
+        "billing_probe_parallelism"
+      ],
+      "reason": "Checks that the manual billing probe endpoint accepts a full batch and rejects an oversized one independently of scheduled capacity."
+    },
+    {
       "path": "backend/internal/handler/admin/account_wallet.go",
       "sha256": "7a8f6ff3610b811cecf7f9f69a23ea89c0e09910e1afc085d4f500c168984089",
       "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also exposes the read-only wallet overview endpoint. Adds an admin-only endpoint that changes only an overview row's display name; account names, wallet membership, balances and alert rules stay untouched. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports selectable overview consumption windows, summed member usage and independent coverage targets.",
@@ -5394,11 +5402,20 @@
     },
     {
       "path": "backend/internal/service/upstream_billing_probe.go",
-      "sha256": "43ca9f6579ad6b2092ce49bb16723c0b8a5bf686fd90619b993fd874cf49a6c9",
+      "sha256": "68a773771ffbf05383084cc5e0fa392fe34343997ef13a6b55781ec32d141e4c",
       "features": [
-        "native_process_lifecycle"
+        "native_process_lifecycle",
+        "billing_probe_parallelism"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Separates the bounded scheduled round from the unchanged manual batch size and raises the shared per-service probe concurrency."
+    },
+    {
+      "path": "backend/internal/service/upstream_billing_probe_test.go",
+      "sha256": "fbaf3df09718b92fb7f63b7407c823ca27f384a37f5686f763b6523872dbcb98",
+      "features": [
+        "billing_probe_parallelism"
+      ],
+      "reason": "Verifies that scheduled probes fill the shared slots, concurrent manual probes respect the same cap, batch limits stay independent and configured intervals retain their jitter."
     },
     {
       "path": "backend/internal/service/upstream_rejection.go",
