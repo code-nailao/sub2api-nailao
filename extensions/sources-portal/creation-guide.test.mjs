@@ -98,7 +98,7 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
 // not the browser's top layer and scroll behavior.
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
 
-async function openGuide(groups, { admin = false, initialId, surface = 'studio', data = {}, ...view } = {}) {
+async function openGuide(groups, { admin = false, initialId, surface = 'studio', data = {}, launch, ...view } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/' + surface, runScripts: 'outside-only' });
   const { window } = dom;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -109,6 +109,7 @@ async function openGuide(groups, { admin = false, initialId, surface = 'studio',
   await entry.evaluate();
   const selected = [], refreshed = [], managed = [];
   const picker = entry.namespace.creationGuide(surface, {
+    launch,
     choose: body => selected.push(JSON.parse(JSON.stringify(body))),
     manage: (mode, type) => { selected.push(mode); managed.push([mode, type]); },
     refresh: (_, type) => refreshed.push(type),
@@ -216,6 +217,35 @@ test('each Canvas tab has its own exact key preference and never borrows a custo
   }
   assert.deepEqual({ ...choices(data, 'canvas').resume }, { group_id: 2, key_id: 21 });
   assert.equal(choices({ ...data, text_groups: [] }, 'canvas-text').resume, null);
+});
+
+test('only the initial embedded Canvas confirmation offers a new tab, and opting out survives a refresh', async () => {
+  const data = { user_id: 9 };
+  const groups = [group(1, [guideKey(11)])];
+  const options = { groups, initialId: 1 };
+  const standaloneUrl = 'https://main.example/custom/canvas?studio_view=standalone';
+  const launches = [];
+  const launch = body => launches.push(JSON.parse(JSON.stringify(body)));
+  const { get, window, picker, selected } = await openGuide(groups, { surface: 'canvas', initialId: 1, data, launch, standaloneUrl });
+  const toggle = () => get('.guide-new-tab input');
+  assert.equal(toggle().checked, true);
+  assert.equal(get('[data-action=standalone]'), null);
+  assert.deepEqual(launches, []);
+  get('.guide-go').click();
+  assert.deepEqual(launches, [[{ group_id: 1, key_id: 11 }]]);
+  assert.deepEqual(selected, []);
+  picker.show(data, options, { standaloneUrl });
+  toggle().click();
+  picker.show(data, options, { standaloneUrl });
+  assert.equal(toggle().checked, false);
+  get('.guide-go').click();
+  assert.deepEqual(selected, launches);
+  picker.show(data, options, { standaloneUrl, switching: true });
+  assert.equal(toggle(), null);
+  picker.close();
+  picker.show(data, options);
+  assert.equal(toggle(), null);
+  window.close();
 });
 
 test('a first-visit suggestion follows the current Canvas tab without creating keys or including other tabs', async () => {

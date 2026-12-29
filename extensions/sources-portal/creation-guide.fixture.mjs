@@ -58,6 +58,11 @@ export function guideFixture(context) {
       this.close();
       return actions.choose(body);
     },
+    launch(body) {
+      assert.ok(this.open);
+      this.close();
+      return actions.launch(body);
+    },
     custom() { return actions.custom(); },
     manage(mode) { return actions.manage(mode, this.mediaType); },
     get mediaType() { return this.view?.mediaType || "image"; },

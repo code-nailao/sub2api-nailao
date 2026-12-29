@@ -116,14 +116,14 @@ body[data-surface] :is(#retry, #canvas-retry, .portal-primary):enabled:hover {
   border-radius: 50%;
   animation: studio-spin 1s linear infinite;
 }
-#recovery-actions, #canvas-recovery {
+#recovery-actions, #canvas-recovery, #canvas-launch-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
 }
-body[data-state="recovery"] :is(.loading-mark, .canvas-loading-mark) { display: none; }
+body:is([data-state="recovery"], [data-state="launched"]) :is(.loading-mark, .canvas-loading-mark) { display: none; }
 body[data-state="recovery"]:has(> iframe:not([hidden])) :is(#loading-panel, #canvas-status) {
   flex: none;
   max-height: 45dvh;

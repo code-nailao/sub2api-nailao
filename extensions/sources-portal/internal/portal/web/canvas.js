@@ -2,6 +2,7 @@ import { authorizedJSON, clearSession, currentToken } from "./session.js";
 import { openCustomSettings, openGroupSettings } from "./studio-settings.js";
 import { creationGuide, choices, rememberChoice, boundConnection, parseConnection, guideError } from "./creation-guide.js";
 import { frameRounds } from "./frame-round.js";
+import { launchCanvasTab, takeCanvasLaunch } from "./canvas-launch.js";
 
 const params = new URLSearchParams(location.search);
 const initialTheme = document.documentElement.dataset.theme || (params.get("theme") === "dark" ? "dark" : "light");
@@ -12,6 +13,7 @@ const controls = document.querySelector("#canvas-controls");
 const statusPanel = document.querySelector("#canvas-status");
 const statusTitle = document.querySelector("#canvas-status-title");
 const recovery = document.querySelector("#canvas-recovery");
+const launchActions = document.querySelector("#canvas-launch-actions");
 const retry = document.querySelector("#canvas-retry");
 const login = document.querySelector("#canvas-login");
 const open = document.querySelector("#canvas-open");
@@ -31,7 +33,7 @@ let custom = { groupId: 0, enabled: false, configured: false };
 const validRequestID = (value) => typeof value === "string" && /^[\w-]{16,80}$/.test(value);
 const CUSTOM_CONNECTION_NEEDS_UPDATE = "custom_connection_needs_update";
 
-let catalog, pickerRead;
+let catalog, pickerRead, launch;
 const kinds = ["image", "video", "text"];
 const preferenceKey = user => "sources:creation:" + user + ":canvas-enabled";
 const kindOf = body => body.media_type || "image";
@@ -79,12 +81,41 @@ function rememberEnabled(config) {
 
 const guide = creationGuide("canvas", {
   choose: chooseConnection,
+  launch: openStandalone,
   cancel: () => { pickerRead = null; },
   custom: openCustomConnectionSettings,
   manage: openManagement,
   lock: () => document.querySelector("#lock").onclick(),
   refresh: (id, mediaType) => openPicker("", id, mediaType),
 });
+function openStandalone(choices) {
+  if (locked || connecting) return;
+  pickerRead = null;
+  if (hostConfig?.shellMode === "embedded" && !configuration && !frame.getAttribute("src")) {
+    launch = launchCanvasTab(hostConfig.standaloneUrl, catalog.user_id, choices);
+    if (launch) {
+      clearTimeout(startupTimer);
+      showState("launched", "你可以留在主站，随时切回画布继续创作。");
+      notifyHost(true);
+      return;
+    }
+  }
+  // A blocked popup must not cost a second confirmation or a second POST.
+  void chooseConnection(choices);
+}
+document.querySelector("#canvas-focus").onclick = () => {
+  if (locked || !launch) return;
+  if (!launch.tab.closed) { launch.tab.focus(); return; }
+  launch.cancel();
+  launch = null;
+  void bootstrap();
+};
+document.querySelector("#canvas-reselect").onclick = () => {
+  if (locked || !launch) return;
+  launch.cancel();
+  launch = null;
+  void openPicker();
+};
 function showPicker(data, reason, preferredId, mediaType) {
   const { image: options, video: videoOptions, text: textOptions } = optionsByType(data);
   mediaType ??= options.groups.length ? "image" : videoOptions.groups.length ? "video" : textOptions.groups.length || data.text_groups_unavailable ? "text" : "image";
@@ -130,6 +161,8 @@ function showState(state, text) {
   controls.hidden = state !== "recovery" || locked;
   recovery.hidden = state !== "recovery";
   statusTitle.textContent = state === "loading" ? "正在打开无限画布" : locked ? "请重新进入画布" : "画布连接需要处理";
+  if (state === "launched") statusTitle.textContent = "无限画布已在新标签页打开";
+  launchActions.hidden = state !== "launched";
   retry.hidden = locked;
   retry.disabled = connecting || bootstrapping;
   // The re-save entry stays until a new configuration is acknowledged or the
@@ -173,6 +206,8 @@ function setShell() {
 function lock(text) {
   if (locked) return;
   locked = true;
+  launch?.cancel();
+  launch = null;
   guide.close();
   rounds.restart();
   configuration = confirmedConfiguration = null;
@@ -316,10 +351,12 @@ window.addEventListener("message", async (event) => {
     let standalone;
     try { standalone = new URL(data.standaloneUrl); } catch { return; }
     if (standalone.origin !== location.origin || standalone.username || standalone.password || !/^\/custom\/[^/?#]+$/.test(standalone.pathname) || standalone.search !== "?studio_view=standalone" || standalone.hash) return;
+    const firstHost = !hostConfig;
     hostConfig = { requestId: data.requestId, revision: data.revision, shellMode: data.shellMode,
       standaloneUrl: standalone.href, theme: data.theme, lang: typeof data.lang === "string" ? data.lang.slice(0, 20) : "zh" };
     setShell();
-    if (!locked && (guide.open || (ack && !resaveHint))) notifyHost(true);
+    if (!locked && firstHost && guide.open && !configuration && catalog) showPicker(catalog, "", undefined, guide.mediaType);
+    else if (!locked && (guide.open || launch || (ack && !resaveHint))) notifyHost(true);
     return;
   }
   if (locked || event.source !== frame.contentWindow || event.origin !== studioURL?.origin || !configuration) return;
@@ -653,7 +690,28 @@ async function bootstrap() {
       return;
     }
     select.onchange = () => connect();
-    const saved = savedChoices(data, optionsByType(data));
+    const catalogByType = optionsByType(data);
+    const incoming = await takeCanvasLaunch(data.user_id);
+    if (locked) return;
+    if (incoming !== null) {
+      // Check the entire selection before authorizing even the first group.
+      const seen = new Set();
+      const available = incoming.length && incoming.every(item => {
+        const kind = item?.media_type ?? "image";
+        if (!item || !kinds.includes(kind) || item.restore_only) return false;
+        const slot = kind + ":" + item.group_id;
+        if (seen.has(slot)) return false;
+        seen.add(slot);
+        const group = catalogByType[kind].groups.find(g => g.id === item.group_id);
+        return group && (item.create_key === true
+          ? item.key_id === undefined && !group.keys.length && !group.create_blocked && !group.custom
+          : group.keys.some(key => key.id === item.key_id));
+      });
+      if (available) await chooseConnection(incoming);
+      else showPicker(data, "未能沿用刚才的选择，请重新确认分组和密钥。");
+      return;
+    }
+    const saved = savedChoices(data, catalogByType);
     if (saved.length) await chooseConnection(saved, true);
     else showPicker(data);
   } catch (error) {

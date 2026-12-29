@@ -5,6 +5,7 @@ import { webcrypto } from 'node:crypto';
 import { boundKey, CUSTOM_ID, initialGroups, storageFixture, guideData, fixtureConnectionId, guideFixture } from './creation-guide.fixture.mjs';
 
 const roundSource = await readFile(new URL("./internal/portal/web/frame-round.js", import.meta.url), "utf8");
+const launchSource = await readFile(new URL("./internal/portal/web/canvas-launch.js", import.meta.url), "utf8");
 const source = await readFile(new URL('./internal/portal/web/canvas.js', import.meta.url), 'utf8');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 export { CUSTOM_ID };
@@ -13,7 +14,7 @@ export { CUSTOM_ID };
 export async function createCanvasFixture({
   groups = initialGroups, videoGroups = [], textGroups = [],
   saved = { group: 26, key: boundKey(26) }, savedVideo, savedText, savedEnabled, otherSaved,
-  connection, session, groupsResponse, standalone = false, custom = 'off', admin = false,
+  connection, session, groupsResponse, standalone = false, custom = 'off', admin = false, browser,
 } = {}) {
   const origin = 'https://main.example', canvasOrigin = 'https://canvas.example';
   const parentMessages = [], canvasMessages = [], calls = [], frames = [];
@@ -21,6 +22,10 @@ export async function createCanvasFixture({
   const window = new EventTarget();
   const parent = standalone ? window : { postMessage: (data, target) => { assert.equal(target, origin); parentMessages.push(data); } };
   window.parent = parent;
+  if (browser) {
+    window.open = browser.open;
+    parent.location = new URL(browser.url);
+  }
   function makeFrame() {
     const target = { postMessage: (data, targetOrigin) => { assert.equal(targetOrigin, canvasOrigin); canvasMessages.push(data); } };
     const f = Object.assign(new EventTarget(), { contentWindow: target, hidden: true, frameSets: 0, source: '', title: '', referrerPolicy: '',
@@ -32,7 +37,7 @@ export async function createCanvasFixture({
   const frame = makeFrame();
   const select = { value: '', disabled: false, children: [], replaceChildren() { this.children = []; this.value = ''; }, append(option) { this.children.push(option); if (!this.value) this.value = String(option.value); } };
   const elements = { '#studio': frame, '#groups': select };
-  for (const name of ['message','canvas-controls','canvas-status','canvas-status-title','canvas-recovery','canvas-retry','canvas-login','canvas-open','canvas-home','keys','lock','canvas-custom','canvas-manage','canvas-own-key']) elements['#'+name] = { hidden: true, disabled: false, textContent: '' };
+  for (const name of ['message','canvas-controls','canvas-status','canvas-status-title','canvas-recovery','canvas-retry','canvas-login','canvas-open','canvas-home','canvas-focus','canvas-launch-actions','canvas-reselect','keys','lock','canvas-custom','canvas-manage','canvas-own-key']) elements['#'+name] = { hidden: true, disabled: false, textContent: '' };
   const menu = Object.assign(new EventTarget(), { open: false, focused: false, querySelector() { return { focus: () => { menu.focused = true; } }; } });
   elements['#canvas-connection-menu'] = menu;
   const document = { body: { dataset: { surface: 'canvas', state: 'loading', shellMode: 'embedded' }, setAttribute(key, value) { this[key] = value; } }, documentElement: { dataset: {}, style: {} }, visibilityState: 'visible', querySelector: (selector) => elements[selector], createElement: (tag) => { if (tag === 'option') return {}; assert.equal(tag, 'iframe'); return makeFrame(); } };
@@ -42,7 +47,7 @@ export async function createCanvasFixture({
   }
   const timers = new Map(); let timerID = 0, locked = false;
   const context = vm.createContext({ window, document, URL, URLSearchParams, crypto: webcrypto, location: new URL(origin + '/canvas?ui_mode=embedded'),
-    localStorage,
+    localStorage, sessionStorage: browser?.sessionStorage, BroadcastChannel: browser?.BroadcastChannel,
     setInterval: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; }, clearInterval: (id) => timers.delete(id),
     setTimeout: (callback, delay) => { timers.set(++timerID, { callback, delay }); return timerID; }, clearTimeout: (id) => timers.delete(id),
   });
@@ -85,7 +90,8 @@ export async function createCanvasFixture({
     this.setExport('openGroupSettings', (options) => settings.push({ kind: 'manage', ...options }));
   }, { context });
   const rounds = new vm.SourceTextModule(roundSource, { context });
-  const module = new vm.SourceTextModule(source, { context }); await module.link((specifier) => ({ './session.js': auth, './studio-settings.js': dialogs, './frame-round.js': rounds, ...modules })[specifier]); await module.evaluate(); await flush();
+  const launch = new vm.SourceTextModule(launchSource, { context });
+  const module = new vm.SourceTextModule(source, { context }); await module.link((specifier) => ({ './session.js': auth, './studio-settings.js': dialogs, './frame-round.js': rounds, './canvas-launch.js': launch, ...modules })[specifier]); await module.evaluate(); await flush();
   const send = (data, { from = elements['#studio'].contentWindow, fromOrigin = canvasOrigin } = {}) => window.dispatchEvent(Object.assign(new Event('message'), { data, source: from, origin: fromOrigin }));
   const host = (revision = 1, shellMode = 'embedded', changes = {}) => send({ type: 'sources:studio-host-config', version: 1, requestId: 'host-request-' + String(revision).padStart(8, '0'), revision, shellMode, standaloneUrl: origin + '/custom/canvas?studio_view=standalone', theme: 'dark', lang: 'zh-CN', ...changes }, { from: parent, fromOrigin: origin });
   const last = (type) => canvasMessages.filter((m) => m.type === type).at(-1);

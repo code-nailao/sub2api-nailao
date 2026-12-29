@@ -1033,3 +1033,93 @@ test('refreshing admin recommendations keeps the current Canvas tab and acknowle
   assert.equal(payload(f), initial);
   assert.deepEqual(requests(f), saved);
 });
+
+// Simulate two same-origin Main pages, each containing its own Portal frame.
+// A new tab gets a separate session store and cannot read its opener.
+function tabPair(blocked = false) {
+  const url = 'https://main.example/custom/canvas';
+  const storage = new Map();
+  const channels = new Set();
+  class BroadcastChannel {
+    constructor(name) { this.name = name; channels.add(this); }
+    postMessage(data) {
+      for (const peer of channels) {
+        if (peer !== this && peer.name === this.name) queueMicrotask(() => peer.onmessage?.({
+          origin: 'https://main.example', data: structuredClone(data),
+        }));
+      }
+    }
+    close() { channels.delete(this); }
+  }
+  const sessionStorage = {
+    getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+  };
+  const tab = { location: { replace(value) { this.href = value; } }, sessionStorage, opener: {}, closed: false,
+    focused: false, focus() { this.focused = true; } };
+  const browser = { BroadcastChannel, url, open: () => blocked ? null : tab };
+  return { browser, storage, channels, tab, receiver: { url: url + '?studio_view=standalone', sessionStorage, BroadcastChannel } };
+}
+
+test('only the new tab authorizes the explicit selection and remembers it after ACK', async () => {
+  const { browser, storage, tab, receiver, channels } = tabPair();
+  const source = await fixture({ saved: null, textGroups, browser });
+  source.host();
+  const batch = [imageB, textA];
+  source.guide.launch(batch);
+  assert.equal(source.document.body.dataset.state, 'launched');
+  assert.equal(source.frame.frameSets, 0);
+  assert.deepEqual(requests(source), []);
+  assert.equal(tab.opener, null);
+  assert.equal(tab.location.href, receiver.url);
+  assert.equal(storage.size, 1);
+  assert.match([...storage.values()][0], /^[a-f0-9-]{36}$/);
+  source.elements['#canvas-focus'].onclick();
+  assert.equal(tab.focused, true);
+  const target = await fixture({ browser: receiver, savedEnabled: [imageA], textGroups });
+  assert.equal(storage.size, 0);
+  assert.equal(channels.size, 0);
+  assert.deepEqual(requests(target), batch);
+  assert.deepEqual(savedEnabled(target), [imageA]);
+  target.host(1, 'standalone');
+  target.send(ready);
+  await target.ack();
+  assert.deepEqual(savedEnabled(target), batch);
+  assert.deepEqual(requests(source), []);
+  assert.equal(JSON.stringify([...source.values]).includes('fixture-key'), false);
+});
+
+test('a blocked popup falls back inline and a stale multi-selection cannot start a partial creation', async () => {
+  const groups = [{ id: 26, name: 'New', keys: [] }, { id: 27, name: 'Other' }];
+  const create = { group_id: 26, create_key: true };
+  const blocked = tabPair(true);
+  const inline = await fixture({ browser: blocked.browser, saved: null, groups });
+  inline.host();
+  inline.guide.launch([create]);
+  await flush();
+  assert.deepEqual(requests(inline), [create]);
+  assert.equal(blocked.channels.size, 0);
+  const { browser, receiver, storage } = tabPair();
+  const source = await fixture({ browser, groups, saved: null });
+  source.host();
+  source.guide.launch([create, imageB]);
+  const target = await fixture({ browser: receiver, groups: [groups[0]], saved: null });
+  assert.equal(storage.size, 0);
+  assert.equal(target.guide.open, true);
+  assert.match(target.guide.view.reason, /重新确认/);
+  assert.deepEqual(requests(source), []);
+  assert.deepEqual(requests(target), []);
+});
+
+test('creation intent is consumed once and a reload never replays it', async () => {
+  const { browser, receiver } = tabPair();
+  const groups = [{ id: 26, name: 'New', keys: [] }];
+  const source = await fixture({ browser, groups, saved: null });
+  source.host();
+  const batch = [{ group_id: 26, create_key: true }];
+  source.guide.launch(batch);
+  const first = await fixture({ browser: receiver, groups, saved: null });
+  assert.deepEqual(requests(first), batch);
+  const again = await fixture({ browser: receiver, groups, saved: null });
+  assert.equal(again.guide.open, true);
+  assert.deepEqual(requests(again), []);
+});

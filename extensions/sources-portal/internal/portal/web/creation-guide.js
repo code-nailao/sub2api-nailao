@@ -379,8 +379,10 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
       if (kind === "image" && data.custom?.enabled) return actions.custom();
       return actions.refresh(undefined, kind);
     }
+    const newTab = find(".guide-new-tab input")?.checked;
     close();
-    actions.choose([...selected.values()]);
+    if (newTab) actions.launch([...selected.values()]);
+    else actions.choose([...selected.values()]);
   };
   render(true);
 }
@@ -520,7 +522,16 @@ export function creationGuide(surface, actions) {
     action("display").onclick = () => actions.manage("display", currentType());
     action("lock").hidden = !switching;
     action("lock").onclick = actions.lock;
-    if (standaloneUrl) {
+    if (canvas && standaloneUrl && !switching && actions.launch) {
+      const label = document.createElement("label");
+      label.className = "guide-new-tab";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = draft.newTab ?? true;
+      check.onchange = () => { draft.newTab = check.checked; };
+      label.append(check, "新标签页打开");
+      action("standalone").replaceWith(label);
+    } else if (standaloneUrl) {
       action("standalone").hidden = false;
       action("standalone").href = standaloneUrl;
     }

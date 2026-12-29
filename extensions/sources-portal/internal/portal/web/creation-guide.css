@@ -93,6 +93,8 @@ body[data-surface] #guide-key { width: 100%; min-height: 42px; border-radius: 10
 .guide-detail { margin: 0; line-height: 1.6; font-size: 13px; }
 body[data-surface] .creation-guide button.guide-go { width: 100%; margin-top: 22px; min-height: 46px; border-radius: 12px; font-size: 15px; }
 .guide-footer { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 16px; margin-top: 10px; }
+.guide-new-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--studio-muted); font-size: 13px; cursor: pointer; }
+.guide-new-tab input { width: 15px; height: 15px; margin: 0; accent-color: var(--studio-accent); cursor: pointer; }
 body[data-surface] .creation-guide .guide-link {
   min-height: 32px; padding: 0; background: transparent; border: none; color: var(--studio-muted); font-size: 12px; text-decoration: none;
 }
