@@ -207,11 +207,29 @@ func TestWalletObservationGuard(t *testing.T) {
 		samples := runwaySamples(1, ident, now, 11)
 		value := strconv.Itoa(test.remaining)
 		samples[11].Remaining = value
-		result := BuildWalletOverview(walletOverviewInput{Now: now, Accounts: []*Account{a}, Snapshots: []AccountWalletSnapshot{
-			{AccountID: 1, Identity: ident, InFlight: test.probe, Value: AccountWallet{CheckedAt: &now, Status: "ready", Unit: "USD", Remaining: value}},
-		}, Samples: map[int64][]WalletBalanceSample{1: samples}})
+		// A completed daily key observation is independent of the wallet's
+		// measured pace, even after an abrupt drop or refill.
+		daily := &WalletDailyUsage{Scope: "business_key", Unit: "USD", Timezone: walletDailyTimezone, TimezoneConfirmed: true,
+			Days: []WalletUsageDay{{Date: now.In(walletDailyLocation).AddDate(0, 0, -1).Format(time.DateOnly), ActualCost: "0"}}}
+		in := walletOverviewInput{Now: now, Accounts: []*Account{a}, Snapshots: []AccountWalletSnapshot{
+			{AccountID: 1, Identity: ident, InFlight: test.probe, Value: AccountWallet{CheckedAt: &now, Status: "ready", Unit: "USD", Remaining: value, DailyUsage: daily}},
+		}, Samples: map[int64][]WalletBalanceSample{1: samples}}
+		plain := BuildWalletOverview(in)
+		require.Len(t, plain.Rows, 1)
+		require.Nil(t, plain.Rows[0].DailyUsage)
+		in.daily = dailyCoverage([]Account{*a}, in.Registry)
+		result := BuildWalletOverview(in)
 		require.Len(t, result.Rows, 1)
 		row := result.Rows[0]
+		if test.probe {
+			require.Nil(t, row.DailyUsage)
+		} else {
+			require.NotNil(t, row.DailyUsage)
+			require.True(t, row.DailyUsage.Usable)
+			require.Equal(t, daily.Days, row.DailyUsage.Days)
+		}
+		row.DailyUsage = nil
+		require.Equal(t, plain.Rows[0], row)
 		require.Equal(t, test.want, row.Observation)
 		if test.want != "" {
 			require.Nil(t, row.HoursRemaining)

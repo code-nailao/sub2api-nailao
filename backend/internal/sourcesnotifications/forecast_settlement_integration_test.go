@@ -146,7 +146,7 @@ func TestForecastCacheRecoveryKeepsInterval(t *testing.T) {
 // All four users end at the same settled balance and cumulative recharge.
 func TestForecastCommittedOrdering(t *testing.T) {
 	c := newForecastChecks(t)
-	for _, name := range []string{"071_add_usage_billing_dedup.sql", "073_add_usage_billing_dedup_archive.sql"} {
+	for _, name := range []string{"071_add_usage_billing_dedup.sql", "073_add_usage_billing_dedup_archive.sql", "318_sources_usage_evidence.sql"} {
 		b, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		execSQL(t, c.db, string(b))
@@ -156,7 +156,8 @@ func TestForecastCommittedOrdering(t *testing.T) {
 	ctx := t.Context()
 	repo := repository.NewUsageBillingRepository(nil, c.db)
 	command := func(id int64, cost float64) *service.UsageBillingCommand {
-		return &service.UsageBillingCommand{UserID: id, APIKeyID: id, RequestID: fmt.Sprintf("charge-%d-%v", id, cost), BalanceCost: cost}
+		return &service.UsageBillingCommand{UserID: id, APIKeyID: id, RequestID: fmt.Sprintf("charge-%d-%v", id, cost), BalanceCost: cost,
+			Evidence: &service.UsageEvidence{Version: 1, Kind: "usage", ActualCost: cost}}
 	}
 	record := func(e *sourcesforecast.Engine, id int64, key string, s *service.UsageBalanceSettlement, sec int) {
 		t.Helper()
@@ -193,6 +194,20 @@ func TestForecastCommittedOrdering(t *testing.T) {
 	}
 	forward := pair(3, 4)
 	reverse := pair(4, 8)
+	// Both claim paths must keep the original pricing evidence alongside
+	// their settlement snapshots. Duplicates must not produce a new sample.
+	duplicate := command(1, 9)
+	duplicate.Evidence.SentModel = "ignored"
+	replayed, err := repo.Apply(ctx, duplicate)
+	require.NoError(t, err)
+	require.False(t, replayed.Applied)
+	require.Nil(t, replayed.Settlement)
+	var matched int
+	require.NoError(t, c.db.QueryRowContext(ctx, `SELECT count(*) FROM usage_billing_dedup d
+ JOIN sources_usage_evidence e ON e.event_id=sha256(convert_to(d.api_key_id::text || ':' || d.request_id, 'UTF8'))
+ WHERE (e.basis->>'actual_cost')::numeric=split_part(d.request_id,'-',3)::numeric
+ AND NOT (e.basis ? 'sent_model')`).Scan(&matched))
+	require.Equal(t, 6, matched)
 	c.credit(4, 1)
 	require.Equal(t, "7", forward[0].Balance.String())
 	require.Equal(t, "2", forward[1].Balance.String())

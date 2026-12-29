@@ -575,7 +575,7 @@ func (r *usageBillingRepository) FinalizeUpstreamRejection(ctx context.Context, 
 	switch cmd.Outcome {
 	case service.UpstreamRejectionRejected:
 		fingerprint := service.HashUsageRequestPayload([]byte(row.fingerprint + ":" + cmd.Fingerprint()))
-		applied, claimErr := r.claimUsageBillingRequest(ctx, tx, row.RequestID, row.APIKeyID, fingerprint)
+		applied, claimErr := r.claimUsageBillingWithEvidence(ctx, tx, row.RequestID, row.APIKeyID, fingerprint, row.UsageEvidence(cmd.Evidence))
 		if claimErr != nil {
 			return nil, claimErr
 		}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -949,19 +950,75 @@ func TestUpstreamBillingProbeUnsupportedAndAccountToggle(t *testing.T) {
 	require.True(t, errors.Is(err, ErrUpstreamBillingProbeAccountInvalid))
 }
 
-func TestUpstreamBillingProbeRunnerIsBoundedAndManualProbeIgnoresSwitches(t *testing.T) {
-	accounts := make(map[int64]*Account, 25)
-	for id := int64(1); id <= 25; id++ {
+func billingProbeBatchAccounts(last int) map[int64]*Account {
+	accounts := make(map[int64]*Account, last)
+	for id := int64(1); id <= int64(last); id++ {
 		accounts[id] = &Account{
 			ID:          id,
 			Platform:    PlatformOpenAI,
 			Type:        AccountTypeAPIKey,
 			Status:      StatusActive,
 			Concurrency: 1,
-			Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://upstream.example"},
+			Credentials: map[string]any{"api_key": "YOUR_API_KEY", "base_url": "https://upstream.example"},
 			Extra:       map[string]any{UpstreamBillingProbeEnabledExtraKey: true},
 		}
 	}
+	return accounts
+}
+
+func TestUpstreamBillingProbeRunnerFillsSharedSlotsAndKeepsInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const scheduled = 100
+		const manualID = scheduled + 1
+		accounts := billingProbeBatchAccounts(manualID)
+		repo := &staleDueUpstreamBillingProbeAccountRepo{
+			upstreamBillingProbeAccountRepo: &upstreamBillingProbeAccountRepo{accounts: accounts},
+		}
+		for id := int64(1); id <= manualID; id++ {
+			repo.due = append(repo.due, *accounts[id])
+		}
+		const saved = `{"enabled":true,"interval_minutes":60}`
+		settings := &upstreamBillingProbeSettingRepo{values: map[string]string{
+			SettingKeyUpstreamBillingProbeSettings: saved,
+		}}
+		unblock := make(chan struct{})
+		upstream := &upstreamBillingProbeHTTPStub{beforeResponse: func() { <-unblock }}
+		svc := newUpstreamBillingProbeTestService(repo, upstream, settings)
+		done := make(chan error, 1)
+		go func() { done <- svc.RunDue(t.Context()) }()
+		synctest.Wait()
+		scheduledActive := upstream.active.Load()
+
+		// The first account outside the scheduled batch must wait for a shared slot.
+		manual := make(chan []UpstreamBillingProbeResult, 1)
+		go func() { manual <- svc.ProbeAccounts(t.Context(), []int64{manualID}) }()
+		synctest.Wait()
+		mixedActive := upstream.active.Load()
+		close(unblock)
+		require.NoError(t, <-done)
+		results := <-manual
+		require.Len(t, results, 1)
+		require.NotNil(t, results[0].Snapshot)
+		require.Equal(t, int64(50), scheduledActive)
+		require.Equal(t, scheduledActive, mixedActive)
+		require.Equal(t, scheduledActive, upstream.maxActive.Load())
+		require.Equal(t, int64(scheduled+1), upstream.calls.Load())
+		require.Equal(t, saved, settings.values[SettingKeyUpstreamBillingProbeSettings])
+		for _, account := range accounts {
+			snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
+			require.NotNil(t, snapshot)
+			require.Equal(t, UpstreamBillingProbeStatusOK, snapshot.Status)
+			// The configured hour includes up to five minutes of jitter.
+			delay := snapshot.NextProbeAt.Sub(snapshot.LastAttemptAt)
+			require.GreaterOrEqual(t, delay, 55*time.Minute)
+			require.LessOrEqual(t, delay, 65*time.Minute)
+		}
+	})
+}
+
+func TestUpstreamBillingProbeRunnerIsBoundedAndManualProbeIgnoresSwitches(t *testing.T) {
+	const last = upstreamBillingProbeMaxPerCycle + 1
+	accounts := billingProbeBatchAccounts(last)
 	repo := &upstreamBillingProbeAccountRepo{accounts: accounts}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
 		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
@@ -971,23 +1028,23 @@ func TestUpstreamBillingProbeRunnerIsBoundedAndManualProbeIgnoresSwitches(t *tes
 	svc.now = func() time.Time { return time.Date(2026, time.July, 13, 2, 0, 0, 0, time.UTC) }
 
 	require.NoError(t, svc.RunDue(context.Background()))
-	require.Equal(t, int64(20), upstream.calls.Load())
+	require.Equal(t, int64(upstreamBillingProbeMaxPerCycle), upstream.calls.Load())
 
 	settingsRepo.mu.Lock()
 	settingsRepo.values[SettingKeyUpstreamBillingProbeSettings] = `{"enabled":false,"interval_minutes":30}`
 	settingsRepo.mu.Unlock()
 	require.NoError(t, svc.RunDue(context.Background()))
-	require.Equal(t, int64(20), upstream.calls.Load())
+	require.Equal(t, int64(upstreamBillingProbeMaxPerCycle), upstream.calls.Load())
 
-	accounts[25].Extra[UpstreamBillingProbeEnabledExtraKey] = false
+	accounts[last].Extra[UpstreamBillingProbeEnabledExtraKey] = false
 	manualRate := 0.25
-	accounts[25].RateMultiplier = &manualRate
-	snapshot, err := svc.ProbeAccount(context.Background(), 25)
+	accounts[last].RateMultiplier = &manualRate
+	snapshot, err := svc.ProbeAccount(context.Background(), last)
 	require.NoError(t, err)
 	require.Equal(t, UpstreamBillingProbeStatusOK, snapshot.Status)
-	require.Equal(t, int64(21), upstream.calls.Load())
-	require.NotNil(t, accounts[25].RateMultiplier)
-	require.Equal(t, manualRate, *accounts[25].RateMultiplier)
+	require.Equal(t, int64(upstreamBillingProbeMaxPerCycle+1), upstream.calls.Load())
+	require.NotNil(t, accounts[last].RateMultiplier)
+	require.Equal(t, manualRate, *accounts[last].RateMultiplier)
 }
 
 func TestUpstreamBillingProbeRunnerRechecksEnabledAfterDueSelection(t *testing.T) {
@@ -1174,17 +1231,10 @@ func TestUpstreamBillingProbeFiveInstancesRunOneConcurrentBatch(t *testing.T) {
 }
 
 func TestUpstreamBillingProbeManualBatchesShareConcurrencyLimit(t *testing.T) {
-	accounts := make(map[int64]*Account, 12)
-	for id := int64(1); id <= 12; id++ {
-		accounts[id] = &Account{
-			ID:          id,
-			Platform:    PlatformOpenAI,
-			Type:        AccountTypeAPIKey,
-			Status:      StatusActive,
-			Concurrency: 1,
-			Credentials: map[string]any{"api_key": "sk-test", "base_url": "http://127.0.0.1:8080"},
-		}
-	}
+	const batchSize = UpstreamBillingProbeMaxBatchSize
+	const batches = upstreamBillingProbeConcurrency/batchSize + 1
+	require.Equal(t, 20, batchSize)
+	accounts := billingProbeBatchAccounts(batches * batchSize)
 	repo := &upstreamBillingProbeAccountRepo{accounts: accounts}
 	settingsRepo := &upstreamBillingProbeSettingRepo{values: map[string]string{
 		SettingKeyUpstreamBillingProbeSettings: `{"enabled":true,"interval_minutes":30}`,
@@ -1200,16 +1250,19 @@ func TestUpstreamBillingProbeManualBatchesShareConcurrencyLimit(t *testing.T) {
 	}}
 	svc := newUpstreamBillingProbeTestService(repo, upstream, settingsRepo)
 
-	results := make(chan []UpstreamBillingProbeResult, 3)
-	for batch := 0; batch < 3; batch++ {
-		firstID := int64(batch*4 + 1)
-		ids := []int64{firstID, firstID + 1, firstID + 2, firstID + 3}
+	results := make(chan []UpstreamBillingProbeResult, batches)
+	for batch := range batches {
+		ids := make([]int64, batchSize+1)
+		for i := range batchSize {
+			ids[i] = int64(batch*batchSize + i + 1)
+		}
+		// A trailing invalid ID would fail if the service lost its manual batch limit.
 		go func() { results <- svc.ProbeAccounts(context.Background(), ids) }()
 	}
 	for range upstreamBillingProbeConcurrency {
 		select {
 		case <-entered:
-		case <-time.After(time.Second):
+		case <-time.After(3 * time.Second):
 			t.Fatal("shared probe slots did not fill")
 		}
 	}
@@ -1221,14 +1274,15 @@ func TestUpstreamBillingProbeManualBatchesShareConcurrencyLimit(t *testing.T) {
 	}
 	release()
 
-	for range 3 {
+	for range batches {
 		select {
 		case batchResults := <-results:
+			require.Len(t, batchResults, batchSize)
 			for _, result := range batchResults {
 				require.Empty(t, result.Error)
 				require.NotNil(t, result.Snapshot)
 			}
-		case <-time.After(time.Second):
+		case <-time.After(3 * time.Second):
 			t.Fatal("manual probe batch did not finish")
 		}
 	}

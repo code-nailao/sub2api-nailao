@@ -243,6 +243,7 @@ export default {
     noticesOperations: '账号通知',
     automationOperations: '账号自动化',
     healthOperations: '凭证健康巡检',
+    privateConsole: '独立管理台',
     accountOperations: '账号运营',
     upstreamBalances: '上游余额',
     plugins: '插件管理',

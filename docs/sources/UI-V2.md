@@ -18,6 +18,17 @@ Main 与 Portal 仍是两套独立构建、同源部署的 Vue 应用。升级�
 - [路由预取](../../frontend/src/composables/useRoutePrefetch.ts)合并空闲和指向链接时的资源加载。页面不可见、离线、省流或低速网络时暂停。仅对明确允许匿名浏览的同源模型广场预热公开目录，不携带登录信息，最多保留五秒。登录后继续读取个人可见的分组和倍率。
 - [账号编辑器](../../frontend/src/features/sources/accounts/AccountDialogHost.vue)按首次打开加载创建、编辑和批量表单。公共字段集中在 [fields](../../frontend/src/components/account/fields)，账号类型专属的授权和提交流程留在各自的弹窗。普通 API Key 类型的上游账号创建使用同一套配额序列化逻辑，关闭、切换平台及类型时清理不适用的草稿。编辑时保留未改字段和显式清除的区别。创建与编辑共用 [WS mode 字段](../../frontend/src/features/sources/accounts/AccountWsModeField.vue)，沿用原下拉框和四种模式。窄屏下说明与控件上下排列，创建弹窗的授权步骤文字移到序号下方。
 
+### 独立管理台入口
+
+在主站服务端进程环境中同时配置 `SOURCES_PRIVATE_CONSOLE_ADMIN_USER_ID` 和 `SOURCES_PRIVATE_CONSOLE_URL`。前者只接受单个正整数的十进制标准写法。后者支持以下两种 HTTPS 地址，均禁止凭据、查询串、片段和百分号编码。任一配置缺失或无效时隐藏。修改环境后需让接流进程加载新环境。
+
+- 独立 DNS 入口使用可信的 ASCII 域名，可带有效端口和普通路径。路径段使用字母、数字、下划线、连字符、波浪号和非首位的点。
+- 本地回环入口只允许 `https://127.0.0.1:<PORT>/`。端口必须显式填写，范围为 1024 至 65535，使用无前导零的十进制数字。必须保留末尾的单个斜杠。其他路径、其他 IP、简写或变形数字地址和 `localhost` 均无效。回环指向管理员浏览器所在设备。私有通道及 mTLS 由访问端和独立管理台负责，主站只提供导航，不连接目标或处理证书。
+
+[入口接口](../../backend/internal/handler/sources_private_console.go) `GET /api/v1/auth/private-console-link` 复用主站 JWT 鉴权。仅当当前账号仍为管理员且 ID 精确匹配时返回地址。其他已登录账号不获得配置内容。响应禁止缓存，地址不进公开设置、用户资料、菜单排序或搜索。授权只决定入口可见性，原管理员权限不变，独立管理台仍需自行认证。
+
+[侧栏](../../frontend/src/features/sources/console/usePrivateConsoleLink.ts)仅在内存中保存地址，拒绝同源入口。切号、退出或页面隐藏时清除并取消在途读取。回到可见页面时重新请求，已有入口每分钟复核一次，失败时隐藏。使用原生链接在新窗口打开，不传递主站令牌、来源或 opener。回退时移除任一配置并让进程加载新环境。
+
 ## 页面职责
 
 | 入口 | 职责划分 |
