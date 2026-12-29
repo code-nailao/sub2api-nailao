@@ -9,20 +9,24 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesforecast"
 	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
 )
 
 type Handler struct {
-	db *sql.DB
+	db       *sql.DB
+	forecast *sourcesforecast.Engine
+	now      func() time.Time
 }
 
-func New(db *sql.DB) *Handler { return &Handler{db: db} }
+func New(db *sql.DB) *Handler { return &Handler{db: db, now: time.Now} }
 
 // Register accepts either or both authenticated console roots.
 func (h *Handler) Register(user, admin *gin.RouterGroup) {
@@ -68,6 +72,10 @@ func (h *Handler) register(root *gin.RouterGroup, admin bool, events string) {
 		}
 	}
 	g := root.Group("/notifications")
+	if !admin && h.forecast != nil {
+		g.GET("/balance-forecast", endpoint(h.balanceForecast))
+		g.PUT("/balance-forecast", endpoint(h.balanceForecast))
+	}
 	g.GET("", endpoint(h.list))
 	g.GET("/unread", endpoint(h.unread))
 	g.POST("/read", endpoint(h.read))
@@ -88,7 +96,7 @@ func (h *Handler) unread(c *gin.Context, userID int64, visible string) (any, err
 
 // Target IDs narrow the indexed lookups. Only an exact match against a
 // currently visible, server-generated ID can produce a receipt.
-var eventID = regexp.MustCompile(`^(?:ticket_new|ticket_reply|ticket_response|invoice_new|invoice_ready|invoice_rejected):([1-9][0-9]{0,18})(?::[1-9][0-9]{0,18}(?:\.[1-9][0-9]{0,18}){0,2})?$`)
+var eventID = regexp.MustCompile(`^(?:wallet_eta|balance_low|balance_exhausted|balance_eta|ticket_new|ticket_reply|ticket_response|invoice_new|invoice_ready|invoice_rejected):([1-9][0-9]{0,18})(?::[1-9][0-9]{0,18}(?:\.[1-9][0-9]{0,18}){0,2})?$`)
 
 func readSelection(c *gin.Context) (ids []string, targets []int64, err error) {
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10))

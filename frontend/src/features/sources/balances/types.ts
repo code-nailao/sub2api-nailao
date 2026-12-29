@@ -125,6 +125,7 @@ export interface WalletAlertRule {
   notify_recovery: boolean
 }
 export interface ManagedWallet {
+  runway_inbox?: boolean
   id: string
   revision: number
   name: string

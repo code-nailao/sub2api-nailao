@@ -141,6 +141,7 @@ type AccountTestService struct {
 	operations                *AccountOperationsService
 	quality                   *AccountQualityService
 	capabilityChecks          accountCapabilityChecks
+	healthGate                healthAdmission
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
 	claudeTokenProvider       *ClaudeTokenProvider

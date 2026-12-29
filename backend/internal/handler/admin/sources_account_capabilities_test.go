@@ -69,10 +69,13 @@ func TestAccountCapabilityAdminEntry(t *testing.T) {
 		change()
 		send("GET", "", 403)
 		send("POST", body, 403)
+		send("POST", `{"mode":"capability","capability":"health","ticket":"fixture"}`, 403)
 	}
 	interactive = true
 	clock := strings.Replace(body, "clock_call", "clock", 1)
 	for _, invalid := range []string{
+		`{"mode":"health"}`, `{"ticket":"fixture"}`, `{"reviewed_previous":true}`,
+		strings.Replace(body, "{", `{"ticket":"fixture",`, 1),
 		`{"confirm_max_turns":2}`, clock, strings.Replace(clock, "{", `{"confirm_max_turns":1,`, 1),
 		strings.Replace(clock, "{", `{"confirm_max_turns":3,`, 1),
 		strings.Replace(clock, "{", `{"confirm_max_turns":1,"confirm_max_turns":2,`, 1),

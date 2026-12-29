@@ -1,5 +1,11 @@
 export default {
   upstreamBalances: {
+    exhausted: 'Balance exhausted',
+    runwayBasis: 'Measured wallet changes in one unit, counted once per wallet. A (account cost) and U (user charges) are excluded.',
+    retest: 'Retest',
+    retestPage: 'Retest unhealthy accounts on page ({n})',
+    tier: 'Estimated ≤ {n} min',
+    observation: { querying: 'Checking balance', recharged: 'Balance rose, awaiting confirmation', sudden_drop: 'Sudden drop, estimate paused' },
     walletFilterCount: 'Counts are unique wallets; group-view pagination counts displayed channel rows.',
     viewMode: 'View mode',
     walletView: 'Wallet view',
@@ -113,6 +119,8 @@ export default {
     noRate: 'No rate yet',
     runwayPending: 'Awaiting measurements',
     sampling: {
+      sudden_drop: 'Waiting for stable samples',
+      recharged: 'Possible refill or adjustment',
       insufficient_samples: 'Not enough samples',
       insufficient_coverage: 'Not enough coverage',
       stale_interval: 'No recent valid interval',
@@ -152,6 +160,7 @@ export default {
     memberTemporarilyUnavailable: 'Temporarily unavailable',
 
     reason: {
+      balance_exhausted: 'Balance exhausted',
       balance_unknown: 'Balance unknown or query failed',
       balance_stale: 'Balance data is stale',
       recharge_within_24h: 'Top up within 24 hours',

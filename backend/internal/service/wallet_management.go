@@ -507,13 +507,17 @@ func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in W
 		}
 		rebindRequested := identityChanged && in.ConfirmShared
 		updateMembership := topologyChanged || rebindRequested
-		if identityChanged && !rebindRequested && in.Alert.Enabled {
+		runway := old.RunwayInbox
+		if in.RunwayInbox != nil {
+			runway = *in.RunwayInbox
+		}
+		if identityChanged && !rebindRequested && (in.Alert.Enabled || runway) {
 			return ErrWalletRebind
 		}
 		if updateMembership && len(in.Members) > 1 && !in.ConfirmShared {
 			return infraerrors.BadRequest("wallet_shared_confirmation_required", "Confirm that these channels share one wallet")
 		}
-		needsFresh := !found || updateMembership || (in.Alert.Enabled &&
+		needsFresh := !found || updateMembership || (runway && !old.RunwayInbox) || (in.Alert.Enabled &&
 			(!old.Alert.Enabled || old.Alert.Threshold != in.Alert.Threshold || old.Alert.Unit != in.Alert.Unit))
 		if in.Provider == "new" {
 			source, ok := state.Sources[in.SourceID]
@@ -554,8 +558,27 @@ func (m *WalletManager) Save(ctx context.Context, accountID, adminID int64, in W
 			}
 		}
 		zero = ManagedWallet{ID: in.ID, Revision: old.Revision + 1, Name: in.Name, Provider: in.Provider, RepresentativeID: in.RepresentativeID, SourceID: in.SourceID, Alert: in.Alert, UpdatedBy: adminID, UpdatedAt: time.Now().UTC()}
+		zero.RunwayInbox = runway
+		if runway && old.RunwayInbox && !updateMembership && old.RepresentativeID == in.RepresentativeID {
+			zero.Runway = old.Runway
+		}
 		oldRule, _ := json.Marshal(old.Alert)
 		newRule, _ := json.Marshal(in.Alert)
+		// Changing only the inbox preference must not cancel or orphan
+		// pending, retrying or already claimed mail for the same rule.
+		if found && !updateMembership && old.Name == in.Name && old.Provider == in.Provider &&
+			old.SourceID == in.SourceID && old.RunwayInbox != runway && string(oldRule) == string(newRule) {
+			zero.Alarm = old.Alarm
+			for key, delivery := range state.Deliveries {
+				if delivery.WalletID == old.ID && delivery.WalletRevision == old.Revision &&
+					(delivery.Status == "pending" || delivery.Status == "retry" || delivery.Status == "sending") {
+					delivery.WalletRevision = zero.Revision
+					state.Deliveries[key] = delivery
+				}
+			}
+			state.Profiles[in.ID] = zero
+			return nil
+		}
 		if found && old.RepresentativeID == in.RepresentativeID && string(oldRule) == string(newRule) {
 			zero.Alarm = old.Alarm
 		}
@@ -595,8 +618,10 @@ func (m *WalletManager) Unlink(ctx context.Context, accountID int64, walletID st
 		}
 		state.Members[accountID] = WalletMember{Revision: member.Revision + 1}
 		wallet.Revision++
+		wallet.Runway = nil
 		if len(walletMembers(*state, walletID)) == 0 {
 			wallet.Alert.Enabled = false
+			wallet.RunwayInbox = false
 		}
 		for id, d := range state.Deliveries {
 			if d.WalletID == walletID && (d.Status == "pending" || d.Status == "retry") {

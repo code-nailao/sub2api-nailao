@@ -195,7 +195,15 @@ type AccountQuotaState struct {
 	WeeklyLimit float64
 }
 
+// UsageBalanceSettlement holds exact values from the balance UPDATE. A later
+// balance read cannot tell whether funds were reserved or credited in between.
+type UsageBalanceSettlement struct {
+	Balance, Frozen, TotalRecharged decimal.Decimal
+	Amount                          float64 // normalized balance cost used by the committed command
+}
+
 type UsageBillingApplyResult struct {
+	Settlement           *UsageBalanceSettlement `json:"-"`
 	Applied              bool
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)

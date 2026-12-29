@@ -128,10 +128,12 @@
     {
       "path": "backend/cmd/server/wire_gen.go",
       "features": [
+        "account_operations",
         "account_quality_probes",
         "account_wallet_overview",
         "account_wallet_refresh",
         "background_handoff_read_only",
+        "balance_forecast",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "image_delivery_recovery",
@@ -144,25 +146,25 @@
         "sources_support",
         "upstream_022_request_speed_root_upstream_integration",
         "upstream_0231_roles",
-        "user_dashboard_rollups",
-        "account_operations"
+        "user_dashboard_rollups"
       ],
-      "sha256": "28da6c8a6a38c77f7466af8b82e7e365b18317be2378cbea1ff2322ba7582507",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers. Inject the existing backup object store configuration into the invoice handler. Wires the application database, Redis client and dashboard configuration into the user usage repository. Pass the existing balance and authentication cache services to invoice workflows. Drains the bounded timing queue before releasing database resources during application shutdown. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Inject the existing database and scheduler into the native image delivery service. Mirrors the account test provider's database dependency in generated server wiring. Injects the existing account, wallet, encryption and mail services into the administrator operations service. Construct the team hold cost verifier through Wire."
+      "sha256": "1cd78627543ddc956159d02dfe41cdb8a71195c1f5f81bad202eb55f743659be",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Generated Wire injector. provideCleanup returns an applicationCleanup with two phases, background services and the rest, run once each in the old order; each background step is reported as stopping in the runtime status while it runs. Wires the same OAuth refresh API into the account service and the request and background refreshers. It also wires the wallet sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Pass the existing database connection to the console handlers. Inject the existing backup object store configuration into the invoice handler. Wires the application database, Redis client and dashboard configuration into the user usage repository. Pass the existing balance and authentication cache services to invoice workflows. Drains the bounded timing queue before releasing database resources during application shutdown. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Inject the existing database and scheduler into the native image delivery service. Mirrors the account test provider's database dependency in generated server wiring. Injects the existing account, wallet, encryption and mail services into the administrator operations service. Construct the team hold cost verifier through Wire. Wires the forecast engine into the existing notification service and console, retaining team billing and account operations dependencies."
     },
     {
       "path": "backend/cmd/server/wire_gen_test.go",
       "features": [
         "account_wallet_refresh",
         "background_handoff_read_only",
+        "balance_forecast",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "media_engine_native_boundary",
-        "upstream_022_request_speed_root_upstream_integration",
-        "request_diagnostics"
+        "request_diagnostics",
+        "upstream_022_request_speed_root_upstream_integration"
       ],
-      "sha256": "9adbebb50539c5c991a2d52d57749010309603efbeaecdb60d41f7ad08fa36ff",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Tests for this behaviour. Covers the split cleanup path: StopBackground followed by Run, and a repeated Run. Tests the following behavior. Drains the bounded timing queue before releasing database resources during application shutdown."
+      "sha256": "9f72ca1489bd48127f2753815140bc7190d2870e28e9fbcf4cac2b7732e02afa",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Tests for this behaviour. Covers the split cleanup path: StopBackground followed by Run, and a repeated Run. Tests the following behavior. Drains the bounded timing queue before releasing database resources during application shutdown. Wires the forecast engine into the existing notification service and console, retaining team billing and account operations dependencies."
     },
     {
       "path": "backend/ent/accountgroup.go",
@@ -1350,6 +1352,7 @@
       "features": [
         "account_wallet_overview",
         "account_wallet_refresh",
+        "balance_forecast",
         "console_history_access",
         "grok_content_rejection_billing",
         "media_engine_native_boundary",
@@ -1360,8 +1363,8 @@
         "sources_tickets",
         "team_collaboration"
       ],
-      "sha256": "dd1f53072dbefa549e9d4d794539c56ea56f49d18bd463df436056caeea9b70b",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Construct ticket, invoice and credit registration handlers with the existing database. Construct the notification handler and inject backup storage into invoice delivery. Inject the private object store provider into the authenticated ticket handler. Wire the settings repository connection and optional site-provided initial status directory. Invalidate existing billing and authentication caches after changes to invoice fees. Wires session-only personal history and rebate reads separately from administrator diagnostics. Mounts authenticated console and administrator team actions with the existing session, verification and cache services. Wire the team hold cost verifier into the team member handler."
+      "sha256": "cccc55c8cb817ae987aea0d4ba9985a6e2dd7b9dc44b7bd6cf338241de78b999",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. It also passes the wallet overview service to the account handler. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Construct ticket, invoice and credit registration handlers with the existing database. Construct the notification handler and inject backup storage into invoice delivery. Inject the private object store provider into the authenticated ticket handler. Wire the settings repository connection and optional site-provided initial status directory. Invalidate existing billing and authentication caches after changes to invoice fees. Wires session-only personal history and rebate reads separately from administrator diagnostics. Mounts authenticated console and administrator team actions with the existing session, verification and cache services. Wire the team hold cost verifier into the team member handler. Passes the shared forecast engine to the existing notification handler."
     },
     {
       "path": "backend/internal/payment/acceptance/native_postgres_test.go",
@@ -1789,13 +1792,14 @@
     {
       "path": "backend/internal/repository/account_wallet_snapshot.go",
       "features": [
-        "account_wallet_refresh",
-        "wallet_metadata_edit",
         "account_wallet_overview",
-        "wallet_daily_usage"
+        "account_wallet_refresh",
+        "wallet_daily_usage",
+        "wallet_metadata_edit",
+        "wallet_runway_inbox"
       ],
-      "sha256": "4b2f775683022ddfee06b8660d3753969a84ddb9262691d5b51623a273a382e1",
-      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. It also lists latest live snapshots for the read-only overview without taking leases. Filters obsolete scheduled wallet queries before selecting or claiming due work, while retaining historical snapshots. Keeps optional daily observations in the existing snapshot JSON without widening ordinary wallet responses or breaking legacy snapshots."
+      "sha256": "71f24201c8a567c5a9ce836f787b68ba8bca44d0c447067575589521d61ed25d",
+      "reason": "Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Keeps a verified wallet binding and its snapshot when an account edit changes only model metadata (model mappings or capabilities), by comparing a full identity hash under the account row lock inside the save transaction; changes to credentials, URL, proxy, protocol or headers still drop the binding. It also lists latest live snapshots for the read-only overview without taking leases. Filters obsolete scheduled wallet queries before selecting or claiming due work, while retaining historical snapshots. Keeps optional daily observations in the existing snapshot JSON without widening ordinary wallet responses or breaking legacy snapshots. Exposes active snapshot leases so estimates pause during queries."
     },
     {
       "path": "backend/internal/repository/account_wallet_snapshot_integration_test.go",
@@ -2511,12 +2515,13 @@
     {
       "path": "backend/internal/repository/usage_billing_batch_repo.go",
       "features": [
+        "balance_forecast",
         "team_funds_recovery",
         "upstream_022_request_speed_billing",
         "usage_pricing_evidence"
       ],
-      "sha256": "4464a3ca55cac97879feed93f069b69b634e93347f146b55f4713511b1924121",
-      "reason": "Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Persists each applied personal billing reference before committing batch effects. Retains evidence for applied commands after live and archived duplicates have been excluded."
+      "sha256": "ca8f21cebacad52cfa72ba60df3b7add7d4011b1321062f04494e007795000b0",
+      "reason": "Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Persists each applied personal billing reference before committing batch effects. Retains evidence for applied commands after live and archived duplicates have been excluded. Carries available, frozen and cumulative recharge values from committed personal deductions without extra billing queries."
     },
     {
       "path": "backend/internal/repository/usage_billing_lane_sources_integration_test.go",
@@ -2529,6 +2534,7 @@
     {
       "path": "backend/internal/repository/usage_billing_repo.go",
       "features": [
+        "balance_forecast",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "team_collaboration",
@@ -2536,8 +2542,8 @@
         "upstream_022_request_speed_root_upstream_integration",
         "usage_pricing_evidence"
       ],
-      "sha256": "f10c34581e8e3bcbae440929d3917d3f50c748b0b3b98aa0e07e5439fde01c48",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Preserves personal request ownership through billing and uses server-side evidence to distinguish unknown, releasable and billable team requests. Associates individual usage with its original admission and keeps the receipt atomic with the debit. Links pricing facts to successful single claims, including verified team receipts, without changing claim or fingerprint checks."
+      "sha256": "699e4db34db824d7bab7b7f64d5749a53ca599e9d910487ae4eca6b037ca0e6a",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Preserves personal request ownership through billing and uses server-side evidence to distinguish unknown, releasable and billable team requests. Associates individual usage with its original admission and keeps the receipt atomic with the debit. Links pricing facts to successful single claims, including verified team receipts, without changing claim or fingerprint checks. Carries available, frozen and cumulative recharge values from committed personal deductions without extra billing queries."
     },
     {
       "path": "backend/internal/repository/usage_cleanup_admin_history.go",
@@ -3674,12 +3680,13 @@
     {
       "path": "backend/internal/service/deepseek_tools_billing.go",
       "features": [
+        "balance_forecast",
         "deepseek_builtin_tools",
         "deepseek_group_tool_pricing",
         "deepseek_tool_endpoints"
       ],
-      "sha256": "a4579603dd9af17daf38cbda30fa573b15f9453b0e0be2a0cc4d0126626c9a3d",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Shares the frozen tool rate with the model turns and usage checkpoints."
+      "sha256": "73532c54a0d236b98757b6495ba87fe87bf4b3d50e90eb26062ecda5ef32b831",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Shares the frozen tool rate with the model turns and usage checkpoints. Preserves the deduction identity for confirmed tool settlements and recovery notifications."
     },
     {
       "path": "backend/internal/service/deepseek_tools_cache_test.go",
@@ -3789,10 +3796,11 @@
     {
       "path": "backend/internal/service/deepseek_tools_recovery.go",
       "features": [
+        "balance_forecast",
         "deepseek_builtin_tools"
       ],
-      "sha256": "c9802a9a94565fe7c4146d4d6c1ba7735ec31c749f26649da4e8a51bc0c40257",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks."
+      "sha256": "58d0010195e7e4fe3b14496d443dd5bf943b62761d51bd868d5568d9605ef74f",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Preserves the deduction identity for confirmed tool settlements and recovery notifications."
     },
     {
       "path": "backend/internal/service/deepseek_tools_response.go",
@@ -5594,6 +5602,7 @@
     {
       "path": "backend/internal/service/usage_billing.go",
       "features": [
+        "balance_forecast",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "team_collaboration",
@@ -5601,8 +5610,8 @@
         "upstream_022_request_speed_root_upstream_integration",
         "usage_pricing_evidence"
       ],
-      "sha256": "cd786d2bcfe654ce5226a437aa1e1aaaa5e2298262cb3df0acc991912b024152",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Carries the personal admission reference internally without placing it in serialized billing input. Carries the personal dispatch sequence with each immutable billing command. Carries transient evidence outside serialized commands and billing fingerprints."
+      "sha256": "00b9803a960bd9ea23ab057fd5552d40e552d739d17d67d0c10f056e94739cd4",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Carries the personal admission reference internally without placing it in serialized billing input. Carries the personal dispatch sequence with each immutable billing command. Carries transient evidence outside serialized commands and billing fingerprints. Carries available, frozen and cumulative recharge values from committed personal deductions without extra billing queries."
     },
     {
       "path": "backend/internal/service/usage_billing_lane.go",
@@ -5696,21 +5705,23 @@
       "path": "backend/internal/service/wallet_alerts.go",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "c38d45d345bf4a4bc9c9b322192038ef8fe3b6272efbd585b7ff0151be5978ee",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address."
+      "sha256": "ede147fcdff3f79f197058761bc7594b021aaabb7697fba14b5649efcce15a69",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Evaluates fresh verified wallet samples on the existing timer and deduplicates administrator inbox tiers independently of mail."
     },
     {
       "path": "backend/internal/service/wallet_management.go",
       "features": [
+        "account_wallet_historical_cleanup",
         "account_wallet_management",
-        "account_wallet_refresh",
         "account_wallet_overview",
-        "account_wallet_historical_cleanup"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "b91e39030fe72bfecd540a11a538fb730f62a5e07a327d8ee9a495307d9dc08c",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records Portal balance pushes as samples for the overview. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Includes effective Portal conversion provenance in sample identity and validates wallet names by Unicode character count. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
+      "sha256": "ef478534ee133d73b40bf26de90e7f4a2264bac144f486d04f071361ff1adcf6",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. It also records Portal balance pushes as samples for the overview. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Includes effective Portal conversion provenance in sample identity and validates wallet names by Unicode character count. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Stores opt-in runway notices with the wallet, preserves mail state and invalidates estimates on membership changes."
     },
     {
       "path": "backend/internal/service/wallet_management_controls_test.go",
@@ -5739,21 +5750,23 @@
     {
       "path": "backend/internal/service/wallet_management_types.go",
       "features": [
+        "account_wallet_historical_cleanup",
         "account_wallet_management",
         "account_wallet_refresh",
-        "account_wallet_historical_cleanup"
+        "wallet_runway_inbox"
       ],
-      "sha256": "c7361877675cb99a707e7445020dcfe1f78d6d9304571ebd046b3100a5cbb0d9",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Stores operator-chosen display names for rows without a wallet profile. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps display aliases separate from configuration names and adds optional conversion provenance to Portal snapshots. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history."
+      "sha256": "9dd48a426aa687082f350f657f475c4c9f2007c4c68d8e5ff3a8da982854f142",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Stores operator-chosen display names for rows without a wallet profile. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps display aliases separate from configuration names and adds optional conversion provenance to Portal snapshots. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Adds explicit full-admin cleanup for an idle historical Sub wallet using exact profile and member versions, account-row locks and active-reference checks; preserves accounts, balance snapshots, samples and completed notification history. Stores opt-in runway notices with the wallet, preserves mail state and invalidates estimates on membership changes."
     },
     {
       "path": "backend/internal/service/wallet_membership.go",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "7dec07d16d4447e9868691b793faf3a445d972d8bdecffefd172f7488c7579ae",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address."
+      "sha256": "e7e9386992588f89cb50f642c86d21632d109a72f76c6a12855e42478265c01b",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Stores opt-in runway notices with the wallet, preserves mail state and invalidates estimates on membership changes."
     },
     {
       "path": "backend/internal/service/wallet_source_deletion.go",
@@ -5774,21 +5787,23 @@
     {
       "path": "backend/internal/service/wire.go",
       "features": [
+        "account_operations",
         "account_quality_probes",
         "account_wallet_overview",
         "account_wallet_refresh",
+        "balance_forecast",
         "deepseek_builtin_tools",
         "grok_content_rejection_billing",
         "image_delivery_recovery",
+        "manual_account_retest",
         "media_engine_native_boundary",
         "native_process_lifecycle",
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_root_upstream_integration",
-        "upstream_0231_roles",
-        "account_operations"
+        "upstream_0231_roles"
       ],
-      "sha256": "f9c6759a1bf039356dc1e41d76ea0b104420798379fdff1f7b6129a540f029c1",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers. It also wires the sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Register expiry pruning of encrypted recovery copies only on the existing background owner. Reuses the existing database and gateway to attach account quality and invalidate committed routing changes. Shares account operations between administration, gateway and background services."
+      "sha256": "a82daa3e792ac557e52576ca3dddb60a68d4b4514dddf285bd85a165d7981504",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Injects the shared OAuth refresh API into the service used by manual refresh handlers. It also wires the sample store and the read-only wallet overview service. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Wires the new runtime options, task TTL and scheduler locks into the existing serving/background roles. Only external slots own replacement and the background file lock. Register expiry pruning of encrypted recovery copies only on the existing background owner. Reuses the existing database and gateway to attach account quality and invalidate committed routing changes. Shares account operations between administration, gateway and background services. Uses the existing role-gated background lifecycle for forecasts and injects the shared manual retest store into account tests."
     },
     {
       "path": "backend/internal/web/embed_on.go",
@@ -6504,14 +6519,15 @@
     {
       "path": "frontend/src/components/layout/AppHeader.vue",
       "features": [
-        "studio_compact_host_shell",
-        "user_console_navigation_and_keys",
-        "local_theme_preferences",
         "admin_console_navigation",
-        "sources_ui_v2"
+        "balance_forecast",
+        "local_theme_preferences",
+        "sources_ui_v2",
+        "studio_compact_host_shell",
+        "user_console_navigation_and_keys"
       ],
-      "sha256": "656c0e876a606c6d14d31bf8e5b636ba644a8b9189ff87ba806c8c814116772c",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal. Close the account popover on navigation and truncate long translated headings without hiding the actions. Keep account actions available while delegating preference navigation to a submenu."
+      "sha256": "676f721365aa24604a88647e98fde820c432a5a734781c7717ace870f0fd06aa",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal. Close the account popover on navigation and truncate long translated headings without hiding the actions. Keep account actions available while delegating preference navigation to a submenu. Adds a translated account link and personal notifications tab with independent inbox and email settings."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -6806,10 +6822,11 @@
       "path": "frontend/src/features/sources/balances/WalletManagementDrawer.vue",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "f3b5b4c5f2f648252fd6d07a1e0f1ba595f9969d44548980162c890ac97b4afb",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Focuses merge suggestions on the selected candidate group and exposes representative verification inline without bypassing confirmation. Separates focused merging from ordinary settings, avoids duplicate query save actions, and reserves scrollbar space in the wallet drawer. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps acknowledged wallet saves separate from refresh failures, adopts new revisions and emits an independent parent reload. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "2a6f54aefc63494a2abbc86ee6e52e3c02609afc80b9319e8c1ca8d9a46671ad",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Focuses merge suggestions on the selected candidate group and exposes representative verification inline without bypassing confirmation. Separates focused merging from ordinary settings, avoids duplicate query save actions, and reserves scrollbar space in the wallet drawer. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Keeps acknowledged wallet saves separate from refresh failures, adopts new revisions and emits an independent parent reload. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Exposes independent wallet inbox consent alongside the existing email rule and binding checks."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/api.spec.ts",
@@ -6843,10 +6860,11 @@
       "path": "frontend/src/features/sources/balances/__tests__/management.spec.ts",
       "features": [
         "account_wallet_management",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "2d7b53d29f78056663d810d2c0b3ac08ecc4f8cd806a28ff1e1797661dd6044b",
-      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Covers acknowledged wallet save and unlink results despite follow-up read failures."
+      "sha256": "f437727b5619943ff9363496bfeaa827d66b873f388719e05681236be6194e58",
+      "reason": "Lets administrators link several accounts to one shared wallet with a representative account and sends deduplicated low-balance and recovery alerts through the native mail sender, which adds wallet-management routes, storage and services. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Tests for this behaviour. Opens shared-wallet candidate suggestions from the overview in the members tab, rechecks them against current ownership and keeps explicit confirmation and balance verification. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Covers acknowledged wallet save and unlink results despite follow-up read failures. Exposes independent wallet inbox consent alongside the existing email rule and binding checks."
     },
     {
       "path": "frontend/src/features/sources/balances/api.ts",
@@ -6870,10 +6888,11 @@
       "path": "frontend/src/features/sources/balances/types.ts",
       "features": [
         "account_upstream_balance",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "50a92f2e50d3b8253213aedc539c8469e2d4d85a5464ce33216108fc4e6735c4",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships."
+      "sha256": "249abfc59d4a99a1f4098b4feca6ab485052b1639dd087c33da2df4ab2158603",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Exposes independent wallet inbox consent alongside the existing email rule and binding checks."
     },
     {
       "path": "frontend/src/features/sources/balances/useAccountBalances.ts",
@@ -7329,6 +7348,7 @@
         "account_operations",
         "account_wallet_overview",
         "admin_console_navigation",
+        "balance_forecast",
         "console_appearance_preferences",
         "console_history_access",
         "local_theme_preferences",
@@ -7341,8 +7361,8 @@
         "team_collaboration",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "7cc0ba92d8896d3c326266e0b146b8f3e929e58bd16353959ec281e0e8e9697b",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in English."
+      "sha256": "f42b3f0d25d799989c1e2a8bd9ef6698b28b8905d919fe9849cb8484705fb956",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in English. Adds English labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in English. Adds English administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in English. Adds English names for Tide Blue and Ink. Adds English account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in English. Adds a translated account link and personal notifications tab with independent inbox and email settings."
     },
     {
       "path": "frontend/src/i18n/locales/en/dashboard.ts",
@@ -7425,10 +7445,11 @@
       "path": "frontend/src/i18n/locales/en/sourcesBalance.ts",
       "features": [
         "account_upstream_balance",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "100ae8295670685ee5b37158d61edfa53e55f054c1997639ea2944202e559a03",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Locale strings. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains acknowledged saves whose follow-up read needs retrying. Explains HTTP IP wallet addresses, outbound rules and plaintext credential exposure."
+      "sha256": "38729599a0406d786f9ee8eaa73c1e6996d3d87e3051f89d1ff37f864356991f",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Locale strings. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains acknowledged saves whose follow-up read needs retrying. Explains HTTP IP wallet addresses, outbound rules and plaintext credential exposure. Exposes independent wallet inbox consent alongside the existing email rule and binding checks."
     },
     {
       "path": "frontend/src/i18n/locales/en/upstreamRejection.ts",
@@ -7533,6 +7554,7 @@
         "account_operations",
         "account_wallet_overview",
         "admin_console_navigation",
+        "balance_forecast",
         "console_appearance_preferences",
         "console_history_access",
         "local_theme_preferences",
@@ -7545,8 +7567,8 @@
         "team_collaboration",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "270bd8c2c2711ce332def585a75c67c3ffc037a1692d114ec442d8643dea5f3f",
-      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in Chinese."
+      "sha256": "fef029838bd16e537ea6bbb95eb5cb35e28feaab472712da015af9b5a9c67dbf",
+      "reason": "Shares palette and light or dark choices across same-origin browser pages. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Locale strings. It also labels the upstream balance overview navigation entry. Localizes customer sections including recharge and billing and account and support, menu search and the daily usage label in Chinese. Adds Chinese labels for the combined workspace, appearance modes and language switch. Labels the search dialog, current destination, appearance and key hints in Chinese. Adds Chinese administrator navigation and search section names. Distinguishes additional administrator links from extra personal services in Chinese. Adds Chinese names for Tide Blue and Ink. Adds Chinese account preference reset and sync failure labels. Provide localized navigation labels for tickets, invoices and manual credit registration. Label historical adjustments and recorded promotional credits in CNY and use historical principal for U. Name the language submenu and the display mode group. Provide navigation and localized invoice fee and refund labels. Groups authorized admin links into core and collapsible modules with ordered subheadings, targets, search and account navigation. Connects the team workspace and administration to the existing console navigation, locale loading, login flow and dashboard. Translates the administrator navigation and operations page titles. Labels the optional external admin console link in Chinese. Adds a translated account link and personal notifications tab with independent inbox and email settings."
     },
     {
       "path": "frontend/src/i18n/locales/zh/dashboard.ts",
@@ -7629,10 +7651,11 @@
       "path": "frontend/src/i18n/locales/zh/sourcesBalance.ts",
       "features": [
         "account_upstream_balance",
-        "account_wallet_refresh"
+        "account_wallet_refresh",
+        "wallet_runway_inbox"
       ],
-      "sha256": "604cec3faf0dfa1e5ea7ac8b4e42b0942a785346266acc3aebcb654fff65c357",
-      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Locale strings. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains acknowledged saves whose follow-up read needs retrying. Explains HTTP IP wallet addresses, outbound rules and plaintext credential exposure."
+      "sha256": "60db8542257580c346823ed8dfe24c040ccda7bd21f9f52d966594a8b775103b",
+      "reason": "Shows each upstream account's wallet balance in the admin account list, with a balance column, batch refresh and a configuration drawer built from small hooks in upstream components; an admin-only endpoint returns HMAC identity markers for accounts without exposing credentials. Queries upstream wallet balances with bounded timeouts, stores identity-bound balance snapshots and refreshes successful wallets on a schedule under a fenced lease held by the background process, which needs new repository, service, handler and wiring hooks. It also adds a narrow configuration endpoint for a separate Sub2API balance query address. Locale strings. Supports independently encrypted balance query credentials while retaining account-key defaults, credential validation and response/audit redaction. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains acknowledged saves whose follow-up read needs retrying. Explains HTTP IP wallet addresses, outbound rules and plaintext credential exposure. Exposes independent wallet inbox consent alongside the existing email rule and binding checks."
     },
     {
       "path": "frontend/src/i18n/locales/zh/upstreamRejection.ts",
@@ -8950,12 +8973,14 @@
       "path": "backend/internal/service/account_wallet_overview.go",
       "features": [
         "account_wallet_overview",
+        "manual_account_retest",
         "wallet_channel_filters",
-        "wallet_sampling_diagnostics",
-        "wallet_daily_usage"
+        "wallet_daily_usage",
+        "wallet_runway_inbox",
+        "wallet_sampling_diagnostics"
       ],
-      "sha256": "0cd97ef61c91f65094fbadb5aad7ad38abf42dabc59c102d4759060e33451ea5",
-      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Limits IP association warnings to unconfirmed same-address candidates and reports measured coverage, interruptions and eligible shorter windows without changing forecasts. Projects optional daily usage for the dedicated balance view after verifying wallet membership and snapshot identity."
+      "sha256": "04853b41f865bc84bd28ccf221f674e823c575eefb7b7eea2e5bf16767059ab8",
+      "reason": "Builds the read-only upstream wallet overview: merges bound accounts into site wallets, derives burn rate and hours left, groups same-site merge candidates, and flags stale, unknown or legacy-named wallets. Exposes member groups and schedulability so the page can order and filter by group, and applies operator-chosen display names without touching account data. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses stable full site identities for candidates, independent display aliases and exact measured rates for wallet projections. Supports isolated wallet-name maintenance with original-name concurrency checks and preserves schedules and historical memberships. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Limits IP association warnings to unconfirmed same-address candidates and reports measured coverage, interruptions and eligible shorter windows without changing forecasts. Projects optional daily usage for the dedicated balance view after verifying wallet membership and snapshot identity. Shows measured depletion tiers and eligible manual retests, withholding unreliable estimates after a rise, abrupt fall or pending query."
     },
     {
       "path": "backend/internal/service/account_wallet_overview_test.go",
@@ -8987,23 +9012,26 @@
       "path": "frontend/src/features/sources/balances/UpstreamBalancesView.vue",
       "features": [
         "account_wallet_overview",
+        "manual_account_retest",
         "wallet_channel_filters",
         "wallet_channel_stats",
         "wallet_group_view",
+        "wallet_runway_inbox",
         "wallet_sampling_diagnostics"
       ],
-      "sha256": "74647362e8bae175f90b90a88cbf0dfb80d6db4a9a5b7109069845acc320e2f6",
-      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Shows measurement progress and the explicit page-wide automatic switch, preserving the active window on failure and filtering legacy IP warnings. Reports channel-specific usage failures and retains the observation time for each last known daily reading."
+      "sha256": "069e24d74c6ef0239ba64626e215a5f28e63f77898c73be089b1c43f7a4c3c0f",
+      "reason": "Admin page that lists every upstream wallet with balance, burn rate, hours left, operator-chosen shortfall targets and merge suggestions. Uses the shared DataTable, orders rows by the group sort order with group headings, filters with the native search box and single-select dropdowns for included group, excluded group and calling status, and renames a row's display label inline; balances, accounts and alert rules stay read-only. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Provides a full-width channel table with native metrics, debounced filters, stable single-line usage, fresh balance state and currency-aware sorting; stops polling after unmount. Uses native pagination and the system table page-size preference without splitting shared wallets across pages. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Shows measurement progress and the explicit page-wide automatic switch, preserving the active window on failure and filtering legacy IP warnings. Reports channel-specific usage failures and retains the observation time for each last known daily reading. Shows measured tiers, abnormal observations and scoped manual retest actions for visible channels."
     },
     {
       "path": "frontend/src/features/sources/balances/overview.ts",
       "features": [
         "account_wallet_overview",
         "wallet_channel_filters",
+        "wallet_runway_inbox",
         "wallet_sampling_diagnostics"
       ],
-      "sha256": "91a0c5d86920e41fc16e14c4998ef972ce21a4e972916e29d3db15557a153967",
-      "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses exact balance and measured-rate fractions for shortfalls, validates target bounds and adapts aged snapshots for the native balance cell. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Types optional sampling diagnostics and checks candidate IP membership across the complete wallet. Links explicit HTTP IP wallet origins while rejecting malformed links."
+      "sha256": "38b343f6b251a8ccb06a6d65d8a918369b2f59eeb972c722d99a56acdb8d57f0",
+      "reason": "Client types and display helpers for the wallet overview, including operator-chosen shortfall targets and per-row severity. Adds group and schedulability fields, the display-name rename call and group ordering helpers. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Uses exact balance and measured-rate fractions for shortfalls, validates target bounds and adapts aged snapshots for the native balance cell. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Types optional sampling diagnostics and checks candidate IP membership across the complete wallet. Links explicit HTTP IP wallet origins while rejecting malformed links. Distinguishes verified exhaustion from pending, stale or insufficient observations and exposes eligible retest models."
     },
     {
       "path": "frontend/src/i18n/locales/en/upstreamBalances.ts",
@@ -9012,10 +9040,11 @@
         "wallet_channel_filters",
         "wallet_channel_stats",
         "wallet_group_view",
+        "wallet_runway_inbox",
         "wallet_sampling_diagnostics"
       ],
-      "sha256": "f151c2f0d03f40916ddabc19a21b4717704fb56308f2c53db625e3fd5bf18910",
-      "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action. Localizes usage timeout messages separately from other read failures."
+      "sha256": "7139f59edc313f9b71efec8c7e865821482a0fbb0000c1338868333e8bf2fbec",
+      "reason": "English copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action. Localizes usage timeout messages separately from other read failures. Shows measured tiers, abnormal observations and scoped manual retest actions for visible channels."
     },
     {
       "path": "frontend/src/i18n/locales/zh/upstreamBalances.ts",
@@ -9024,21 +9053,23 @@
         "wallet_channel_filters",
         "wallet_channel_stats",
         "wallet_group_view",
+        "wallet_runway_inbox",
         "wallet_sampling_diagnostics"
       ],
-      "sha256": "db74625745f963be797b1b5e8e66038763a7fa39194b7db5a2659bfbaf201ca1",
-      "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action. Localizes usage timeout messages separately from other read failures."
+      "sha256": "3994995f6c01d2a5e03a91b18095d72b53b0e7d29e8dc539e6561d292c44f058",
+      "reason": "Chinese copy for the upstream wallet overview page. Includes group filter and display-name rename copy. Supports selectable overview consumption windows, summed member usage and independent coverage targets. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Explains retryable group reads and currency-aware amount sorting. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Localizes sampling thresholds, diagnostic reasons and the explicit page-wide automatic window action. Localizes usage timeout messages separately from other read failures. Shows measured tiers, abnormal observations and scoped manual retest actions for visible channels."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/overview.spec.ts",
       "features": [
         "account_wallet_overview",
+        "sources_ui_v2",
         "wallet_channel_filters",
         "wallet_group_view",
-        "sources_ui_v2"
+        "wallet_runway_inbox"
       ],
-      "reason": "Covers group union and primary selection, grouped ordering, member status roll-up, target normalization, shortfall, hours text and severity for the wallet overview. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Covers filters, group read recovery, debounced search, valid targets and currency-aware ordering. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Exercise the real selection and search controls within the shallow wallet overview tests. Tests configured HTTP IP links and malformed destination filtering.",
-      "sha256": "747baf74f93213dc3a7a2f6d28d680e2a5e912d1c3a1582bc391c830e4ec7430"
+      "reason": "Covers group union and primary selection, grouped ordering, member status roll-up, target normalization, shortfall, hours text and severity for the wallet overview. Reuses the account balance configuration surface and opens explicit safe balance-site URLs instead of guessing model API sites. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Covers filters, group read recovery, debounced search, valid targets and currency-aware ordering. Filters visible channels by their own group memberships and manual or effective scheduling status while preserving canonical wallet balances and configuration. Exercise the real selection and search controls within the shallow wallet overview tests. Tests configured HTTP IP links and malformed destination filtering. Distinguishes verified exhaustion from pending, stale or insufficient observations and exposes eligible retest models.",
+      "sha256": "30a5efff06c834ff312d8b849fa525a4ac8f484b8b39776c6e921f9d77b07557"
     },
     {
       "path": "backend/internal/handler/dto/account_mapper_redact_test.go",
@@ -9295,10 +9326,11 @@
       "path": "backend/internal/service/account_wallet_runway_test.go",
       "features": [
         "upstream_wallet_overview",
+        "wallet_runway_inbox",
         "wallet_sampling_diagnostics"
       ],
-      "sha256": "950425b4e5ed3264018e2c95a1eada7bcb7e2bfd4a1219621b4096491d8e10f7",
-      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Checks measurement diagnostics, verified IP wallets, equivalent addresses and automatic window suggestions against the existing estimator."
+      "sha256": "5e7598e9bb44d92f2fb352cc0e5d49d4b8868ebc930ca633588bba41bf2578e5",
+      "reason": "Regression coverage for identity-bound measured wallet forecasts and display-name writes independent of usage aggregation. Checks measurement diagnostics, verified IP wallets, equivalent addresses and automatic window suggestions against the existing estimator. Shows measured depletion tiers and eligible manual retests, withholding unreliable estimates after a rise, abrupt fall or pending query."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/rename.spec.ts",
@@ -9485,10 +9517,11 @@
     {
       "path": "frontend/src/features/sources/balances/__tests__/overviewBalanceSummary.spec.ts",
       "features": [
-        "account_wallet_overview"
+        "account_wallet_overview",
+        "wallet_runway_inbox"
       ],
-      "sha256": "3f62211695c98add61a9097709492a202af2ee2b9bb5ea29b58d9cb7c92e5d55",
-      "reason": "Covers balance aging, preserved query errors and removal of obsolete low-balance badges."
+      "sha256": "8963b775c14c8f735cd12dcdb8bd9f8e697a0395b22c94370c60f46e9ac0bbb9",
+      "reason": "Covers balance aging, preserved query errors and removal of obsolete low-balance badges. Distinguishes verified exhaustion from pending, stale or insufficient observations and exposes eligible retest models."
     },
     {
       "path": "frontend/src/features/sources/balances/__tests__/walletPrecision.spec.ts",
@@ -13958,11 +13991,12 @@
     {
       "path": "frontend/src/views/user/ProfileView.vue",
       "features": [
+        "balance_forecast",
         "passkey_profile_refresh",
         "sources_ui_v2"
       ],
-      "sha256": "84f69b42e0608c162b0c24a7b28f1c6e42e4c478b9223d80dd28b377c07efac9",
-      "reason": "Keep the support contact readable on small screens within the existing profile layout. Refresh the Passkey switch when the profile opens because the serving process can inject settings cached before an admin change. Preserve unrelated cached display settings if the refresh fails."
+      "sha256": "4a7a10a4fd015c6943f8c650ba9df7e326341370048d40c3e8175736c0e6178c",
+      "reason": "Keep the support contact readable on small screens within the existing profile layout. Refresh the Passkey switch when the profile opens because the serving process can inject settings cached before an admin change. Preserve unrelated cached display settings if the refresh fails. Adds a translated account link and personal notifications tab with independent inbox and email settings."
     },
     {
       "path": "frontend/src/views/user/SubscriptionsView.vue",
@@ -15628,10 +15662,11 @@
     {
       "path": "backend/internal/sourcesnotifications/handler.go",
       "features": [
+        "balance_forecast",
         "sources_notifications"
       ],
-      "sha256": "f9c6f2608059a2c4ff169aa41ac96c0b91b52bf5dd5ce382b2339db4cd25ec68",
-      "reason": "List and acknowledge only notifications visible to the active session and role."
+      "sha256": "0b6c6f60779d2ff9e2f4fade657565a5035e58f9ca78d5cf796d79ac4f554f4b",
+      "reason": "List and acknowledge only notifications visible to the active session and role. Integrates opt-in forecast settings and current personal and administrator warnings into scoped notifications and read receipts."
     },
     {
       "path": "backend/internal/sourcesnotifications/handler_test.go",
@@ -15644,23 +15679,25 @@
     {
       "path": "backend/internal/sourcesnotifications/postgres_integration_test.go",
       "features": [
-        "sources_notifications",
-        "sources_support_modes",
+        "balance_forecast",
         "invoice_delivery_workflow",
-        "invoice_supplementary_pictures"
+        "invoice_supplementary_pictures",
+        "sources_notifications",
+        "sources_support_modes"
       ],
-      "sha256": "0da8cae11227df0d2800215b9f014711dec5457928214502d6dc570452925148",
-      "reason": "Check notification delivery, receipt isolation and file replacement against PostgreSQL. Test personal event visibility and preservation of read receipts and administrator work. Exercise transfer, correction, file withdrawal, current-only readiness, read receipt retention and picture-only updates with the actual invoice routes."
+      "sha256": "1b3c8024644315fa7952326e79e73b9139bb9a6aadd52ccdbf8d3bf60f0c6ce8",
+      "reason": "Check notification delivery, receipt isolation and file replacement against PostgreSQL. Test personal event visibility and preservation of read receipts and administrator work. Exercise transfer, correction, file withdrawal, current-only readiness, read receipt retention and picture-only updates with the actual invoice routes. Integrates opt-in forecast settings and current personal and administrator warnings into scoped notifications and read receipts."
     },
     {
       "path": "backend/internal/sourcesnotifications/query.go",
       "features": [
+        "balance_forecast",
+        "invoice_delivery_workflow",
         "sources_notifications",
-        "sources_support_modes",
-        "invoice_delivery_workflow"
+        "sources_support_modes"
       ],
-      "sha256": "57d4d22524224df847c5ae215a74ca2186777a2726fdd745c4cf7b381a63728a",
-      "reason": "Derive actionable public ticket and invoice events with stable per-version receipt IDs. Filter disabled personal events in lists, counts and read operations. Limit the staff queue to initial unassigned applications and notify customers only for current published originals or a rejection."
+      "sha256": "b083e63c98ee86e7b8e2e5ab87957459204a203f848b726b9b57688d70adbce6",
+      "reason": "Derive actionable public ticket and invoice events with stable per-version receipt IDs. Filter disabled personal events in lists, counts and read operations. Limit the staff queue to initial unassigned applications and notify customers only for current published originals or a rejection. Integrates opt-in forecast settings and current personal and administrator warnings into scoped notifications and read receipts."
     },
     {
       "path": "backend/migrations/284_sources_invoice_attachments.sql",
@@ -15681,10 +15718,11 @@
     {
       "path": "frontend/src/api/notifications.ts",
       "features": [
+        "balance_forecast",
         "sources_notifications"
       ],
-      "sha256": "d17f42f68baaab1b1722f7dea9e235ca2206561c864f254520d6411ffd973eb2",
-      "reason": "Use typed session-scoped notification endpoints for unread counts and acknowledgements."
+      "sha256": "0d059ea66f62d50973450898327790245fd13f53df0e0303b18d70a254ac8006",
+      "reason": "Use typed session-scoped notification endpoints for unread counts and acknowledgements. Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
     },
     {
       "path": "frontend/src/features/sources/console/AccountMenu.vue",
@@ -15726,11 +15764,12 @@
     {
       "path": "frontend/src/features/sources/notifications/MessageCenter.vue",
       "features": [
-        "sources_notifications",
-        "invoice_delivery_workflow"
+        "balance_forecast",
+        "invoice_delivery_workflow",
+        "sources_notifications"
       ],
-      "sha256": "32a313762703244729432a08e3a6d9ea8f74dcc900e5fe3d39821996c4fb1fe4",
-      "reason": "Keep site announcements first and personal messages separate in one centered dialog. Keep one dialog and scrollable message list mounted, load the exact invoice on demand and cancel pending reads on dismissal or tab changes. Continue the active correction inside the message dialog and update the list without page navigation."
+      "sha256": "b9d2f3609061b06dd709c04b80f25f5620691a044c41aa28302db11e0d27926b",
+      "reason": "Keep site announcements first and personal messages separate in one centered dialog. Keep one dialog and scrollable message list mounted, load the exact invoice on demand and cancel pending reads on dismissal or tab changes. Continue the active correction inside the message dialog and update the list without page navigation. Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
     },
     {
       "path": "frontend/src/features/sources/notifications/MessageRow.vue",
@@ -15743,18 +15782,20 @@
     {
       "path": "frontend/src/features/sources/notifications/messages.ts",
       "features": [
+        "balance_forecast",
         "sources_notifications"
       ],
-      "sha256": "400a58aa1fd63e4c4b606619743b58f44f1eebca3daa1ff0dadd11b8efc658fe",
-      "reason": "Localize the notification dialog and its two independent sections. Localize detail load failures without replacing the notification list."
+      "sha256": "281335e5392b3bb360f8ff8d129f114e71812410dea22f294b7acea289ec2645",
+      "reason": "Localize the notification dialog and its two independent sections. Localize detail load failures without replacing the notification list. Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
     },
     {
       "path": "frontend/src/features/sources/notifications/useNotifications.ts",
       "features": [
+        "balance_forecast",
         "sources_notifications"
       ],
-      "sha256": "30dcb805c8d280ad8b19507c4d5bcc97f220da69c9eddd899f5098506df09c6b",
-      "reason": "Refresh unread counts only for visible tabs and ignore responses invalidated by session and read changes."
+      "sha256": "6e2871a3de04b2089641fc97a1134a871bfbeebab99cd5be257603ed814e22fa",
+      "reason": "Refresh unread counts only for visible tabs and ignore responses invalidated by session and read changes. Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
     },
     {
       "path": "frontend/src/features/sources/invoices/InvoiceDetail.vue",
@@ -17205,46 +17246,51 @@
     },
     {
       "path": "backend/internal/handler/admin/sources_account_capabilities.go",
-      "sha256": "dda1093c1c03e70c52299310973361e3d02cdb8a0632b3a1b27d251f93f0e1e9",
-      "reason": "Keeps turn-budget consent in the strict interactive administrator test envelope, including malformed and incomplete submissions, without reaching ordinary connectivity tests.",
+      "sha256": "73c1d19574ac324adc3d0afb2479af6b420b9d0904210812b70f2f451d81f6b1",
+      "reason": "Keeps turn-budget consent in the strict interactive administrator test envelope, including malformed and incomplete submissions, without reaching ordinary connectivity tests. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes.",
       "features": [
-        "admin_account_capability_checks"
+        "admin_account_capability_checks",
+        "manual_account_retest"
       ]
     },
     {
       "path": "backend/internal/handler/admin/sources_account_capabilities_test.go",
-      "sha256": "ca85c13b8e0b571cafa05619934264be08ca6573043252e8e3b9f5b8ee77ddb3",
-      "reason": "Checks administrator-only previews, turn ceilings, explicit consent, input isolation, non-retryable follow-up timeouts and legacy connectivity requests.",
+      "sha256": "6e74c82e97bf5fc08df8534ba4b192720261dcf9af3f587c7fc65f5dc6118bce",
+      "reason": "Checks administrator-only previews, turn ceilings, explicit consent, input isolation, non-retryable follow-up timeouts and legacy connectivity requests. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes.",
       "features": [
-        "admin_account_capability_checks"
+        "admin_account_capability_checks",
+        "manual_account_retest"
       ]
     },
     {
       "path": "backend/internal/service/account_test_service.go",
-      "sha256": "14c34593425c317632e22c8fddfddcef18b810b9d2da59f9f2823108f874c7b7",
-      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors. Shares the existing text-test target, request headers and payload builders with probes while keeping native test reconciliation separate. Exposes operations to the existing account handler and scheduler.",
+      "sha256": "892b91c5810060aa0f26150f8a54154e17bba3836c938b8af097fd85be1dcb66",
+      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors. Shares the existing text-test target, request headers and payload builders with probes while keeping native test reconciliation separate. Exposes operations to the existing account handler and scheduler. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes.",
       "features": [
         "account_operations",
         "account_quality_probes",
         "admin_account_capability_checks",
+        "manual_account_retest",
         "upstream_0231_account_models",
         "upstream_0232_probes"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities.go",
-      "sha256": "b0912563e1a7841cf190565a8b8dcbb6d1561476fbad1ff8bee95fca990e76d1",
-      "reason": "Scopes manual evidence and cooldowns to the effective route and check. Revalidates unbound routes before sending receipts and shares one concurrency slot, deadline and byte budget across explicitly confirmed, non-replayable turns.",
+      "sha256": "2a26809df7fdc1e692b2ee8c07d14a3e39fe996c9835edfcd379f760cbc084d9",
+      "reason": "Scopes manual evidence and cooldowns to the effective route and check. Revalidates unbound routes before sending receipts and shares one concurrency slot, deadline and byte budget across explicitly confirmed, non-replayable turns. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes.",
       "features": [
-        "admin_account_capability_checks"
+        "admin_account_capability_checks",
+        "manual_account_retest"
       ]
     },
     {
       "path": "backend/internal/service/sources_account_capabilities_challenge.go",
-      "sha256": "f1149df8d9f8a84e57241340e45bf7034c010e5dd30960aa509415939deb228c",
-      "reason": "Generates randomized synthetic image, WAV, PCM, MP3 and mixed challenges, separates call probes from receipt checks and requests each native persistent spelling with a short graded question.",
+      "sha256": "7208fd8766d3eebb5abf01965c004278db5c2f8319f11de3c7bf820b7416fb74",
+      "reason": "Generates randomized synthetic image, WAV, PCM, MP3 and mixed challenges, separates call probes from receipt checks and requests each native persistent spelling with a short graded question. Builds a single server-generated text echo for manual retesting.",
       "features": [
-        "admin_account_capability_checks"
+        "admin_account_capability_checks",
+        "manual_account_retest"
       ]
     },
     {
@@ -19770,10 +19816,11 @@
     {
       "path": "frontend/src/views/user/__tests__/ProfileView.spec.ts",
       "features": [
+        "balance_forecast",
         "passkey_profile_refresh"
       ],
-      "sha256": "fb825d8bd4cfb9b94d5d4563d0b5196f2d2c3b323f108b67a5e6f7da7e2b9d96",
-      "reason": "Check that the profile follows the refreshed Passkey switch in both directions and retains unrelated contact text when the refresh fails."
+      "sha256": "3d9ed604985218dc8a385701a4342d9df072486eb5423fd3dd68db07dcbd055e",
+      "reason": "Check that the profile follows the refreshed Passkey switch in both directions and retains unrelated contact text when the refresh fails. Adds a translated account link and personal notifications tab with independent inbox and email settings."
     },
     {
       "path": "backend/internal/handler/gateway_claude_safeguard.go",
@@ -21520,6 +21567,193 @@
       ],
       "sha256": "d2115181b6c0460a8969e53365202cfb0dafec9d7bc6f8d1650930afe3c7ab09",
       "reason": "Tests native response compatibility, calendar boundaries, exact amounts, isolated balance errors, single-fetch behavior and scope checks."
+    },
+    {
+      "path": "backend/internal/repository/usage_billing_repo_unit_test.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "571ffcbdf4a70d10354d163e5d7fd3e8c936e692fefa3a05157a9740cdaa97c4",
+      "reason": "Carries available, frozen and cumulative recharge values from committed personal deductions without extra billing queries."
+    },
+    {
+      "path": "backend/internal/service/balance_notify_service.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "8b560ad10bf725cb2683f1905e57ae31784c480448e4d13cda2f5bd856845525",
+      "reason": "Queues committed forecast samples separately from existing mail delivery and stops both workers on shutdown."
+    },
+    {
+      "path": "backend/internal/service/billing_notification_worker.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "d4d94af4b17908d09e10089450021c864df1dac305e8b0dc1c58e338cd948fbd",
+      "reason": "Queues committed forecast samples separately from existing mail delivery and stops both workers on shutdown."
+    },
+    {
+      "path": "backend/internal/service/sources_health_admission.go",
+      "features": [
+        "manual_account_retest"
+      ],
+      "sha256": "ac9fdaca41ed0f915198550c041b61e4609d862f7455755baa3990a63bced471",
+      "reason": "Binds one-use tickets to the administrator and current route and persists shared limits and unresolved results before another check."
+    },
+    {
+      "path": "backend/internal/service/sources_wallet_health.go",
+      "features": [
+        "manual_account_retest"
+      ],
+      "sha256": "4efb688807f1c9df86a370be007d3dee9eb5765397250bd625c8e20e1b57983a",
+      "reason": "Restricts retests to eligible abnormal channels and checks outlier handling, inbox independence and uncertain receipts."
+    },
+    {
+      "path": "backend/internal/service/sources_wallet_health_test.go",
+      "features": [
+        "manual_account_retest",
+        "wallet_daily_usage"
+      ],
+      "sha256": "57c074d352ee211a5a987793e9a302ae30343471472e5ecc03c20c87cc7a5a58",
+      "reason": "Restricts retests to eligible abnormal channels and checks outlier handling, inbox independence and uncertain receipts. Checks that key-scoped daily observations do not alter wallet forecasts or become visible during a refresh."
+    },
+    {
+      "path": "backend/internal/service/sources_wallet_runway_inbox.go",
+      "features": [
+        "wallet_runway_inbox"
+      ],
+      "sha256": "97e52689c39c8d29c3a27cd1e86d79c7fd0ccf2b10f2fdef5021dbe900aef6e7",
+      "reason": "Evaluates fresh verified wallet samples on the existing timer and deduplicates administrator inbox tiers independently of mail."
+    },
+    {
+      "path": "backend/internal/sourcesforecast/engine.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "1f22915dc8cdd272cdd37abee0a7bf8c370847c38b857d443c236124007559e3",
+      "reason": "Checks expiring minute buckets against committed observations and reconciles refill order, late receipts and alert expiry."
+    },
+    {
+      "path": "backend/internal/sourcesforecast/forecast.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "d3e7d5b07dc2bd69de0bf18828b0e2b0502673e01cbaaa40f7b54595c8d6234c",
+      "reason": "Implements and checks personal forecast thresholds, verified consumption windows and exact warning tiers."
+    },
+    {
+      "path": "backend/internal/sourcesforecast/forecast_test.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "ea5701ddf074b5ca23988e48eb3debb471078e1831fb49b861d7fc20ab78859d",
+      "reason": "Implements and checks personal forecast thresholds, verified consumption windows and exact warning tiers."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/forecast.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "57c161dc609fc11dbe2bf625f58168e2dc36beb9c838db8cb7b7e997d202d78d",
+      "reason": "Validates personal forecast settings for the current session and returns only that user’s projection."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/forecast_integration_test.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "9a243293dc3e0fbbcff5178d5f582931e43a37d405a1b98f49448806b06fd457",
+      "reason": "Exercises personal alert isolation, coverage, expiry and settlement ordering against private PostgreSQL fixtures and an in-memory cache."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/forecast_observation_integration_test.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "f6a72a7977aa9cacbe83174e91f0953d2d94db7f429afd2aec9dab529f0356a4",
+      "reason": "Exercises personal alert isolation, coverage, expiry and settlement ordering against private PostgreSQL fixtures and an in-memory cache."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/forecast_safety_integration_test.go",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "beaa3d6ac5a8ac4eb11293c782eddf0f53f98239a26d3a64d41b154246558412",
+      "reason": "Exercises personal alert isolation, coverage, expiry and settlement ordering against private PostgreSQL fixtures and an in-memory cache."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/forecast_settlement_integration_test.go",
+      "features": [
+        "balance_forecast",
+        "usage_pricing_evidence"
+      ],
+      "sha256": "1f7e9d6280faece7937fd489f0abb4def93a208d206fdb263e718753646ab236",
+      "reason": "Exercises personal alert isolation, coverage, expiry and settlement ordering against private PostgreSQL fixtures and an in-memory cache. Verifies that single and batch claims retain pricing evidence and settlement snapshots while duplicates create neither a new snapshot nor replacement evidence."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/health_process_integration_test.go",
+      "features": [
+        "manual_account_retest"
+      ],
+      "sha256": "b207eeacfa0269f3d3e6843940544e5abbe67141a1fa9854730c5ecc7c279fd5",
+      "reason": "Checks shared manual admission and uncertain outcomes across independent processes with a stub transport."
+    },
+    {
+      "path": "backend/internal/sourcesnotifications/portal_forecast_integration_test.go",
+      "features": [
+        "wallet_runway_inbox"
+      ],
+      "sha256": "910289bf7bf8df52e96b91c0cd55f313073f11e58b6e2a9db8b8372ee286761d",
+      "reason": "Checks measured shared-wallet warnings, independent administrator reads and unbinding with synthetic snapshots."
+    },
+    {
+      "path": "backend/migrations/319_sources_balance_forecast.sql",
+      "features": [
+        "balance_forecast",
+        "manual_account_retest"
+      ],
+      "sha256": "d37059bce2fff9bdb1021a0492866885c64f0505d79886ad840597b9dcf6e9d2",
+      "reason": "Adds preference, alert and manual retest receipt tables and indexes without modifying existing billing or scheduling data."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/HealthRetest.vue",
+      "features": [
+        "manual_account_retest"
+      ],
+      "sha256": "e1c2d8271f97722ce6ccd2cf632518ee8c71003af336b8405a76458bcaace86f",
+      "reason": "Previews selected abnormal channels, requires separate previous-result review and cost confirmation and submits without replay."
+    },
+    {
+      "path": "frontend/src/features/sources/balances/__tests__/healthRetest.spec.ts",
+      "features": [
+        "manual_account_retest"
+      ],
+      "sha256": "c3ffc2b0dd72d8cb67c87814561f7dfd9395613d2edb09e329594b67b32d62ff",
+      "reason": "Previews selected abnormal channels, requires separate previous-result review and cost confirmation and submits without replay."
+    },
+    {
+      "path": "frontend/src/features/sources/notifications/BalanceForecast.vue",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "43936d49d5a2d5c7effe082c1c47fbea67e10c380e9fb012edd005660fecb451",
+      "reason": "Displays verified forecast coverage and consumption, validates opt-in thresholds and distinguishes missing or reserved funds."
+    },
+    {
+      "path": "frontend/src/features/sources/notifications/__tests__/BalanceForecast.spec.ts",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "204824d8bf6bbae4d27474d155793d7cabeec4b8a8e1ecd46ce8af3ef75f16c7",
+      "reason": "Displays verified forecast coverage and consumption, validates opt-in thresholds and distinguishes missing or reserved funds."
+    },
+    {
+      "path": "frontend/src/features/sources/notifications/__tests__/balanceMessage.spec.ts",
+      "features": [
+        "balance_forecast"
+      ],
+      "sha256": "5db097c83a449e73f1c1d951a70c723633fab710b9df7e63c746dca2d1070cc2",
+      "reason": "Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
     }
   ],
   "scope": [

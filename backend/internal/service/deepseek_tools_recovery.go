@@ -92,7 +92,8 @@ func (w *DeepSeekUsageRecovery) runOnce(ctx context.Context) {
 		if settlement.Result != nil && settlement.Result.Applied && usage != nil {
 			key := &APIKey{ID: cmd.APIKeyID, UserID: cmd.UserID, GroupID: usage.GroupID}
 			p := &postUsageBillingParams{
-				User: &User{ID: cmd.UserID}, APIKey: key,
+				DeductionKey: balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID),
+				User:         &User{ID: cmd.UserID}, APIKey: key,
 				Account: &Account{ID: cmd.AccountID, Platform: PlatformDeepseek, Type: cmd.AccountType},
 				Cost:    &CostBreakdown{TotalCost: usage.TotalCost, ActualCost: usage.ActualCost}, Platform: PlatformDeepseek,
 			}

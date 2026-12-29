@@ -143,8 +143,11 @@ async function visit(item: NotificationItem, origin: HTMLElement) {
     } else {
       // Let the router load the thread component under the current overlay.
       const path = notificationPath(item)
-      if (router.currentRoute.value.path !== path) await router.push(path)
-      if (controller.signal.aborted || router.currentRoute.value.path !== path) return
+      const arrived = () => path.includes('?')
+        ? router.currentRoute.value.fullPath === router.resolve(path).fullPath
+        : router.currentRoute.value.path === path
+      if (!arrived()) await router.push(path)
+      if (controller.signal.aborted || !arrived()) return
       opened.value = false
     }
     if (item.unread) void readNotification(item, true)
@@ -232,8 +235,8 @@ async function readAnnouncement(item?: UserAnnouncement, silent = false) {
         :aria-labelledby="`${id}-notifications`" :aria-busy="loading" class="message-panel">
         <ul v-if="items.length">
           <MessageRow v-for="item in items" :key="item.id" :unread="item.unread" :busy="writing || loading"
-            :icon="item.kind.startsWith('ticket_') ? 'chat' : 'document'" :date="item.created_at"
-            :target="item.target_id" :title="copyText(item.kind)" :opening="opening === item.id" @open="visit(item, $event)" @read="readNotification(item)">
+            :icon="item.kind.startsWith('balance_') || item.kind === 'wallet_eta' ? 'bell' : item.kind.startsWith('ticket_') ? 'chat' : 'document'" :date="item.created_at"
+            :target="item.kind.startsWith('balance_') ? undefined : item.target_id" :title="copyText(item.kind, { n: item.tier })" :opening="opening === item.id" @open="visit(item, $event)" @read="readNotification(item)">
             <InvoiceDownload v-if="item.kind === 'invoice_ready' && item.attachment"
               :invoice="{ id: item.target_id, status: 'issued', attachments: [item.attachment] }" :admin="false"
               class="message-download" @click="item.unread && readNotification(item, true)" />

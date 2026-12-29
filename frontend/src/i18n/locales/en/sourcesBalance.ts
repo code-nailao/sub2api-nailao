@@ -57,6 +57,8 @@ export default {
       "frequencyHint": "Shared channels receive one wallet alert. Recovery rearms the next low balance alert.",
       "more": "More settings",
       "recovery": "Also email when the balance recovers",
+      "runwayInbox": "Notify administrators of projected depletion",
+      "runwayHint": "Inbox only. Measured tiers are 60, 30, 20, 10 and 5 minutes. Only the most urgent tier is sent. Resets after a refill.",
       "recoveryHint": "Recovery requires two consecutive successful queries above the threshold.",
       "mailPreview": "Notification email",
       "preview": "Preview",

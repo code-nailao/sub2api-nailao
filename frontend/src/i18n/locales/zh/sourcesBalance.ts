@@ -57,6 +57,8 @@ export default {
       "frequencyHint": "同一个钱包合并提醒，余额恢复后再次不足才重新发送。",
       "more": "更多设置",
       "recovery": "余额恢复后也发送邮件",
+      "runwayInbox": "预计耗尽时通知管理员",
+      "runwayHint": "仅站内消息。实测预计剩余 60、30、20、10、5 分钟，跨档只提醒最紧急的一档。余额回升后重置。",
       "recoveryHint": "连续两次成功查询高于门槛后确认恢复。",
       "mailPreview": "通知邮件",
       "preview": "查看预览",

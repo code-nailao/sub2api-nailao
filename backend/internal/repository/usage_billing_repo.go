@@ -228,11 +228,13 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 			return err
 		}
 	} else if cmd.BalanceCost > 0 {
-		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
+		snapshot, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
 		}
+		newBalance := snapshot.Balance.InexactFloat64()
 		result.NewBalance = &newBalance
+		result.Settlement = &snapshot
 		result.BalanceOverdrafted = !sufficient
 	}
 
@@ -297,20 +299,20 @@ func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscrip
 	return service.ErrSubscriptionNotFound
 }
 
-func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (float64, bool, error) {
-	var newBalance float64
+func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (service.UsageBalanceSettlement, bool, error) {
+	snapshot := service.UsageBalanceSettlement{Amount: amount}
 	err := tx.QueryRowContext(ctx, `
 		UPDATE users
 		SET balance = balance - $1,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL AND balance >= $1
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+		RETURNING balance, COALESCE(frozen_balance, 0), total_recharged
+	`, amount, userID).Scan(&snapshot.Balance, &snapshot.Frozen, &snapshot.TotalRecharged)
 	if err == nil {
-		return newBalance, true, nil
+		return snapshot, true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, false, err
+		return snapshot, false, err
 	}
 
 	err = tx.QueryRowContext(ctx, `
@@ -318,15 +320,15 @@ func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, am
 		SET balance = balance - $1,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+		RETURNING balance, COALESCE(frozen_balance, 0), total_recharged
+	`, amount, userID).Scan(&snapshot.Balance, &snapshot.Frozen, &snapshot.TotalRecharged)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, service.ErrUserNotFound
+		return snapshot, false, service.ErrUserNotFound
 	}
 	if err != nil {
-		return 0, false, err
+		return snapshot, false, err
 	}
-	return newBalance, false, nil
+	return snapshot, false, nil
 }
 
 func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {

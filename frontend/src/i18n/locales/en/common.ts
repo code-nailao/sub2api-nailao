@@ -229,6 +229,8 @@ export default {
     affiliateInviteRecords: 'Invite Records',
     affiliateRebateRecords: 'Rebate Records',
     affiliateTransferRecords: 'Transfer Records',
+    notificationTab: 'Notifications',
+    balanceAlerts: 'Balance alerts',
     profile: 'Profile',
     users: 'Users',
     groups: 'Groups',

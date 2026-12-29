@@ -33,6 +33,7 @@
 - [TEAMS.md](TEAMS.md) 介绍控制台协作、角色与邀请、共享钱包、站管和参考差异。[TEAM-KEYS.md](TEAM-KEYS.md) 说明团队密钥、协议准入、预占及结算。
 - [THEME-PREFERENCES.md](THEME-PREFERENCES.md)：站点主题预设、中性色、账号偏好与侧栏排序。
 - [ACCOUNT-PROBES.md](ACCOUNT-PROBES.md)：账号指标、全局默认与批量计划、题库和隔离保底。
+- [BALANCE-FORECAST.md](BALANCE-FORECAST.md) 说明个人余额与上游钱包的耗尽预测、站内提醒和管理员手动复测。
 - [UPSTREAM-BALANCE.md](UPSTREAM-BALANCE.md)：用个人访问令牌查询上游账号余额。
 - [UPSTREAM-DIFF.md](UPSTREAM-DIFF.md)：全仓与原版的路径对照方法。
 - [WORKSPACE.md](WORKSPACE.md)：分支、工作区与文档分工。

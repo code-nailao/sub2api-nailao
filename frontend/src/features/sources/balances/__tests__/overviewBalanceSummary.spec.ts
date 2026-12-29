@@ -26,6 +26,12 @@ describe('overview balance snapshot freshness', () => {
     expect(snapshot.balance?.stale).toBe(false)
   })
 
+  it('distinguishes an active probe from an expired balance', () => {
+    const row = wallet({ status: 'querying' })
+    expect(overviewBalanceSummary(row, checkedTime)).toMatchObject({ querying: true, stale: false })
+    expect(overviewBalanceSummary(row, checkedTime + 16 * 60_000)).toMatchObject({ querying: true, stale: true })
+  })
+
   it('honors the stale flag even before the clock reaches the expiry', () => {
     expect(overviewBalanceSummary(wallet({ stale: true }), checkedTime)).toMatchObject({
       status: 'ready', stale: true, balance: { remaining: retainedAmount }

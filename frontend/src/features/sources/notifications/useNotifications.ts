@@ -4,6 +4,12 @@ import { notificationsAPI, type NotificationItem, type NotificationScope } from 
 
 export function notificationPath({ kind, target_id: id }: NotificationItem) {
   switch (kind) {
+    case 'wallet_eta':
+      return '/admin/upstream-balances'
+    case 'balance_exhausted':
+    case 'balance_low':
+    case 'balance_eta':
+      return '/profile?tab=notifications'
     case 'ticket_new':
     case 'ticket_reply':
       return `/admin/tickets/${id}`

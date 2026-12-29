@@ -42,7 +42,7 @@ let selection = 0
 let controller: AbortController | undefined
 
 function project(wallet: ManagedWallet): ManagedWallet {
-  return { id: wallet.id, revision: wallet.revision, name: wallet.name, provider: wallet.provider,
+  return { id: wallet.id, revision: wallet.revision, runway_inbox: wallet.runway_inbox, name: wallet.name, provider: wallet.provider,
     representative_id: wallet.representative_id, source_id: wallet.source_id || '',
     alert: { ...wallet.alert, recipients: [...(wallet.alert.recipients ?? [])] } }
 }
@@ -95,10 +95,11 @@ const canSave = computed(() => {
   // or implicitly confirm a changed channel identity.
   const oldRule = originalWallet.value?.alert
   const needsConfirmation = queryNeedsRebind.value || memberNeedsConfirmation.value
-  if (topologyUnchanged.value && !wallet.alert.enabled && !explicitConfirmation.value && (!needsConfirmation || oldRule?.enabled)) return true
+  const addingRunway = wallet.runway_inbox && !originalWallet.value?.runway_inbox
+  if (topologyUnchanged.value && !wallet.alert.enabled && !addingRunway && !explicitConfirmation.value && (!needsConfirmation || oldRule?.enabled || originalWallet.value?.runway_inbox)) return true
   if (members.value.length > 1 && !confirmed.value || needsConfirmation && !explicitConfirmation.value) return false
   const changedThreshold = wallet.alert.enabled && (!oldRule?.enabled || wallet.alert.threshold !== oldRule.threshold || wallet.alert.unit !== oldRule.unit)
-  if ((!wallet.id || !topologyUnchanged.value || explicitConfirmation.value || changedThreshold) && !verifiedBalance.value) return false
+  if ((!wallet.id || !topologyUnchanged.value || explicitConfirmation.value || changedThreshold || addingRunway) && !verifiedBalance.value) return false
   return !wallet.alert.enabled || !unitMismatch.value && wallet.alert.threshold.trim() !== ''
 })
 
@@ -338,6 +339,10 @@ async function queryChanged(summary: AccountBalance) {
       <section v-if="active === 'alerts' && draft && !settingsReadFailed" id="wallet-panel-alerts" role="tabpanel" aria-labelledby="wallet-tab-alerts" class="space-y-5">
         <div v-if="unitMismatch" role="alert" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"><p>{{ label('unitChanged') }}</p><button type="button" class="mt-2 min-h-10 underline" @click="draft.alert.unit = walletBalance?.unit || ''; draft.alert.threshold = ''; preview = undefined">{{ label('useCurrentUnit', { unit: walletBalance?.unit }) }}</button></div>
         <label class="flex min-h-11 items-center justify-between gap-4"><span><span class="block text-sm font-medium text-gray-900 dark:text-white">{{ label('enable') }}</span><span class="mt-1 block text-xs text-gray-500">{{ label('enableHint') }}</span></span><Toggle v-model="draft.alert.enabled" :disabled="saving || !draft.alert.enabled && !walletBalance?.unit" :aria-label="label('enable')" /></label>
+        <label class="flex min-h-11 items-center justify-between gap-4">
+          <span class="text-sm font-medium">{{ label('runwayInbox') }}<span class="mt-1 block text-xs font-normal text-muted">{{ label('runwayHint') }}</span></span>
+          <Toggle :model-value="!!draft.runway_inbox" :disabled="saving || (!draft.runway_inbox && !verifiedBalance)" :aria-label="label('runwayInbox')" @update:model-value="draft.runway_inbox = $event" />
+        </label>
         <p v-if="!walletBalance?.unit" class="text-xs text-gray-500">{{ label('queryBeforeAlerts') }} <button type="button" class="min-h-10 text-primary-600 underline" @click="active = 'query'">{{ t('sourcesBalance.queryOnce') }}</button></p>
         <fieldset :disabled="!draft.alert.enabled || saving" class="space-y-5 disabled:opacity-50">
           <label class="block text-sm font-medium text-gray-800 dark:text-gray-200">{{ label('threshold') }}<div class="mt-2 flex min-h-11 items-center overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600"><span class="whitespace-nowrap border-r border-gray-200 px-3 text-xs font-normal text-gray-500 dark:border-dark-600">{{ label('balanceBelow') }}</span><input :value="draft.alert.threshold" type="number" min="0" step="any" inputmode="decimal" class="w-full min-w-0 bg-transparent px-3 py-2 text-base tabular-nums outline-offset-2" @input="draft.alert.threshold = ($event.target as HTMLInputElement).value; preview = undefined" /><span class="shrink-0 whitespace-nowrap px-3 text-xs font-normal text-gray-500">{{ draft.alert.unit || label('unitPending') }}</span></div><span class="mt-2 block text-xs font-normal text-gray-500">{{ label('unitHint') }}</span></label>
