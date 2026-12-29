@@ -65,6 +65,26 @@ func TestAccountHandlerProbeUpstreamBillingBatchValidatesIDs(t *testing.T) {
 	}
 }
 
+func TestAccountHandlerProbeUpstreamBillingBatchSizeBoundary(t *testing.T) {
+	router := setupUpstreamBillingProbeRouter()
+	ids := make([]int64, 21)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	for _, tc := range []struct{ size, want int }{
+		{20, http.StatusOK},
+		{21, http.StatusBadRequest},
+	} {
+		body, err := json.Marshal(upstreamBillingProbeBatchRequest{AccountIDs: ids[:tc.size]})
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/admin/accounts/upstream-billing-probe/batch", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(recorder, request)
+		require.Equal(t, tc.want, recorder.Code, "batch size %d", tc.size)
+	}
+}
+
 func TestAccountHandlerSetUpstreamBillingProbeEnabledRejectsInvalidID(t *testing.T) {
 	router := setupUpstreamBillingProbeRouter()
 	recorder := httptest.NewRecorder()

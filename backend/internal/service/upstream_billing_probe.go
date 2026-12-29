@@ -44,8 +44,8 @@ const (
 	upstreamBillingProbeCycleInterval          = time.Minute
 	upstreamBillingProbeRequestTimeout         = 10 * time.Second
 	upstreamBillingProbeMaxBodyBytes           = 64 * 1024
-	upstreamBillingProbeMaxPerCycle            = 20
-	upstreamBillingProbeConcurrency            = 4
+	upstreamBillingProbeMaxPerCycle            = 100
+	upstreamBillingProbeConcurrency            = 50
 	upstreamBillingProbeMaxDelay               = 24 * time.Hour
 	// unsupported 账号的重探间隔倍数：上游不是 sub2api 中转就不会突然长出
 	// /v1/sub2api/billing，按常规 interval 重排只会持续占满每周期
@@ -56,8 +56,8 @@ const (
 	upstreamBillingProbeLeaderLockTTL          = 2 * time.Minute
 )
 
-// UpstreamBillingProbeMaxBatchSize limits one manual batch and one runner cycle.
-const UpstreamBillingProbeMaxBatchSize = upstreamBillingProbeMaxPerCycle
+// UpstreamBillingProbeMaxBatchSize is the manual API limit, independent of the scheduler.
+const UpstreamBillingProbeMaxBatchSize = 20
 
 // upstreamBillingRateSyncMaxMultiplier bounds the value the automatic
 // write-back may push into accounts.rate_multiplier.
@@ -531,8 +531,8 @@ func (s *UpstreamBillingProbeService) probeAccountWithMode(ctx context.Context, 
 
 // ProbeAccounts performs a bounded manual batch with the same concurrency limit as the runner.
 func (s *UpstreamBillingProbeService) ProbeAccounts(ctx context.Context, accountIDs []int64) []UpstreamBillingProbeResult {
-	if len(accountIDs) > upstreamBillingProbeMaxPerCycle {
-		accountIDs = accountIDs[:upstreamBillingProbeMaxPerCycle]
+	if len(accountIDs) > UpstreamBillingProbeMaxBatchSize {
+		accountIDs = accountIDs[:UpstreamBillingProbeMaxBatchSize]
 	}
 	results := make([]UpstreamBillingProbeResult, len(accountIDs))
 	if s == nil || s.accountRepo == nil {
