@@ -39,12 +39,12 @@ func videoFixture(t *testing.T) *canvasVideoFixture {
 	}
 	f.all = []StudioGroup{
 		{ID: 26, Name: "Both", Platform: "grok", AllowImages: true, Status: "active"},
-		{ID: 27, Name: "Video", Platform: "composite", Status: "active"},
+		{ID: 27, AllowImages: true, Name: "Video", Platform: "composite", Status: "active"},
 		{ID: 28, Name: "Image", Platform: "openai", AllowImages: true, Status: "active"},
-		{ID: 29, Name: "Disabled", Platform: "grok", Status: "inactive"},
-		{ID: 30, Name: "Engine", Platform: "grok", Status: "active"},
-		{ID: 31, Name: "Hidden", Platform: "grok", Status: "active"},
-		{ID: 32, Name: "Unregistered", Platform: "grok", Status: "active"},
+		{ID: 29, AllowImages: true, Name: "Disabled", Platform: "grok", Status: "inactive"},
+		{ID: 30, AllowImages: true, Name: "Engine", Platform: "grok", Status: "active"},
+		{ID: 31, AllowImages: true, Name: "Hidden", Platform: "grok", Status: "active"},
+		{ID: 32, AllowImages: true, Name: "Unregistered", Platform: "grok", Status: "active"},
 	}
 	f.available = slices.Delete(slices.Clone(f.all), 5, 6)
 	f.AuthClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -137,6 +137,9 @@ func TestCanvasVideoRegistrationAndGuideIsolation(t *testing.T) {
 	} {
 		f.call(t, "PUT", videoRegistryPath, invalid, 400)
 	}
+	f.all[1].AllowImages = false
+	f.call(t, "PUT", videoRegistryPath, videoRegistration, 400)
+	f.all[1].AllowImages = true
 	f.call(t, "PUT", videoRegistryPath, videoRegistration, 200)
 	f.call(t, "PUT", videoRegistryPath, `{"revision":0,"groups":[]}`, 409)
 	f.call(t, "PUT", displayPath, `{"revision":1,"order":[27,26],"descriptions":[{"group_id":27,"text":"Video only"}]}`, 200)
@@ -276,6 +279,12 @@ func TestCanvasVideoAuthorizationAndOriginalKey(t *testing.T) {
 	f.keys[0].ExpiresAt = &past
 	f.call(t, "POST", path, restore, 403)
 	f.keys[0].ExpiresAt = nil
+	f.available[0].AllowImages = false
+	f.call(t, "POST", path, `{"group_id":26,"media_type":"video","key_id":45}`, 403)
+	if raw := f.call(t, "GET", "/api/canvas/guide", "", 200); strings.Contains(raw, "Both") {
+		t.Fatal("group without generation permission was offered")
+	}
+	f.available[0].AllowImages = true
 	f.available[0].Platform = "gemini"
 	f.call(t, "POST", path, restore, 403)
 	f.available[0].Platform = "grok"

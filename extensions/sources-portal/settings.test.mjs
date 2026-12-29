@@ -155,7 +155,7 @@ test('resetting description retains manual order, and a conflict keeps the draft
 
 
 const videoRows = [
-  { group_id: 50, name: 'Video only', video_eligible: true, video_models: ['video-a'], blockers: ['image_generation_disabled'] },
+  { group_id: 50, name: 'Video only', video_eligible: true, video_models: ['video-a'], enabled: false, blockers: [] },
   { group_id: 60, name: 'Both', enabled: true, models: ['image'], video_eligible: true, video_models: ['video-b'], blockers: [] },
   { group_id: 70, name: 'Unregistered', video_eligible: true, video_models: [], blockers: [] },
 ];

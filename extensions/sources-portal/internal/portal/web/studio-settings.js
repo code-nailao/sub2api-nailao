@@ -458,7 +458,7 @@ export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
 // Only an explicit model selection enables a group for video. Image settings
 // and custom API addresses belong to the separate image registry editor.
 function openVideoSettings(isCurrent, onSaved) {
-  const view = openDialog("视频分组设置", "为已接入视频接口的分组选择可用模型。取消全部模型后，该分组将从画布的视频列表中隐藏。");
+  const view = openDialog("视频分组设置", "选择分组支持的视频模型，取消全部模型即可隐藏该组。主站需开启「允许图片生成」才能提交视频。");
   const list = el("ul", { class: "portal-rows" });
   const messages = {
     invalid_studio_registry: "分组或模型已变化，请重新加载后再试。",

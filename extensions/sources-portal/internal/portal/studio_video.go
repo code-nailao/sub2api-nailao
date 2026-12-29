@@ -42,8 +42,10 @@ func studioVideoGroups(in []StudioVideoGroup) ([]StudioVideoGroup, error) {
 	return out, nil
 }
 
-func (s *StudioService) videoEligible(id int64, status, platform string) bool {
-	return id > 0 && id < studioReservedGroupID && status == "active" &&
+// Main checks its shared image-generation permission on video creation too.
+// A video-only registration needs that permission, but no image registration.
+func (s *StudioService) videoEligible(id int64, status, platform string, allowGeneration bool) bool {
+	return allowGeneration && id > 0 && id < studioReservedGroupID && status == "active" &&
 		(platform == "grok" || platform == "composite") && !s.mediaEngineGroup(id)
 }
 
@@ -73,7 +75,7 @@ func (s *Server) saveCanvasVideoGroups(w http.ResponseWriter, r *http.Request) {
 		}
 		eligible := make(map[int64]bool, len(mainGroups))
 		for _, g := range mainGroups {
-			eligible[g.ID] = s.Studio.videoEligible(g.ID, g.Status, g.Platform)
+			eligible[g.ID] = s.Studio.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages)
 		}
 		for _, g := range groups {
 			if !eligible[g.GroupID] {

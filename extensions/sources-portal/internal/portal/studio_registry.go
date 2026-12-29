@@ -298,7 +298,7 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 		listed[g.ID] = true
 		out := row(g.ID)
 		out.Name, out.Platform = g.Name, g.Platform
-		out.VideoEligible = s.CanvasURL != "" && s.Studio.videoEligible(g.ID, g.Status, g.Platform)
+		out.VideoEligible = s.CanvasURL != "" && s.Studio.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages)
 		out.Description, out.DisplayDescription = g.Description, state.DisplayDescriptions[g.ID]
 		if g.Status != "active" {
 			out.Blockers = append(out.Blockers, "group_inactive")

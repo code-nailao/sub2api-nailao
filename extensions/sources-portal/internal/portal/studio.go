@@ -218,7 +218,7 @@ func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, st
 				break
 			}
 		}
-		if canvas && st.videoEligible(g.ID, g.Status, g.Platform) {
+		if canvas && st.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages) {
 			for _, v := range state.VideoGroups {
 				if v.GroupID == g.ID {
 					videos.Groups = append(videos.Groups, g)
