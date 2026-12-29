@@ -26,7 +26,7 @@ export function timeoutHint(locale: string, row?: ProbeRun) {
 
 // Do not render arbitrary upstream messages, payloads, IDs or unrecognized codes.
 const reasons = {
-  not_sent: ['请求发送前已取消', 'Canceled before dispatch'],
+  not_sent: ['请求未发出，本次不重试', 'Request not sent. No retry.'],
   terminal_status_conflict: ['结束事件与响应状态冲突', 'Terminal event conflicts with response status'],
   response_failed: ['上游返回失败事件', 'Upstream returned a failed event'],
   upstream_error: ['上游在流中报告错误', 'Upstream stream error'],

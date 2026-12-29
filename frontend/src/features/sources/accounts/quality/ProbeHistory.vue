@@ -92,7 +92,7 @@ function ms(value: number | null) {
                 <div><dt>{{ tr('actualModel') }}</dt><dd>{{ row.actual_model || '—' }}</dd></div>
                 <div><dt>{{ tr('format') }}</dt><dd>{{ row.format || '—' }}</dd></div>
                 <div><dt>{{ tr('ttft') }}</dt><dd>{{ ms(row.first_token_ms) }}</dd></div>
-                <div><dt>{{ tr('duration') }}</dt><dd>{{ ms(row.duration_ms) }}</dd></div>
+                <div><dt>{{ tr('duration') }}</dt><dd>{{ row.duration_ms === 0 ? '< 1 ms' : ms(row.duration_ms) }}</dd></div>
               </dl>
               <div class="space-y-1 border-t border-default pt-3">
                 <p class="text-xs leading-5 text-muted">
