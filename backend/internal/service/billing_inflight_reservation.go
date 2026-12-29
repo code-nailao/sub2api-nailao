@@ -430,6 +430,8 @@ type InflightEstimateRequest struct {
 	ReasoningEffort string
 	// Units 按次/按张数量（<=0 视为 1）。
 	Units int
+	// ImagePricing carries only request-side image price conditions.
+	ImagePricing SourcesImagePricingRequest
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
 	SearchCalls int
 	// 视频：分辨率与时长（秒）。
@@ -733,7 +735,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 	switch req.Kind {
 	case InflightEstimateImage:
 		if perRequestMode {
-			cost = maxPerRequestPrice(resolved) * float64(units) * imageRate
+			cost = req.ImagePricing.reservedPrice(resolved) * float64(units) * imageRate
 		}
 		if d.billing != nil {
 			cfgImg := imagePriceConfigFromAPIKey(apiKey)

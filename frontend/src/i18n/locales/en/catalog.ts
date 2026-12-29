@@ -204,6 +204,7 @@ export default {
       unitPerMillionNeutral: '/ 1M tokens',
       creditUnitPerMillion: 'Balance credits / 1M tokens',
       perUnitRequest: '/ request',
+      imageLargeSize: '4K or long edge over 2560 px (takes priority)',
       perUnitImage: '/ image',
       perRequest: 'Per request',
       perImage: 'Per image'

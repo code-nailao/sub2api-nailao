@@ -369,6 +369,37 @@ describe('shared PlazaModelTable', () => {
     expect(wrapper.get('tbody').text()).toContain('按图片计费')
   })
 
+  it('shows effective image prices in priority order, combines equal quality prices and preserves the base', async () => {
+    const target = model({
+      pricing: pricing({
+        billing_mode: 'image', per_request_price: 1,
+        intervals: ['quality=max', 'quality=high', 'quality=xhigh', 'size>2560', '4K', 'quality=other'].map(
+          (tier_label, index) => interval({ tier_label, per_request_price: [3, 2, 2, 4, 5, 6][index] }),
+        ),
+      }),
+      official_pricing: null,
+    })
+    const wrapper = mount(PlazaModelTable, {
+      props: {
+        rows: buildPlazaRows([group({
+          models: [target], image_rate_independent: true, image_rate_multiplier: 2,
+        })], 'all'),
+      },
+    })
+    const lines = () => wrapper.get('tbody td[colspan="4"]').findAll('div').map(div => div.text())
+    expect(lines()).toEqual([
+      '$2/ 张', '指定 4K 或长边超过 2560 像素（优先）$8 / 张', 'quality=high / xhigh$4 / 张', 'quality=max$6 / 张',
+    ])
+    await wrapper.setProps({ rows: buildPlazaRows([group({
+      user_rate_multiplier: 0.25, models: [target],
+    })], 'all') })
+    expect(lines()[2]).toContain('$0.5 / 张')
+    await wrapper.setProps({ rows: buildPlazaRows([group({
+      platform: 'gemini', models: [{ ...target, platform: 'gemini' }],
+    })], 'all') })
+    expect(lines()).toHaveLength(1)
+  })
+
   it('emits the selected group and closes the dropdown, then hides group controls in single-group mode', async () => {
     const wrapper = mount(PlazaModelTable, { props: { rows: groupedRows(), showGroups: true } })
     const details = wrapper.get<HTMLDetailsElement>('details')

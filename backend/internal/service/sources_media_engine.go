@@ -353,7 +353,18 @@ func (s *SourcesMediaEngine) quote(ctx context.Context, key *APIKey, a *Account,
 	if explicit == nil && !apiKeyHasConfiguredImagePrice(freshKey, r.Size) && legacy != r.Model && s.gateway.resolveOpenAIChannelPricing(ctx, legacy, freshKey) != nil {
 		priceModel = legacy
 	}
-	cost := s.gateway.calculateOpenAIImageCost(ctx, priceModel, freshKey, &OpenAIForwardResult{ImageCount: 1, ImageSize: r.Size}, rate)
+	result := &OpenAIForwardResult{ImageCount: 1, ImageSize: r.Size}
+	if explicit != nil && explicit.Mode == BillingModeImage && a.Platform == PlatformOpenAI {
+		// The native request forwards size unchanged and sets output_resolution
+		// to the frozen tier. A wide image may still have a legacy 2K tier.
+		result.ImagePricing = SourcesImagePricingRequest{Quality: r.Quality, Explicit4K: r.Size == ImageBillingSize4K}
+		if raw := r.fields["size"]; raw != nil {
+			if err := json.Unmarshal(raw, &result.ImagePricing.Size); err != nil {
+				return nil, err
+			}
+		}
+	}
+	cost := s.gateway.calculateOpenAIImageCost(ctx, priceModel, freshKey, result, rate)
 	if explicit == nil && priceModel == r.Model && !apiKeyHasConfiguredImagePrice(freshKey, r.Size) && isSourcesMediaEnginePriceModel(s.ns, legacy) {
 		// Retained media engine per-image contract, only when no native configured price applies.
 		unit := .03

@@ -187,6 +187,7 @@ export default {
       inclusive: '(inclusive)',
       addInterval: 'Add Interval',
       requestTiers: 'Request Tiers',
+      imageConditionsHint: 'Set a per-image price for each condition in a separate row. size>2560 (4K or a requested long edge over 2560 px) takes priority over quality=high, quality=xhigh and quality=max. Only one price applies. Other requests use the resolution or default price.',
       imageTiers: 'Image Tiers (Per Request)',
       videoTiers: 'Video Resolution Tiers (Per Second)',
       addTier: 'Add Tier',

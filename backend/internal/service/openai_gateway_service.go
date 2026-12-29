@@ -316,6 +316,7 @@ type OpenAIForwardResult struct {
 	ImageCount            int
 	// ImageEndpoint gates group image_count_billing to dedicated image endpoints.
 	ImageEndpoint            bool
+	ImagePricing             SourcesImagePricingRequest
 	ImageSize                string
 	ImageInputSize           string
 	ImageOutputSize          string

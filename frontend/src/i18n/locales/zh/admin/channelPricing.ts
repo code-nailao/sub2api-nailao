@@ -187,6 +187,7 @@ export default {
       inclusive: '（含）',
       addInterval: '添加区间',
       requestTiers: '按次计费层级',
+      imageConditionsHint: '每个条件单独添加一行，填写每张单价。size>2560（请求指定 4K 或长边超过 2560 像素）优先于 quality=high、quality=xhigh、quality=max。只取一个价格，未命中时沿用分辨率或默认价。',
       imageTiers: '图片计费层级（按次）',
       videoTiers: '视频分辨率层级（按秒）',
       addTier: '添加层级',
