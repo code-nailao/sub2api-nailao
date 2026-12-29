@@ -29,7 +29,7 @@ func (s *OpenAIGatewayService) forwardWithDeepSeekTools(ctx context.Context, c *
 	previous, _ := c.Get(OpsUpstreamErrorsKey)
 	priorEvents, _ := previous.([]*OpsUpstreamErrorEvent)
 	result, next, handled, err := s.tryForwardDeepSeekTools(ctx, c, account, body, protocol, defaultModel)
-	if !handled || err == nil || (result != nil && (len(result.DeepSeekModelTurns) > 0 || result.DeepSeekTools == nil || result.DeepSeekTools.Cost() > 0)) {
+	if !handled || err == nil || (result != nil && ((result.Stream && c.Writer.Written()) || len(result.DeepSeekModelTurns) > 0 || result.DeepSeekTools == nil || result.DeepSeekTools.Cost() > 0)) {
 		return result, next, handled, err
 	}
 	var failover *UpstreamFailoverError

@@ -16,9 +16,9 @@ beforeEach(() => {
   mocks.list.mockResolvedValue(response)
   mocks.update.mockResolvedValue(undefined)
 })
-async function openDialog() {
+async function openDialog(originalRate = 0.5) {
   const wrapper = mount(UserAllowedGroupsModal, {
-    props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: [7], group_rates: { 7: 0.5 } } as AdminUser },
+    props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: [7], group_rates: { 7: originalRate } } as AdminUser },
     global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, PlatformIcon: true } }
   })
   await wrapper.setProps({ show: true })
@@ -67,5 +67,31 @@ describe('UserAllowedGroupsModal load readiness', () => {
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledWith(1, { allowed_groups: [7], restrict_public_groups: false, group_rates: { 7: 0.5 } })
     expect(wrapper.emitted('success')).toHaveLength(1)
+  })
+})
+
+describe('personal group rate precision', () => {
+  it.each(['-1', '0', '0.00001', '1.00001', '1.00000000000000000001', '1000000'])('rejects %s before submitting grants or rates', async value => {
+    const wrapper = await openDialog()
+    await flushPromises()
+    await wrapper.get('input[type=number]').setValue(value)
+    await wrapper.get('button.btn-primary').trigger('click')
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it.each([['0.3333', 0.3333], ['0.0001', 0.0001], ['0.375000', 0.375], ['999999.9999', 999999.9999], ['', null]])(
+    'submits valid input or an explicit clear %s', async (value, expected) => {
+      const wrapper = await openDialog()
+      await flushPromises()
+      await wrapper.get('input[type=number]').setValue(value)
+      await wrapper.get('button.btn-primary').trigger('click')
+      expect(mocks.update).toHaveBeenCalledWith(1, expect.objectContaining({ group_rates: { 7: expected } }))
+    }
+  )
+  it('omits an unchanged legacy zero in an unrelated edit', async () => {
+    const wrapper = await openDialog(0)
+    await flushPromises()
+    await wrapper.get('button.btn-primary').trigger('click')
+    expect(mocks.update).toHaveBeenCalledWith(1, expect.objectContaining({ group_rates: undefined }))
   })
 })

@@ -202,6 +202,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		WithGroup(func(q *dbent.GroupQuery) {
 			q.Select(
 				group.FieldID,
+				group.FieldUpdatedAt,
 				group.FieldName,
 				group.FieldPlatform,
 				group.FieldIsExclusive,

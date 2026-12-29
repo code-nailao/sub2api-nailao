@@ -24,6 +24,18 @@ func usageBillingSnapshotForUser(snapshot *service.UsageBillingSnapshot) any {
 		tools := map[string]any{"search_count": u.SearchCount, "fetch_count": u.FetchCount,
 			"search_price_per_call": u.SearchPrice, "fetch_price_per_call": u.FetchPrice,
 			"standalone": u.Standalone}
+		if u.RateMultiplier != nil {
+			tools["rate_multiplier"] = *u.RateMultiplier
+			if u.SearchPricePer1K != nil && u.FetchPricePer1K != nil {
+				tools["search_price_per_1k"] = *u.SearchPricePer1K
+				tools["fetch_price_per_1k"] = *u.FetchPricePer1K
+			}
+			if u.ActualCost != nil {
+				tools["actual_cost"] = *u.ActualCost
+			} else {
+				tools["actual_cost"] = u.Cost()
+			}
+		}
 		// The document and speech tools appear only on their own receipts.
 		for _, item := range []struct {
 			unitsKey, priceKey string

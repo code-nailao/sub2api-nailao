@@ -13,16 +13,29 @@
           {{ t('modelPlaza.tools.count', { count: rows.length }) }}
         </span>
       </div>
-      <p class="text-xs leading-5 text-default">{{ t('modelPlaza.tools.apiHint') }}</p>
-      <p class="text-xs leading-5 text-default">{{ t('modelPlaza.tools.fixedPriceHint') }}</p>
+      <dl class="grid min-w-0 gap-x-3 gap-y-1 text-xs leading-5 text-default sm:grid-cols-[max-content_minmax(0,1fr)]">
+        <dt class="font-medium text-highlighted">{{ t('modelPlaza.tools.apiTitle') }}</dt>
+        <dd>{{ t('modelPlaza.tools.apiHint') }}</dd>
+        <dt class="font-medium text-highlighted">{{ t('modelPlaza.tools.billingTitle') }}</dt>
+        <dd>{{ t('modelPlaza.tools.rateHint') }}</dd>
+      </dl>
     </header>
     <div class="min-w-0 md:overflow-x-auto">
       <table class="block w-full text-left text-sm md:table">
-        <thead class="hidden bg-muted text-xs text-muted md:table-header-group">
-          <tr>
-            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.tool') }}</th>
-            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.price') }}</th>
-            <th scope="col" class="px-5 py-3 font-medium">{{ t('modelPlaza.tools.group') }}</th>
+        <thead class="block bg-muted text-xs text-muted md:table-header-group">
+          <tr class="block md:table-row">
+            <th scope="col" class="block px-4 font-medium md:table-cell md:px-5">
+              <div class="flex items-center">
+                {{ t('modelPlaza.tools.tool') }}
+                <PlazaMenu :label="t('modelPlaza.tools.idHelp')" :hint="t('modelPlaza.tools.idHint')">
+                  <template #trigger>
+                    <span aria-hidden="true" class="inline-flex size-4 items-center justify-center rounded-full border border-current font-semibold">?</span>
+                  </template>
+                </PlazaMenu>
+              </div>
+            </th>
+            <th scope="col" class="hidden px-5 py-3 font-medium md:table-cell">{{ t('modelPlaza.tools.price') }}</th>
+            <th scope="col" class="hidden px-5 py-3 font-medium md:table-cell">{{ t('modelPlaza.tools.group') }}</th>
           </tr>
         </thead>
         <tbody class="block divide-y divide-default md:table-row-group">
@@ -47,6 +60,9 @@
                 <span class="block text-xs text-muted md:hidden">{{ t('modelPlaza.tools.price') }}</span>
                 <span class="whitespace-nowrap font-mono font-semibold">{{ formatPlazaToolPrice(row.pricing.price) }}</span>
                 <span class="ml-1 whitespace-nowrap text-xs text-muted">{{ t(`modelPlaza.tools.units.${row.pricing.unit}`) }}</span>
+                <span v-if="row.pricing.base_price != null" class="block text-xs text-muted">
+                  {{ formatPlazaToolPrice(row.pricing.base_price) }} × {{ row.pricing.rate_multiplier }}
+                </span>
               </td>
               <td class="px-5 py-2">
                 <span class="block text-xs text-muted md:hidden">{{ t('modelPlaza.tools.group') }}</span>
@@ -77,6 +93,7 @@
 
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import PlazaMenu from './PlazaMenu.vue'
 import { translatePlazaTable, type PlazaTranslate } from './tableMessages'
 import { formatPlazaToolPrice, plazaToolCurl, plazaToolRequest, type PlazaToolRow } from './plazaTools'
 

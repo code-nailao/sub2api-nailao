@@ -321,7 +321,15 @@ func VerifiedRejectionStatus(resp *http.Response) int {
 	body, err := io.ReadAll(io.LimitReader(original, limit+1))
 	timer.Stop()
 	resp.Body = &rejectionReplayBody{Reader: io.MultiReader(bytes.NewReader(body), original), Closer: original}
-	if err != nil || len(body) > limit || !gjson.ValidBytes(body) || !uniqueRejectionJSON(body) {
+	if err != nil || len(body) > limit {
+		return 0
+	}
+	return verifiedRejectionBody(resp.StatusCode, body)
+}
+
+// Callers must separately establish that the entire response was read.
+func verifiedRejectionBody(status int, body []byte) int {
+	if !gjson.ValidBytes(body) || !uniqueRejectionJSON(body) {
 		return 0
 	}
 	root := gjson.ParseBytes(body)
@@ -363,14 +371,14 @@ func VerifiedRejectionStatus(resp *http.Response) int {
 		return safe
 	})
 	for _, path := range []string{"error.status", "error.status_code"} {
-		if v := root.Get(path); v.Exists() && (v.Type != gjson.Number || v.Float() != float64(resp.StatusCode)) {
+		if v := root.Get(path); v.Exists() && (v.Type != gjson.Number || v.Float() != float64(status)) {
 			safe = false
 		}
 	}
-	if !safe || !validRejectionSignal(e, resp.StatusCode) {
+	if !safe || !validRejectionSignal(e, status) {
 		return 0
 	}
-	return resp.StatusCode
+	return status
 }
 
 type rejectionReplayBody struct {

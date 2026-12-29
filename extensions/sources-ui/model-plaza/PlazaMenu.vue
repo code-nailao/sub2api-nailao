@@ -5,25 +5,60 @@
     :class="{ 'inline-mobile': inlineMobile }"
     @toggle.self="onToggle"
     @keydown="onKeydown"
+    @pointerenter="showHint"
+    @pointerleave="leaveHint"
   >
-    <summary ref="trigger" :title="label" :aria-label="label">
+    <summary
+      ref="trigger"
+      :title="hint ? undefined : label"
+      :aria-label="label"
+      :aria-describedby="hint ? hintId : undefined"
+      @click="pinHint"
+    >
       <slot name="trigger" />
     </summary>
     <div ref="panel" class="menu-panel">
-      <slot :close="close" />
+      <p v-if="hint" :id="hintId" class="p-1 text-left text-xs font-normal leading-5">{{ hint }}</p>
+      <slot v-else :close="close" />
     </div>
   </details>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, useId, watch } from 'vue'
 
-defineProps<{ label?: string; inlineMobile?: boolean }>()
+const props = defineProps<{ label?: string; inlineMobile?: boolean; hint?: string }>()
 
 const root = ref<HTMLDetailsElement | null>(null)
 const trigger = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 let listeners: AbortController | undefined
+const hintId = useId()
+let hovering = false
+let dismissTimer: ReturnType<typeof setTimeout> | undefined
+
+// Native summary activation covers touch, Enter and Space. A mouse can
+// preview the hint before clicking to keep it open.
+function showHint(event: PointerEvent) {
+  if (!props.hint || event.pointerType !== 'mouse' || !root.value) return
+  clearTimeout(dismissTimer)
+  if (root.value.open) return
+  hovering = true
+  root.value.open = true
+}
+
+function leaveHint() {
+  if (!hovering) return
+  clearTimeout(dismissTimer)
+  dismissTimer = setTimeout(() => close(false), 180)
+}
+
+function pinHint(event: MouseEvent) {
+  if (!hovering) return
+  event.preventDefault()
+  hovering = false
+  clearTimeout(dismissTimer)
+}
 
 // Fixed panels escape the table's horizontal scroll container, even on the last row.
 function position() {
@@ -62,6 +97,8 @@ function position() {
 }
 
 function close(restoreFocus = true) {
+  hovering = false
+  clearTimeout(dismissTimer)
   listeners?.abort()
   panel.value?.removeAttribute('popover')
   if (!root.value?.open) return
@@ -113,7 +150,11 @@ function onKeydown(event: KeyboardEvent) {
   buttons[next].focus()
 }
 
-onBeforeUnmount(() => listeners?.abort())
+watch(() => props.hint, position, { flush: 'post' })
+onBeforeUnmount(() => {
+  clearTimeout(dismissTimer)
+  listeners?.abort()
+})
 defineExpose({ close })
 </script>
 
@@ -134,6 +175,7 @@ summary {
   font-weight: 500;
 }
 summary::-webkit-details-marker { display: none; }
+summary[aria-describedby]:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 summary:hover, details[open] summary, .menu-panel :deep(button:hover) {
   background: var(--console-soft);
   color: var(--console-strong);

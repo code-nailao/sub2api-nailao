@@ -89,6 +89,7 @@ export default {
     usageToday: 'Today',
     usageYesterday: 'Yesterday',
     usageTotal: 'Total',
+    ratePrecision: 'Use a rate from 0.0001 to 999999.9999 with up to four decimal places. Each batch result must also meet these limits.',
     rateAndAccounts: '{rate}x rate · {count} accounts',
     accountsCount: '{count} accounts',
     platforms: {

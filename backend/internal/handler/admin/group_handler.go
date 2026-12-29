@@ -18,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 // GroupHandler handles admin group management
@@ -39,6 +40,26 @@ func (h *GroupHandler) GetLiveCapability(c *gin.Context) {
 		result["reason"] = err.Error()
 	}
 	response.Success(c, result)
+}
+
+// Reject precision that would already be lost during JSON -> float64
+// conversion. Trailing zeroes and equivalent exponent notation are valid.
+type groupRateNumber float64
+
+func (r *groupRateNumber) UnmarshalJSON(raw []byte) error {
+	n, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil {
+		return service.ErrInvalidGroupRate
+	}
+	if err := service.ValidateGroupRate(n); err != nil {
+		return err
+	}
+	exact, err := decimal.NewFromString(string(raw))
+	if err != nil || !exact.Equal(decimal.NewFromFloat(n)) {
+		return service.ErrInvalidGroupRate
+	}
+	*r = groupRateNumber(n)
+	return nil
 }
 
 type optionalLimitField struct {
@@ -199,7 +220,7 @@ type CreateGroupRequest struct {
 	Description                  string                        `json:"description"`
 	I18n                         service.GroupI18n             `json:"i18n"` // 名称与描述的界面语言译文
 	Platform                     string                        `json:"platform" binding:"omitempty,group_platform"`
-	RateMultiplier               float64                       `json:"rate_multiplier"`
+	RateMultiplier               groupRateNumber               `json:"rate_multiplier"`
 	IsExclusive                  bool                          `json:"is_exclusive"`
 	SubscriptionType             string                        `json:"subscription_type" binding:"omitempty,oneof=standard subscription"`
 	DailyLimitUSD                optionalLimitField            `json:"daily_limit_usd"`
@@ -284,7 +305,7 @@ type UpdateGroupRequest struct {
 	Description                  *string                        `json:"description"`
 	I18n                         *service.GroupI18n             `json:"i18n"` // 缺省不修改，传入则整体替换
 	Platform                     string                         `json:"platform" binding:"omitempty,group_platform"`
-	RateMultiplier               *float64                       `json:"rate_multiplier"`
+	RateMultiplier               *groupRateNumber               `json:"rate_multiplier"`
 	IsExclusive                  *bool                          `json:"is_exclusive"`
 	Status                       string                         `json:"status" binding:"omitempty,oneof=active inactive"`
 	SubscriptionType             string                         `json:"subscription_type" binding:"omitempty,oneof=standard subscription"`
@@ -699,7 +720,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		Description:                     req.Description,
 		I18n:                            req.I18n,
 		Platform:                        req.Platform,
-		RateMultiplier:                  req.RateMultiplier,
+		RateMultiplier:                  float64(req.RateMultiplier),
 		IsExclusive:                     req.IsExclusive,
 		SubscriptionType:                req.SubscriptionType,
 		DailyLimitUSD:                   req.DailyLimitUSD.ToServiceInput(),
@@ -855,7 +876,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		Description:                     req.Description,
 		I18n:                            req.I18n,
 		Platform:                        req.Platform,
-		RateMultiplier:                  req.RateMultiplier,
+		RateMultiplier:                  (*float64)(req.RateMultiplier),
 		IsExclusive:                     req.IsExclusive,
 		Status:                          req.Status,
 		SubscriptionType:                req.SubscriptionType,
@@ -1087,7 +1108,11 @@ func (h *GroupHandler) ClearGroupRateMultipliers(c *gin.Context) {
 
 // BatchSetGroupRateMultipliersRequest represents batch set rate multipliers request
 type BatchSetGroupRateMultipliersRequest struct {
-	Entries []service.GroupRateMultiplierInput `json:"entries" binding:"required"`
+	Entries []struct {
+		UserID         int64            `json:"user_id"`
+		RateMultiplier *groupRateNumber `json:"rate_multiplier"`
+		KeepExisting   bool             `json:"keep_existing"`
+	} `json:"entries" binding:"required"`
 }
 
 // BatchSetGroupRateMultipliers handles batch setting rate multipliers for a group
@@ -1108,7 +1133,18 @@ func (h *GroupHandler) BatchSetGroupRateMultipliers(c *gin.Context) {
 		return
 	}
 
-	if err := h.adminService.BatchSetGroupRateMultipliers(c.Request.Context(), groupID, req.Entries); err != nil {
+	entries := make([]service.GroupRateMultiplierInput, len(req.Entries))
+	for i, e := range req.Entries {
+		if e.KeepExisting == (e.RateMultiplier != nil) {
+			response.BadRequest(c, "provide either rate_multiplier or keep_existing")
+			return
+		}
+		entries[i] = service.GroupRateMultiplierInput{UserID: e.UserID, KeepExisting: e.KeepExisting}
+		if e.RateMultiplier != nil {
+			entries[i].RateMultiplier = float64(*e.RateMultiplier)
+		}
+	}
+	if err := h.adminService.BatchSetGroupRateMultipliers(c.Request.Context(), groupID, entries); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}

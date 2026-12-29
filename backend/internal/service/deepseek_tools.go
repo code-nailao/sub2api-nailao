@@ -24,39 +24,59 @@ const deepSeekToolResponseLimit = 4 << 20
 // DeepSeekToolUsage is an immutable, credential-free price and success snapshot.
 // It deliberately does not reuse Grok's multiplier-sensitive SearchCount.
 //
-// Search and Fetch store a per-call price. The standalone document and speech
+// Rated Search and Fetch receipts also retain the original per-thousand
+// prices. Per-call fields remain available for historical readers. Document and speech
 // tools store the configured price unchanged (per 1,000 pages, per hour, per
 // 10,000 characters) next to their confirmed units; those fields are omitted
 // while zero, so Search/Fetch snapshots keep their original shape.
 type DeepSeekToolUsage struct {
-	SearchCount                 int     `json:"search_count"`
-	FetchCount                  int     `json:"fetch_count"`
-	SearchPrice                 float64 `json:"search_price_per_call"`
-	FetchPrice                  float64 `json:"fetch_price_per_call"`
-	OCRPages                    int     `json:"ocr_pages,omitempty"`
-	ASRSeconds                  int     `json:"asr_seconds,omitempty"`
-	TTSCharacters               int     `json:"tts_characters,omitempty"`
-	OCRPricePer1KPages          float64 `json:"ocr_price_per_1k_pages,omitempty"`
-	ASRPricePerHour             float64 `json:"asr_price_per_hour,omitempty"`
-	TTSPricePer10KChars         float64 `json:"tts_price_per_10k_chars,omitempty"`
-	SupplierAccountID           int64   `json:"supplier_account_id,omitempty"`
-	SupplierSearchPrice         float64 `json:"supplier_search_price_per_call"`
-	SupplierFetchPrice          float64 `json:"supplier_fetch_price_per_call"`
-	SupplierOCRPricePer1KPages  float64 `json:"supplier_ocr_price_per_1k_pages,omitempty"`
-	SupplierASRPricePerHour     float64 `json:"supplier_asr_price_per_hour,omitempty"`
-	SupplierTTSPricePer10KChars float64 `json:"supplier_tts_price_per_10k_chars,omitempty"`
-	Standalone                  bool    `json:"standalone,omitempty"`
-	SupplierHasQuota            bool    `json:"-"`
-	SupplierDailyQuota          bool    `json:"-"`
-	SupplierWeeklyQuota         bool    `json:"-"`
+	// Nil preserves fixed-price receipts. Unit prices are 1x when a rate is present.
+	RateMultiplier              *float64 `json:"rate_multiplier,omitempty"`
+	ActualCost                  *float64 `json:"actual_cost,omitempty"`
+	SearchPricePer1K            *float64 `json:"search_price_per_1k,omitempty"`
+	FetchPricePer1K             *float64 `json:"fetch_price_per_1k,omitempty"`
+	SearchCount                 int      `json:"search_count"`
+	FetchCount                  int      `json:"fetch_count"`
+	SearchPrice                 float64  `json:"search_price_per_call"`
+	FetchPrice                  float64  `json:"fetch_price_per_call"`
+	OCRPages                    int      `json:"ocr_pages,omitempty"`
+	ASRSeconds                  int      `json:"asr_seconds,omitempty"`
+	TTSCharacters               int      `json:"tts_characters,omitempty"`
+	OCRPricePer1KPages          float64  `json:"ocr_price_per_1k_pages,omitempty"`
+	ASRPricePerHour             float64  `json:"asr_price_per_hour,omitempty"`
+	TTSPricePer10KChars         float64  `json:"tts_price_per_10k_chars,omitempty"`
+	SupplierAccountID           int64    `json:"supplier_account_id,omitempty"`
+	SupplierSearchPrice         float64  `json:"supplier_search_price_per_call"`
+	SupplierFetchPrice          float64  `json:"supplier_fetch_price_per_call"`
+	SupplierOCRPricePer1KPages  float64  `json:"supplier_ocr_price_per_1k_pages,omitempty"`
+	SupplierASRPricePerHour     float64  `json:"supplier_asr_price_per_hour,omitempty"`
+	SupplierTTSPricePer10KChars float64  `json:"supplier_tts_price_per_10k_chars,omitempty"`
+	Standalone                  bool     `json:"standalone,omitempty"`
+	SupplierHasQuota            bool     `json:"-"`
+	SupplierDailyQuota          bool     `json:"-"`
+	SupplierWeeklyQuota         bool     `json:"-"`
 }
 
 func (u *DeepSeekToolUsage) Cost() float64 {
 	if u == nil {
 		return 0
 	}
+	if u.RateMultiplier == nil {
+		return u.BaseCost()
+	}
+	return u.ratedCost(*u.RateMultiplier)
+}
+
+func (u *DeepSeekToolUsage) BaseCost() float64 {
+	if u == nil {
+		return 0
+	}
+	if u.RateMultiplier != nil {
+		return u.ratedCost(1)
+	}
 	return QuantizeUsageBillingAmount(float64(u.SearchCount)*u.SearchPrice + float64(u.FetchCount)*u.FetchPrice + u.mediaAmount(u.OCRPricePer1KPages, u.ASRPricePerHour, u.TTSPricePer10KChars))
 }
+
 func (u *DeepSeekToolUsage) SupplierCost() float64 {
 	if u == nil {
 		return 0
@@ -171,10 +191,10 @@ func (s *OpenAIGatewayService) checkDeepSeekToolsEnabled(key *APIKey) error {
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return errors.New("DeepSeek tools require standard billing mode")
 	}
-	if key == nil || key.Group == nil || key.GroupID == nil || !key.Group.DeepSeekTools.Enabled {
+	if key == nil || key.IsTeamKey() || key.Group == nil || key.GroupID == nil || !key.Group.DeepSeekTools.Enabled {
 		return errors.New("DeepSeek tools are disabled for this group")
 	}
-	return ValidateDeepSeekToolsConfig(key.Group.Platform, key.Group.SubscriptionType, key.Group.DeepSeekTools, key.Group.SearchPricePer1k)
+	return validateGroupTools(key.Group)
 }
 
 var errDeepSeekToolAccountUnavailable = errors.New("DeepSeek tool account unavailable")
@@ -311,19 +331,45 @@ func (s *OpenAIGatewayService) acquireDeepSeekToolSlot(ctx context.Context, acco
 	return slot.ReleaseFunc, nil
 }
 
-// deepSeekToolSnapshot freezes the group's Search/Fetch prices and the
-// supplier's costs. A missing supplier cost counts as 0 in profit statistics.
+// deepSeekToolSnapshot freezes the sale prices before supplier selection.
+// A standalone quote has no supplier until an attempt takes an account slot.
 func deepSeekToolSnapshot(key *APIKey, account *Account) (*DeepSeekToolUsage, error) {
-	if key == nil || key.Group == nil || key.Group.SearchPricePer1k == nil || key.Group.DeepSeekTools.FetchPricePer1K == nil || account == nil {
+	if key == nil || key.Group == nil {
+		return nil, errors.New("missing DeepSeek tool group")
+	}
+	search := DeepSeekToolGroupPrice(key.Group, DeepSeekToolSearch)
+	fetch := DeepSeekToolGroupPrice(key.Group, DeepSeekToolFetch)
+	if search == nil || fetch == nil || !validDeepSeekPrice(*search) || !validDeepSeekPrice(*fetch) {
 		return nil, errors.New("configure both DeepSeek Search and Fetch prices before enabling tools")
 	}
-	return &DeepSeekToolUsage{
-		SearchPrice: *key.Group.SearchPricePer1k / 1000, FetchPrice: *key.Group.DeepSeekTools.FetchPricePer1K / 1000,
-		SupplierAccountID:   account.ID,
-		SupplierSearchPrice: deepSeekSupplierCost(account, "deepseek_search_cost_per_call"),
-		SupplierFetchPrice:  deepSeekSupplierCost(account, "deepseek_fetch_cost_per_call"),
-		SupplierHasQuota:    account.HasAnyQuotaLimit(), SupplierDailyQuota: account.GetQuotaDailyLimit() > 0, SupplierWeeklyQuota: account.GetQuotaWeeklyLimit() > 0,
-	}, nil
+	u := &DeepSeekToolUsage{}
+	if hasToolPricing(key.Group) {
+		u.SearchPricePer1K, u.FetchPricePer1K = cloneGroupValuePointer(search), cloneGroupValuePointer(fetch)
+		u.SearchPrice, u.FetchPrice = toolPerCall(*search), toolPerCall(*fetch)
+	} else {
+		u.SearchPrice, u.FetchPrice = *search/1000, *fetch/1000
+	}
+	if account != nil {
+		u.setSupplier(account, "")
+	}
+	return u, nil
+}
+
+func (u *DeepSeekToolUsage) setSupplier(account *Account, operation string) {
+	u.SupplierAccountID = account.ID
+	u.SupplierSearchPrice = deepSeekSupplierCost(account, "deepseek_search_cost_per_call")
+	u.SupplierFetchPrice = deepSeekSupplierCost(account, "deepseek_fetch_cost_per_call")
+	u.SupplierHasQuota = account.HasAnyQuotaLimit()
+	u.SupplierDailyQuota = account.GetQuotaDailyLimit() > 0
+	u.SupplierWeeklyQuota = account.GetQuotaWeeklyLimit() > 0
+	switch operation {
+	case DeepSeekToolOCR:
+		u.SupplierOCRPricePer1KPages = deepSeekSupplierCost(account, "deepseek_ocr_cost_per_1k_pages")
+	case DeepSeekToolASR:
+		u.SupplierASRPricePerHour = deepSeekSupplierCost(account, "deepseek_asr_cost_per_hour")
+	case DeepSeekToolTTS:
+		u.SupplierTTSPricePer10KChars = deepSeekSupplierCost(account, "deepseek_tts_cost_per_10k_chars")
+	}
 }
 
 // deepSeekToolEndpoint builds one supplier request. Only the account's own base
@@ -348,6 +394,10 @@ func (s *OpenAIGatewayService) deepSeekToolEndpoint(ctx context.Context, account
 	if err != nil {
 		return nil, "", err
 	}
+	if operation == DeepSeekToolFetch {
+		// A transport retry must not replay a submitted Fetch below the gateway.
+		req.GetBody = nil
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", accept)
@@ -356,6 +406,40 @@ func (s *OpenAIGatewayService) deepSeekToolEndpoint(ctx context.Context, account
 		proxy = account.Proxy.URL()
 	}
 	return req, proxy, nil
+}
+
+// A Fetch 404 ends the attempt regardless of the envelope. Only a complete,
+// unambiguous target failure says anything about the URL. Never store upstream
+// strings in the error used by the public endpoint and model continuation.
+type deepSeekFetch404 struct {
+	Status  int    `json:"status"`
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+func (e *deepSeekFetch404) Error() string { return e.Message }
+
+func (e *deepSeekFetch404) targetFailed() bool { return e.Type == "not_found_error" }
+
+func readDeepSeekFetch404(ctx context.Context, body io.Reader) *deepSeekFetch404 {
+	unknown := &deepSeekFetch404{http.StatusNotFound, "deepseek_tool_error", "Fetch returned HTTP 404. The outcome is unknown."}
+	// A transport pre-read can return valid JSON and an error together. The
+	// buffered bytes cannot overrule an unknown dispatch outcome.
+	if PersonalDispatchBlocked(ctx) {
+		return unknown
+	}
+	data, err := io.ReadAll(io.LimitReader(body, deepSeekToolErrorLimit+1))
+	if err != nil || len(data) > deepSeekToolErrorLimit || !utf8.Valid(data) ||
+		(bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) && !json.Valid(data)) {
+		return unknown
+	}
+	if verifiedRejectionBody(http.StatusNotFound, data) == http.StatusNotFound {
+		detail := gjson.GetBytes(data, "error")
+		if detail.Get("type").Str == "not_found_error" && strings.TrimSpace(detail.Get("message").Str) == "failed to fetch URL" {
+			return &deepSeekFetch404{http.StatusNotFound, "not_found_error", "failed to fetch URL"}
+		}
+	}
+	return &deepSeekFetch404{http.StatusNotFound, "deepseek_tool_error", "Fetch returned HTTP 404."}
 }
 
 // ExecuteDeepSeekTool does one supplier operation, never retries it, and never
@@ -376,6 +460,9 @@ func (s *OpenAIGatewayService) ExecuteDeepSeekTool(ctx context.Context, account 
 		return nil, false, errors.New("DeepSeek tool transport failed; operation was not retried")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if operation == DeepSeekToolFetch && resp.StatusCode == http.StatusNotFound {
+		return nil, false, readDeepSeekFetch404(toolCtx, resp.Body)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, deepSeekToolResponseLimit+1))
 	if err != nil || len(data) > deepSeekToolResponseLimit {
 		return nil, false, errors.New("incomplete or oversized DeepSeek tool response")

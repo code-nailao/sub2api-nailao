@@ -32,7 +32,7 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO users(email, password_hash) VALUES ('fixture', '');
 		INSERT INTO api_keys(user_id, key, name) VALUES (1, 'a', 'fixture'), (1, 'b', 'fixture');
-		INSERT INTO accounts(name, platform, type) SELECT 'fixture', 'fixture', 'fixture' FROM generate_series(1, 20)`)
+		INSERT INTO accounts(name, platform, type) SELECT 'fixture', 'fixture', 'fixture' FROM generate_series(1, 25)`)
 	require.NoError(t, err)
 	now := time.Date(2026, 1, 2, 0, 2, 0, 0, time.FixedZone("fixture", 8*3600))
 	insert := func(t *testing.T, stmt string) {
@@ -43,6 +43,12 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 	load := func(t *testing.T, ids ...int64) map[int64]AccountQualityMetrics {
 		t.Helper()
 		got, err := LoadAccountQualityMetrics(t.Context(), db, ids, now)
+		require.NoError(t, err)
+		return got
+	}
+	loadWindow := func(t *testing.T, hours int, ids ...int64) map[int64]AccountQualityMetrics {
+		t.Helper()
+		got, err := queryAccountQualityMetricsWindow(t.Context(), db, ids, now, accountQualityUsageLimit, accountQualityOpsLimit, hours)
 		require.NoError(t, err)
 		return got
 	}
@@ -82,6 +88,81 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 			3: {Requests: 1, Errors: 1, ErrorRate: new(100.0), Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)},
 			4: {},
 		}, got)
+		require.Equal(t, got, loadWindow(t, 24, 1, 2, 3, 4))
+	})
+
+	t.Run("shorter windows limit raw reads but keep the five-minute cutoff", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, created_at, request_type,
+			 first_token_ms, duration_ms, output_tokens, input_tokens, cache_read_tokens)
+			SELECT 1, 1, 20, 'fixture', 1, $1::timestamptz - age::interval, 2, ttft, elapsed, tokens, 100, hits
+			FROM (VALUES
+			  ('24 hours', 5000, 5500, 110, 100),
+			  ('12 hours', 5000, 5500, 110, 100),
+			  ('6 hours', 5000, 5500, 110, 100),
+			  ('3 hours', 5000, 5500, 110, 100),
+			  ('1 hour 1 microsecond', 0, 1000, 64, 0),
+			  ('1 hour', 5000, 5500, 110, 100),
+			  ('5 minutes', 0, 1000, 100, 0),
+			  ('0 seconds', 0, 1000, 100, 0)
+			) v(age, ttft, elapsed, tokens, hits)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, created_at, error_owner, error_phase, error_type, status_code)
+			SELECT 20, $1::timestamptz - age::interval, 'provider', 'upstream', 'upstream_error', 502
+			FROM (VALUES ('1 hour 1 microsecond'), ('1 hour'), ('5 minutes 1 microsecond'), ('5 minutes'), ('0 seconds')) v(age)`)
+
+		short := loadWindow(t, 1, 20)
+		require.Equal(t, AccountQualityMetrics{Requests: 5, Errors: 3, ErrorRate: new(60.0),
+			Requests5m: 2, Errors5m: 1, ErrorRate5m: new(50.0), AvgTPS: new(210000.0 / 6500),
+			TPSSamples: 2, CacheSamples: 2, CacheRate: new(100.0 / 3), StreamSamples: 2, Bursts: 1, BurstRate: new(50.0)}, short[20])
+		for _, want := range []struct {
+			hours    int
+			requests int64
+		}{{3, 8}, {6, 9}, {12, 10}, {24, 11}} {
+			m := loadWindow(t, want.hours, 20)[20]
+			require.Equal(t, want.requests, m.Requests)
+			require.EqualValues(t, 4, m.Errors)
+			require.EqualValues(t, 2, m.Requests5m)
+			require.EqualValues(t, 1, m.Errors5m)
+			require.Equal(t, new(50.0), m.ErrorRate5m)
+		}
+
+		got, err := queryAccountQualityMetricsWindow(t.Context(), db, []int64{20}, now, 2, 3, 1)
+		require.NoError(t, err)
+		require.Equal(t, short, got)
+		got, err = queryAccountQualityMetricsWindow(t.Context(), db, []int64{20}, now, 2, 3, 24)
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("deduplication and attribution use selected-window rows", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs
+			(user_id, api_key_id, account_id, model, actual_cost, request_id, created_at, request_type)
+			SELECT 1, 1, account, 'fixture', 1, 'client:window-' || ref, $1::timestamptz - age::interval, kind
+			FROM (VALUES
+			  (21, 'repeat', '1 hour 1 microsecond', 1), (21, 'recovered', '2 minutes', 1),
+			  (22, 'denied', '1 hour 1 microsecond', 4), (23, 'partial', '2 minutes', 1)
+			) v(account, ref, age, kind)`)
+		insert(t, `INSERT INTO ops_error_logs
+			(account_id, api_key_id, client_request_id, created_at, error_owner, error_phase, error_type, status_code)
+			SELECT account, 1, 'window-' || ref, $1::timestamptz - age::interval, 'provider', 'upstream', 'upstream_error', status
+			FROM (VALUES
+			  (21, 'repeat', '1 hour 1 microsecond', 502), (21, 'repeat', '5 minutes', 504), (21, 'repeat', '0 seconds', 200),
+			  (21, 'recovered', '1 hour 1 microsecond', 502), (21, 'recovered', '1 minute', 200),
+			  (22, 'denied', '2 minutes', 502), (23, 'partial', '1 hour 1 microsecond', 502)
+			) v(account, ref, age, status)`)
+		shared := AccountQualityMetrics{Requests: 2, Errors: 1, ErrorRate: new(50.0),
+			Requests5m: 2, Errors5m: 1, ErrorRate5m: new(50.0)}
+		require.Equal(t, map[int64]AccountQualityMetrics{
+			21: shared,
+			22: {Requests: 1, Errors: 1, ErrorRate: new(100.0), Requests5m: 1, Errors5m: 1, ErrorRate5m: new(100.0)},
+			23: {Requests: 1, ErrorRate: new(0.0), Requests5m: 1, ErrorRate5m: new(0.0)},
+		}, loadWindow(t, 1, 21, 22, 23))
+		require.Equal(t, map[int64]AccountQualityMetrics{
+			21: shared,
+			22: {},
+			23: {Requests: 1, Errors: 1, ErrorRate: new(100.0)},
+		}, load(t, 21, 22, 23))
 	})
 
 	t.Run("only measured text streams and valid prompts", func(t *testing.T) {
@@ -343,5 +424,16 @@ func TestLoadAccountQualityMetricsPostgres(t *testing.T) {
 		got, err := LoadAccountQualityMetrics(ctx, db, []int64{1}, now)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.Nil(t, got)
+	})
+
+	t.Run("volume hints isolate large reads in the selected window", func(t *testing.T) {
+		insert(t, `INSERT INTO usage_logs (user_id, api_key_id, account_id, model, created_at)
+			SELECT 1, 1, 24, 'fixture', $1::timestamptz - interval '6 hours' FROM generate_series(1, 4096)`)
+		insert(t, `INSERT INTO ops_error_logs (account_id, created_at, error_phase, error_type, status_code)
+			SELECT 25, $1::timestamptz - interval '6 hours', 'upstream', 'upstream_error', 502 FROM generate_series(1, 512)`)
+
+		ids := []int64{24, 4, 25, 15}
+		require.Equal(t, [][]int64{{4, 15}, {24}, {25}}, qualityMetricBatches(t.Context(), db, ids, now, 6))
+		require.Equal(t, [][]int64{ids}, qualityMetricBatches(t.Context(), db, ids, now, 1))
 	})
 }

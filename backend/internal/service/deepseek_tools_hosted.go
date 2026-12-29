@@ -26,6 +26,17 @@ type deepSeekOwnedCall struct {
 	ID, Name, Operation string
 	Arguments           json.RawMessage
 }
+
+// Use the exact JSON sent to the tool. Equivalent encodings of the same
+// address share a failure, while a different query string is a new target.
+func (call deepSeekOwnedCall) fetchKey() string {
+	normalized, err := ValidateDeepSeekToolRequest(DeepSeekToolFetch, call.Arguments)
+	if err != nil {
+		return ""
+	}
+	return HashUsageRequestPayload(normalized)
+}
+
 type deepSeekHostedRequest struct {
 	Body             map[string]any
 	chatHistory      json.RawMessage // original Chat messages, separate from messages appended to Body
@@ -318,6 +329,7 @@ type deepSeekCapture struct {
 	incremental        *deepSeekIncrementalTurn
 	rejectedHTTPStatus int
 	chatParameterError string
+	clientError        *DeepSeekClientError
 	gin.ResponseWriter
 	header   http.Header
 	body     bytes.Buffer
@@ -331,9 +343,8 @@ func newDeepSeekCapture(w gin.ResponseWriter) *deepSeekCapture {
 func (w *deepSeekCapture) Header() http.Header { return w.header }
 func (w *deepSeekCapture) WriteHeader(n int) {
 	w.status = n
-	// The Chat error writer sends a JSON rejection even if the client asked
-	// for SSE. Do not feed it to the content stream decoder.
-	if n == http.StatusBadRequest && w.incremental != nil && w.incremental.protocol == "chat" && !w.Written() {
+	// A private HTTP rejection is bounded JSON, even for a streaming client.
+	if n >= http.StatusBadRequest && w.incremental != nil && !w.Written() {
 		w.incremental = nil
 	}
 }
@@ -398,6 +409,19 @@ func (s *OpenAIGatewayService) deepSeekModelTurn(ctx context.Context, c *gin.Con
 		!capture.overflow && IsOpsRequestScopedError(child) && IsResponseCommitted(child) {
 		if rejection := gjson.GetBytes(capture.body.Bytes(), "error"); rejection.Get("type").String() == "invalid_request_error" {
 			capture.chatParameterError = rejection.Get("message").String()
+		}
+	}
+	// Project only the error fields already selected by the native adapter.
+	// Never forward the private response envelope or internal tool names.
+	if protocol == "responses" && err != nil && result == nil && capture.status >= 400 &&
+		IsResponseCommitted(child) && !capture.overflow && !bytes.Contains(capture.body.Bytes(), []byte("sources_web_")) {
+		var envelope struct {
+			Error *DeepSeekClientError `json:"error"`
+		}
+		if json.Unmarshal(capture.body.Bytes(), &envelope) == nil && envelope.Error != nil &&
+			envelope.Error.Type != "" && envelope.Error.Message != "" {
+			capture.clientError = envelope.Error
+			capture.clientError.Status = capture.status
 		}
 	}
 	if value, ok := child.Get(OpsUpstreamErrorsKey); ok {
@@ -474,7 +498,7 @@ func (r *deepSeekHostedRequest) calls(body []byte) ([]deepSeekOwnedCall, bool) {
 	return out, client
 }
 
-func (r *deepSeekHostedRequest) appendTurn(body []byte, outputs map[string]string) error {
+func (r *deepSeekHostedRequest) appendTurn(body []byte, outputs map[string]string, fetchAliases map[string]string) error {
 	var response map[string]any
 	if err := json.Unmarshal(body, &response); err != nil {
 		return err
@@ -494,6 +518,12 @@ func (r *deepSeekHostedRequest) appendTurn(body []byte, outputs map[string]strin
 			call, _ := v.(map[string]any)
 			id, _ := call["id"].(string)
 			if out, ok := outputs[id]; ok {
+				if alias, masked := fetchAliases[id]; masked {
+					id, call["id"] = alias, alias
+					if fn, ok := call["function"].(map[string]any); ok {
+						fn["arguments"] = "{}"
+					}
+				}
 				messages = append(messages, map[string]any{"role": "tool", "tool_call_id": id, "content": out})
 			}
 		}
@@ -507,6 +537,10 @@ func (r *deepSeekHostedRequest) appendTurn(body []byte, outputs map[string]strin
 			item, _ := v.(map[string]any)
 			id, _ := item["id"].(string)
 			if out, ok := outputs[id]; ok {
+				if alias, masked := fetchAliases[id]; masked {
+					id, item["id"] = alias, alias
+					item["input"] = map[string]any{}
+				}
 				blocks = append(blocks, map[string]any{"type": "tool_result", "tool_use_id": id, "content": out})
 			}
 		}
@@ -526,6 +560,13 @@ func (r *deepSeekHostedRequest) appendTurn(body []byte, outputs map[string]strin
 			item, _ := v.(map[string]any)
 			id, _ := item["call_id"].(string)
 			if out, ok := outputs[id]; ok {
+				if alias, masked := fetchAliases[id]; masked {
+					id, item["call_id"] = alias, alias
+					if _, hasID := item["id"]; hasID {
+						item["id"] = "fc_" + alias
+					}
+					item["arguments"] = "{}"
+				}
 				input = append(input, map[string]any{"type": "function_call_output", "call_id": id, "output": out})
 			}
 		}
@@ -688,6 +729,10 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 	if err != nil {
 		return unavailable(err)
 	}
+	snapshot.RateMultiplier = s.deepSeekToolRate(ctx, key)
+	if !validDeepSeekPrice(snapshot.SearchPrice*snapshot.rate()) || !validDeepSeekPrice(snapshot.FetchPrice*snapshot.rate()) {
+		return unavailable(errors.New("invalid DeepSeek tool charge"))
+	}
 	req, _, err := prepareDeepSeekHosted(body, protocol, key.DeepSeekToolsAutoInject())
 	if err != nil {
 		return unavailable(err)
@@ -704,14 +749,15 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 	c.Set("sources.deepseek.heartbeat", heartbeat)
 	var incremental *deepSeekIncremental
 	if stream {
-		incremental = newDeepSeekIncremental(c, protocol, req.Owned, heartbeat, result, started)
+		incremental = newDeepSeekIncremental(c, protocol, req.Owned, heartbeat, result, started, s.cfg)
 		c.Set(deepSeekIncrementalKey, incremental)
 	}
-	sentParameterError := false
+	var failedTurn error
+	var failedCapture *deepSeekCapture
 	defer func() {
 		heartbeat.Stop()
-		if stream && forwardErr != nil && !sentParameterError && c.Writer.Written() {
-			writeDeepSeekStreamError(c, protocol, result)
+		if incremental != nil && forwardErr != nil && out != nil && c.Writer.Written() {
+			forwardErr = incremental.failure(forwardErr, failedTurn, failedCapture)
 		}
 	}()
 	// All locally managed turns share the existing gateway request deadline.
@@ -721,6 +767,12 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 	var events []map[string]any
 	type observedCall struct{ fingerprint, output string }
 	seen := map[string]observedCall{}
+	// The model can assign a new call ID to the same URL, even in one turn.
+	// Cache only failed Fetch targets for this request, before any new hold.
+	failedFetches := map[string]string{}
+	// Model-generated IDs can contain the URL too. Alias them only when
+	// rendering a failed call and its result. Keep the original ID in seen.
+	fetchAliases := map[string]string{}
 	for {
 		if err := loopCtx.Err(); err != nil {
 			return result, nil, true, err
@@ -764,12 +816,23 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			}
 		}
 		if turnErr != nil {
+			if capture.clientError != nil && len(result.DeepSeekModelTurns) == 0 && snapshot.Cost() == 0 &&
+				!req.ToolsUnavailable && (incremental == nil || !incremental.created) {
+				heartbeat.Stop()
+				if IsOpsRequestScopedError(c) || capture.clientError.Type == "invalid_request_error" {
+					MarkOpsRequestScopedError(c, capture.clientError.Type)
+				}
+				if !c.Writer.Written() {
+					MarkResponseCommitted(c)
+					c.JSON(capture.clientError.Status, gin.H{"error": capture.clientError})
+					return nil, nil, true, turnErr
+				}
+			}
 			if capture.chatParameterError != "" && len(result.DeepSeekModelTurns) == 0 && snapshot.Cost() == 0 &&
 				!req.ToolsUnavailable && (incremental == nil || !incremental.created) {
 				heartbeat.Stop()
 				MarkOpsRequestScopedError(c, "invalid_request_error")
 				writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", capture.chatParameterError)
-				sentParameterError = true
 				return nil, nil, true, turnErr
 			}
 			if errors.Is(turnErr, errDeepSeekHostedBodyLimit) {
@@ -791,6 +854,7 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			if len(result.DeepSeekModelTurns) == 0 && snapshot.Cost() == 0 && !req.ToolsUnavailable && !c.Writer.Written() && (incremental == nil || !incremental.created) {
 				return nil, nil, true, turnErr
 			}
+			failedTurn, failedCapture = turnErr, capture
 			return result, nil, true, fmt.Errorf("DeepSeek continuation failed: %v", turnErr)
 		}
 		if turn == nil || capture.status != 200 {
@@ -826,12 +890,21 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			if call.ID == "" {
 				return result, nil, true, errors.New("DeepSeek tool call has no ID")
 			}
+			fingerprint := call.Operation + ":" + HashUsageRequestPayload(call.Arguments)
 			if previous, ok := seen[call.ID]; ok {
-				if previous.fingerprint != call.Operation+":"+HashUsageRequestPayload(call.Arguments) {
+				if previous.fingerprint != fingerprint {
 					return result, nil, true, errors.New("DeepSeek reused a tool call ID with different arguments")
 				}
 				outputs[call.ID] = previous.output
 				continue
+			}
+			if call.Operation == DeepSeekToolFetch && len(failedFetches) > 0 {
+				if previous, ok := failedFetches[call.fetchKey()]; ok {
+					outputs[call.ID] = previous
+					seen[call.ID] = observedCall{fingerprint, previous}
+					fetchAliases[call.ID] = "call_" + uuid.NewString()
+					continue
+				}
 			}
 			if req.ToolsUnavailable {
 				outputs[call.ID] = deepSeekToolsUnavailableResult
@@ -856,11 +929,22 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			if refreshed.ID != snapshot.SupplierAccountID {
 				return result, nil, true, errors.New("DeepSeek tool supplier changed during request")
 			}
-			price := snapshot.SearchPrice
+			// Reserve the increment of the rounded cumulative bill, including
+			// fractional calls whose individual rounding would drift.
+			next := *snapshot
 			if call.Operation == "fetch" {
-				price = snapshot.FetchPrice
+				next.FetchCount++
+			} else {
+				next.SearchCount++
 			}
-			if err = s.checkDeepSeekToolBudget(loopCtx, key, result.DeepSeekTools.Cost()+price); err != nil {
+			pending := next.Cost()
+			price := QuantizeUsageBillingAmount(pending - snapshot.Cost())
+			if snapshot.RateMultiplier != nil {
+				for _, cost := range result.deepSeekBilling.modelCosts {
+					pending += cost.ActualCost
+				}
+			}
+			if err = s.checkDeepSeekToolBudget(loopCtx, key, pending); err != nil {
 				return result, nil, true, err
 			}
 			reservationCount := len(result.deepSeekBilling.reservations)
@@ -870,14 +954,26 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			data, success, toolErr := s.ExecuteDeepSeekTool(loopCtx, refreshed, call.Operation, call.Arguments)
 			req.Calls++
 			req.Used[call.Operation]++
-			if toolErr != nil || !success {
+			var fetchFailure *deepSeekFetch404
+			if errors.As(toolErr, &fetchFailure) {
+				data, _ = json.Marshal(map[string]any{"error": fetchFailure})
+				failedFetches[call.fetchKey()] = string(data)
+				fetchAliases[call.ID] = "call_" + uuid.NewString()
+				// Only a confirmed target failure leaves other web tools usable.
+				if !fetchFailure.targetFailed() {
+					req.disableServerTools()
+				}
+			} else if toolErr != nil || !success {
 				// A failed optional tool must not cause repeated paid attempts or
 				// prevent the model from answering with the information it has.
 				data = []byte(deepSeekToolsUnavailableResult)
 				req.disableServerTools()
 			}
 			outputs[call.ID] = string(data)
-			seen[call.ID] = observedCall{call.Operation + ":" + HashUsageRequestPayload(call.Arguments), string(data)}
+			seen[call.ID] = observedCall{fingerprint, string(data)}
+			if fetchFailure != nil {
+				call.ID = fetchAliases[call.ID]
+			}
 			if success {
 				if call.Operation == "search" {
 					snapshot.SearchCount++
@@ -885,7 +981,7 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 					snapshot.FetchCount++
 				}
 			}
-			events = append(events, deepSeekToolEvent(call, data, success))
+			events = append(events, deepSeekToolEvent(call, data, success, fetchFailure))
 			if success {
 				if err = s.checkpointDeepSeekUsage(loopCtx, result); err != nil {
 					return result, nil, true, err
@@ -913,7 +1009,7 @@ func (s *OpenAIGatewayService) tryForwardDeepSeekTools(ctx context.Context, c *g
 			c.Data(http.StatusOK, "application/json", final)
 			return result, nil, true, nil
 		}
-		if err := req.appendTurn(capture.body.Bytes(), outputs); err != nil {
+		if err := req.appendTurn(capture.body.Bytes(), outputs, fetchAliases); err != nil {
 			return result, nil, true, err
 		}
 		req.removeExhaustedTools()

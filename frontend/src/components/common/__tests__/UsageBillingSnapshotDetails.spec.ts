@@ -45,6 +45,32 @@ describe('historical billing evidence', () => {
     expect(wrapper.get('[data-testid="rejection-charge"]').text()).toContain('usage.snapshotNotRecorded')
     expect(wrapper.text()).not.toContain('0.10')
   })
+  it('uses the frozen rate on mixed tool receipts, including a zero override', () => {
+    for (const rate of [0.5, 0]) {
+      const wrapper = mount(UsageBillingSnapshotDetails, { props: { snapshot: {
+        version: 1, charge_kind: 'deepseek_tools', deepseek_tools: {
+          search_count: 2, fetch_count: 1, search_price_per_call: 0.006, fetch_price_per_call: 0.004,
+          rate_multiplier: rate, actual_cost: 0.016 * rate
+        }
+      } } })
+      expect(wrapper.get('[data-testid="deepseek-tool-search"]').text()).toContain((0.012 * rate).toFixed(8))
+      expect(wrapper.get('[data-testid="deepseek-tool-fetch"]').text()).toContain((0.004 * rate).toFixed(8))
+      expect(wrapper.text()).toContain('deepseekTools.receipt')
+    }
+  })
+  it('keeps sub-cent fractions visible and uses the server total at a half boundary', () => {
+    const receipt = { search_count: 1, fetch_count: 1, search_price_per_call: 4e-9, fetch_price_per_call: 4e-9,
+      search_price_per_1k: 0.000004, fetch_price_per_1k: 0.000004, rate_multiplier: 1, actual_cost: 1e-8 }
+    const wrapper = mount(UsageBillingSnapshotDetails, { props: { snapshot: { version: 1, deepseek_tools: receipt } } })
+    expect(wrapper.text().match(/< 0.00000001u/g)).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('0.00000000u')
+    const single = mount(UsageBillingSnapshotDetails, { props: { snapshot: { version: 1, deepseek_tools: {
+      ...receipt, search_price_per_call: 0.0010049999999999998, search_price_per_1k: 1.005,
+      rate_multiplier: 0.375, fetch_count: 0, actual_cost: 0.00037688
+    } } } })
+    expect(single.get('[data-testid="deepseek-tool-search"]').text()).toContain('1.005')
+    expect(single.get('[data-testid="deepseek-tool-search"]').text()).toContain('0.00037688u')
+  })
   it('keeps the Search and Fetch rows of a DeepSeek web tool receipt', () => {
     const wrapper = mount(UsageBillingSnapshotDetails, { props: { snapshot: { version: 1, charge_kind: 'deepseek_tools', deepseek_tools: {
       search_count: 2, fetch_count: 0, search_price_per_call: 0.006, fetch_price_per_call: 0.006,

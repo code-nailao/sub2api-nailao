@@ -92,23 +92,34 @@
       </template>
       <template #header-quality_metrics="{ column }">
         <div class="flex items-center gap-1">
-          {{ column.label }} <span class="text-[11px] font-normal text-gray-500">24h</span>
-          <HelpTooltip :content="t('admin.accounts.quality.window')" width-class="w-64" />
-          <button v-if="metrics.failed.value && !metrics.loading.value" type="button" class="text-xs text-muted hover:text-primary"
-            @click.stop="metrics.refresh">{{ t('admin.accounts.quality.retry') }}</button>
+          {{ column.label }}
+          <span class="text-[11px] font-normal text-muted">{{ t('admin.accounts.quality.windowShort', { hours: windowHours }) }}</span>
+          <HelpTooltip :content="metricWindowHint" width-class="w-64" />
+          <button
+            v-if="metrics.failed.value && !metrics.loading.value"
+            type="button"
+            class="inline-flex size-6 shrink-0 items-center justify-center text-muted hover:text-primary"
+            :title="t('admin.accounts.quality.metricsRetryPage')"
+            :aria-label="t('admin.accounts.quality.metricsRetryPage')"
+            @click.stop="metrics.refresh"
+          >
+            <Icon name="refresh" size="xs" aria-hidden="true" />
+          </button>
         </div>
       </template>
       <template #cell-quality_metrics="{ row }">
         <span v-if="row.platform !== 'openai'" class="text-gray-400">—</span>
-        <div v-else class="min-h-20 w-[8.5rem] max-w-full" :aria-busy="metrics.loading.value && !metricRows[row.id]">
+        <div v-else class="min-h-20 w-[8.5rem] max-w-full">
           <AccountQualityCell
-            v-if="metricRows[row.id] && !metricRows[row.id].metrics_hidden && !qualityRows[row.id]?.metrics_hidden"
-            :metrics="metricRows[row.id].metrics"
-            :status="metricRows[row.id].metrics_status"
+            v-if="showMetrics(row.id)"
+            :metrics="metricRows[row.id]?.metrics"
+            :status="metricRows[row.id]?.metrics_status"
+            :window-hours="windowHours"
             :loading="metrics.loading.value"
-            :as-of="metricRows[row.id].asOf"
-            :unavailable="metricRows[row.id].unavailable"
-            @retry="metrics.refresh"
+            :retrying="metricRetryingIds.has(row.id)"
+            :as-of="metricRows[row.id]?.asOf ?? ''"
+            :unavailable="metricErrors.has(row.id) || !!metricRows[row.id]?.unavailable"
+            @retry="metrics.retry(row.id)"
           />
         </div>
       </template>
@@ -385,8 +396,17 @@ const {
 } = list
 const { cols } = list.columns
 const metrics = quality.metrics
-const metricRows = metrics.rows
+const { rows: metricRows, windowHours, errors: metricErrors, loadingIds: metricRetryingIds } = metrics
 const qualityRows = computed<Record<number, QualityVisibilityRow | undefined>>(() => quality.rows.value)
+const metricWindowHint = computed(() =>
+  t('admin.accounts.quality.window', { duration: t('admin.accounts.quality.windowDuration', windowHours.value) })
+)
+
+function showMetrics(id: number): boolean {
+  const reading = metricRows.value[id]
+  return !reading?.metrics_hidden && !qualityRows.value[id]?.metrics_hidden &&
+    Boolean(reading || metricErrors.value.has(id) || metricRetryingIds.value.has(id))
+}
 
 function showProbe(row?: QualityVisibilityRow): boolean {
   if (!row?.probe_hidden) return true

@@ -1,6 +1,8 @@
 import { apiClient } from '@/api/client'
 
 export const defaultProbeMinutes = 3
+export const metricWindowHours = [1, 3, 6, 12, 24] as const
+export const defaultMetricWindowHours = 6
 
 export interface ProbeQuestion {
   code: string
@@ -160,6 +162,7 @@ export interface MetricsBatch {
   rows: Record<number, MetricsRow>
   as_of: string
   metrics_unavailable: boolean
+  window_hours: number
 }
 
 export interface QualityBatch {
@@ -197,9 +200,9 @@ export const qualityAPI = {
     }, { signal })
     return data
   },
-  async metricsBatch(ids: number[], signal: AbortSignal) {
+  async metricsBatch(ids: number[], windowHours: number, signal: AbortSignal) {
     const { data } = await apiClient.post<MetricsBatch>(base + '/quality-metrics-batch', {
-      account_ids: ids
+      account_ids: ids, window_hours: windowHours
     }, { signal })
     return data
   },

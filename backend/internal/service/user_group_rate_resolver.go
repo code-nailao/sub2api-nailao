@@ -10,6 +10,17 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// The shared lookup must never capture a caller's group default, even
+// inside singleflight. Explicit personal zero is a real override.
+type inheritGroupRate struct{}
+
+func resolveCachedGroupRate(value any, groupDefault float64) float64 {
+	if rate, ok := value.(float64); ok {
+		return rate
+	}
+	return groupDefault
+}
+
 type userGroupRateResolver struct {
 	repo         UserGroupRateRepository
 	cache        *gocache.Cache
@@ -41,19 +52,30 @@ func newUserGroupRateResolver(repo UserGroupRateRepository, cache *gocache.Cache
 	}
 }
 
+func (r *userGroupRateResolver) cached(key string) (any, bool) {
+	if r.cache != nil {
+		if value, ok := r.cache.Get(key); ok {
+			switch value.(type) {
+			case float64, inheritGroupRate:
+				userGroupRateCacheHitTotal.Add(1)
+				return value, true
+			}
+		}
+	}
+	return nil, false
+}
+
 func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
 	if r == nil || userID <= 0 || groupID <= 0 {
 		return groupDefaultMultiplier
 	}
 
 	key := fmt.Sprintf("%d:%d", userID, groupID)
-	if r.cache != nil {
-		if cached, ok := r.cache.Get(key); ok {
-			if multiplier, castOK := cached.(float64); castOK {
-				userGroupRateCacheHitTotal.Add(1)
-				return multiplier
-			}
-		}
+	if versions := rateVersions(r.repo); versions != nil {
+		key = versions.key(key, userID, groupID)
+	}
+	if value, ok := r.cached(key); ok {
+		return resolveCachedGroupRate(value, groupDefaultMultiplier)
 	}
 	if r.repo == nil {
 		return groupDefaultMultiplier
@@ -61,13 +83,8 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 	userGroupRateCacheMissTotal.Add(1)
 
 	value, err, shared := r.sf.Do(key, func() (any, error) {
-		if r.cache != nil {
-			if cached, ok := r.cache.Get(key); ok {
-				if multiplier, castOK := cached.(float64); castOK {
-					userGroupRateCacheHitTotal.Add(1)
-					return multiplier, nil
-				}
-			}
+		if value, ok := r.cached(key); ok {
+			return value, nil
 		}
 
 		userGroupRateCacheLoadTotal.Add(1)
@@ -76,7 +93,7 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 			return nil, repoErr
 		}
 
-		multiplier := groupDefaultMultiplier
+		var multiplier any = inheritGroupRate{}
 		if userRate != nil {
 			multiplier = *userRate
 		}
@@ -94,10 +111,5 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 		return groupDefaultMultiplier
 	}
 
-	multiplier, ok := value.(float64)
-	if !ok {
-		userGroupRateCacheFallbackTotal.Add(1)
-		return groupDefaultMultiplier
-	}
-	return multiplier
+	return resolveCachedGroupRate(value, groupDefaultMultiplier)
 }

@@ -63,7 +63,7 @@ func TestGroupServiceNonStreamingConfigRoundTrip(t *testing.T) {
 	repo := &groupRepoStubForNonStreamingConfig{groupRepoStubForAdmin: groupRepoStubForAdmin{createID: 8}}
 	invalidator := &authCacheInvalidatorStub{}
 	svc := NewGroupService(repo, invalidator)
-	group, err := svc.Create(ctx, CreateGroupRequest{Name: "streaming only", DisableNonStreaming: true})
+	group, err := svc.Create(ctx, CreateGroupRequest{Name: "streaming only", RateMultiplier: 1, DisableNonStreaming: true})
 	require.NoError(t, err)
 	require.True(t, group.DisableNonStreaming)
 	repo.getByID = group

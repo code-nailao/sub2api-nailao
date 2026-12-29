@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	gocache "github.com/patrickmn/go-cache"
 	"github.com/stretchr/testify/require"
 )
@@ -80,4 +81,102 @@ func TestGatewayServiceGetUserGroupRateMultiplier_FallbacksAndUsesExistingResolv
 	got := svc.getUserGroupRateMultiplier(context.Background(), 101, 202, 1.2)
 	require.Equal(t, rate, got)
 	require.Equal(t, 1, repo.calls)
+}
+
+func TestUserGroupRateConcurrentDefaults(t *testing.T) {
+	resetGatewayHotpathStatsForTest()
+	wait := make(chan struct{})
+	repo := &userGroupRateRepoHotpathStub{wait: wait}
+	resolver := newUserGroupRateResolver(repo, nil, time.Minute, nil, "test")
+	first, second := make(chan float64, 1), make(chan float64, 1)
+	go func() { first <- resolver.Resolve(t.Context(), 11, 9, 2) }()
+	require.Eventually(t, func() bool { return repo.calls.Load() == 1 }, time.Second, time.Millisecond)
+	go func() { second <- resolver.Resolve(t.Context(), 11, 9, .5) }()
+	require.Eventually(t, func() bool { _, miss, _, _, _ := GatewayUserGroupRateCacheStats(); return miss >= 2 }, time.Second, time.Millisecond)
+	close(wait)
+	require.Equal(t, 2., <-first)
+	require.Equal(t, .5, <-second)
+	require.Equal(t, .75, resolver.Resolve(t.Context(), 11, 9, .75))
+	require.Equal(t, int64(1), repo.calls.Load())
+}
+
+type rateEditRepo struct {
+	UserGroupRateCacheVersions
+	userGroupRateResolverRepoStub
+}
+
+func (r *rateEditRepo) SyncGroupRateMultipliers(_ context.Context, _ int64, entries []GroupRateMultiplierInput) error {
+	r.rate = nil
+	if len(entries) > 0 {
+		r.rate = &entries[0].RateMultiplier
+	}
+	return nil
+}
+func (r *rateEditRepo) DeleteByGroupID(context.Context, int64) error { r.rate = nil; return nil }
+func (r *rateEditRepo) SyncUserGroupRates(_ context.Context, _ int64, rates map[int64]*float64) error {
+	r.rate = rates[9]
+	return nil
+}
+
+type rateUserRepo struct{ UserRepository }
+
+func (*rateUserRepo) GetByID(_ context.Context, id int64) (*User, error)    { return &User{ID: id}, nil }
+func (*rateUserRepo) Update(context.Context, *User, UserUpdateFields) error { return nil }
+
+type ratePublisher struct {
+	APIKeyCache
+	message string
+}
+
+func (p *ratePublisher) PublishAuthCacheInvalidation(_ context.Context, message string) error {
+	p.message = message
+	return nil
+}
+
+func TestUserGroupRateEditsInvalidateOverrides(t *testing.T) {
+	ctx := t.Context()
+	local, peer := &rateEditRepo{}, &rateEditRepo{}
+	publish := &ratePublisher{}
+	admin := &adminServiceImpl{userGroupRateRepo: local, userRepo: &rateUserRepo{}, authCacheInvalidator: &APIKeyService{cache: publish}}
+	receiver := &APIKeyService{userGroupRateRepo: peer}
+	a := newUserGroupRateResolver(local, nil, time.Minute, nil, "test")
+	b := newUserGroupRateResolver(local, nil, time.Minute, nil, "test")
+	c := newUserGroupRateResolver(peer, nil, time.Minute, nil, "test")
+	check := func(want float64) {
+		for _, r := range []*userGroupRateResolver{a, b, c} {
+			require.Equal(t, want, r.Resolve(ctx, 11, 9, 2))
+		}
+	}
+	broadcast := func() {
+		peer.rate = local.rate
+		require.True(t, receiver.receiveRateInvalidation(publish.message))
+		publish.message = ""
+	}
+	existingZero := 0.0
+	local.rate = &existingZero
+	peer.rate = local.rate
+	check(0)
+	require.Equal(t, 400, infraerrors.Code(admin.BatchSetGroupRateMultipliers(ctx, 9, []GroupRateMultiplierInput{{UserID: 11, RateMultiplier: 0}})))
+	requestedZero := 0.0
+	_, err := admin.UpdateUser(ctx, 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: &requestedZero}})
+	require.Equal(t, 400, infraerrors.Code(err))
+	require.Empty(t, publish.message)
+	require.NoError(t, admin.BatchSetGroupRateMultipliers(ctx, 9, []GroupRateMultiplierInput{{UserID: 11, RateMultiplier: .375}}))
+	broadcast()
+	check(.375)
+	require.NoError(t, admin.ClearGroupRateMultipliers(ctx, 9))
+	broadcast()
+	check(2)
+	half := 0.5
+	for _, rate := range []*float64{&half, nil} {
+		_, err := admin.UpdateUser(ctx, 11, &UpdateUserInput{GroupRates: map[int64]*float64{9: rate}})
+		require.NoError(t, err)
+		broadcast()
+		if rate != nil {
+			check(.5)
+		} else {
+			check(2)
+		}
+	}
+	require.False(t, receiver.receiveRateInvalidation("ordinary-auth-invalidation"))
 }

@@ -1,4 +1,5 @@
 /** Price exports use the already-authorized plaza response, never an admin endpoint. */
+import { translatePlazaTable } from '../../../../../extensions/sources-ui/model-plaza/tableMessages'
 import { resolveIntervalPrices } from '@/utils/pricing'
 import type {
   ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PlazaTool, PriceCurrency, UserPricingInterval
@@ -26,7 +27,7 @@ const HEADER = [
   'peak_rate_enabled', 'peak_start', 'peak_end', 'peak_rate_multiplier',
   'image_rate_independent', 'image_rate_multiplier', 'video_rate_independent', 'video_rate_multiplier',
   'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis',
-  'tool_method', 'tool_endpoint'
+  'tool_method', 'tool_endpoint', 'tool_base_price'
 ] as const
 
 type Column = typeof HEADER[number]
@@ -176,9 +177,10 @@ function toolRow({ group, pricing }: PlazaToolRow): ExportRow {
   const { method, endpoint } = plazaToolRequest(pricing.tool)
   Object.assign(row, {
     platform: group.platform, model: `deepseek-tools-${pricing.tool}`, group: group.name, group_id: String(group.id),
-    group_rate: num(group.rate_multiplier), effective_rate: '1', billing_mode: 'tool', row_kind: 'tool',
+    group_rate: num(group.rate_multiplier), effective_rate: num(pricing.rate_multiplier ?? 1), billing_mode: 'tool', row_kind: 'tool',
     currency: pricing.currency, unit: `${pricing.currency.toLowerCase()}_${pricing.unit}`, tool_price: num(pricing.price),
-    price_basis: 'final_fixed_price; no group/personal/time/peak/reasoning multiplier',
+    tool_base_price: num(pricing.base_price),
+    price_basis: pricing.base_price != null ? 'tool_base_price × effective_rate; tool_price is final' : 'tool_price is final',
     tool_method: method, tool_endpoint: endpoint
   })
   return row
@@ -252,7 +254,13 @@ function toolIntegrationMarkdown(integration: ReturnType<typeof toolIntegration>
     tool === 'search' ? ['web_search'] : tool === 'fetch' ? ['web_fetch'] : [])
   const lines = [
     '## DeepSeek 工具接入', '',
-    '独立工具接口使用 `Authorization: Bearer $YOUR_API_KEY`。`YOUR_MAIN_ORIGIN` 是不带 `/v1` 的站点地址，`YOUR_API_KEY` 是提供该工具的分组 Key；请将它们设为本地环境变量。工具 ID 用于识别报价，不能填入 `model`。直接调用下方接口时无需传 `model`。', '',
+    `### ${translatePlazaTable('modelPlaza.tools.apiTitle')}`, '',
+    translatePlazaTable('modelPlaza.tools.apiHint'), '',
+    `### ${translatePlazaTable('modelPlaza.tools.billingTitle')}`, '',
+    translatePlazaTable('modelPlaza.tools.rateHint'), '',
+    '### 接口参数与示例', '',
+    translatePlazaTable('modelPlaza.tools.idHint'), '',
+    '独立工具接口使用 `Authorization: Bearer $YOUR_API_KEY`。`YOUR_MAIN_ORIGIN` 是不带 `/v1` 的站点地址，`YOUR_API_KEY` 是提供该工具的分组 Key；请将它们设为本地环境变量。', '',
     '对话请求应选择该 Key 可用的真实模型。Key 上的「DeepSeek 工具注入」开关只控制对话是否自动添加联网工具；关闭后仍可显式声明分组已启用的联网工具，也不影响独立接口。', ''
   ]
   if (webTypes.length) {
@@ -310,8 +318,8 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
       official_price_basis: 'Independent reference only; never a replacement for channel base prices or customer charges.',
       missing_price: 'null in source; empty string in price_rows; zero is an explicit price',
       service_tiers: 'Fast/Flex/Ultra Fast prices are not supplied by this public response. Do not infer 1x or free pricing; obtain the service-tier policy separately.',
-      fixed_tools: 'Prices are final in each tool unit; do not apply any model/group/personal/time/peak multiplier.',
-      tool_requests: 'Rows with row_kind=tool list tool IDs in the model column for compatibility. Call tool_method/tool_endpoint instead of passing the ID as a model.',
+      fixed_tools: 'tool_price includes the applicable multiplier. Charges depend on actual usage. Direct calls incur only tool charges. When you use a tool in a model conversation, model charges also apply.',
+      tool_requests: 'Use the corresponding group’s API key with tool_method and tool_endpoint. For row_kind=tool, the model column contains a tool ID. Do not enter it in the model name field.',
       source_of_truth: 'groups preserve the complete authorized public response; price_rows are a normalized convenience view'
     },
     description: response.description,
@@ -356,7 +364,7 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
     '# 模型价目与下游配置说明', '', `生成时间：${md(generatedAt)}`, '',
     '范围：当前账号可见的全部分组、模型和工具。页面的推荐、搜索、分组筛选不缩减本文件。', '',
     '- 渠道基础价 × 生效倍率 = 标准时段实付价；专属倍率优先，图片和视频可使用各自独立倍率。',
-    '- CREDIT 为站内余额单位（$），不表示美元，不做汇率换算，充值折算依站点规则；未注明币种的旧报价同样按 CREDIT 处理。',
+    '- CREDIT 为站内余额单位（$），不表示美元，不做汇率换算，充值折算依站点规则。未注明币种时按 CREDIT 处理。',
     '- 官方参考价独立列示，不是渠道基础价，也不参与客户扣费。CNY 为人民币、USD 为美元；明确标注的币种原样保留。',
     '- Token 表格单位为百万 Token。按次、图片、视频与工具使用各自单位，不能混用。',
     '- 以下实付价为标准时段、未触发额外条件的价格。存在分时、高峰或推理倍率时，按对应条件叠加，不要重复乘分组倍率。',
@@ -415,10 +423,10 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
     }
     const tools = buildPlazaToolRows([group])
     if (tools.length) {
-      lines.push('### 工具固定价', '', '工具 ID 不能填入 `model`。直接调用下方工具接口。以下价格不乘分组、专属、高峰或模型分时倍率。模型 Token 费用另计。', '', '| 工具 | 固定价格 | 单位 | 工具接口 |', '| --- | --- | --- | --- |')
+      lines.push('### 工具价格', '', '| 工具 ID | 1× 基准价 | 倍率 | 实付价 | 单位 | 工具接口 |', '| --- | --- | --- | --- | --- | --- |')
       for (const { pricing } of tools) {
         const { method, endpoint } = plazaToolRequest(pricing.tool)
-        lines.push(`| deepseek-tools-${pricing.tool} | ${money(pricing.price, pricing.currency, 1)} | ${pricing.unit} | \`${method} ${endpoint}\` |`)
+        lines.push(`| deepseek-tools-${pricing.tool} | ${pricing.base_price == null ? '—' : money(pricing.base_price, pricing.currency, 1)} | ${pricing.rate_multiplier == null ? '—' : num(pricing.rate_multiplier) + '×'} | ${money(pricing.price, pricing.currency, 1)} | ${pricing.unit} | \`${method} ${endpoint}\` |`)
       }
       lines.push('', 'OCR 按成功识别页数；ASR 时长向上取整到秒；TTS 每个汉字计 2 个字符，其他字符（含空格）计 1 个。', '')
     }

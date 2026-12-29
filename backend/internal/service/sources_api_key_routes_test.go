@@ -430,3 +430,102 @@ func TestSourcesAPIKeyRouteCachedPrimary(t *testing.T) {
 	require.ErrorIs(t, err, ErrGroupNotAllowed)
 	require.Nil(t, got)
 }
+
+type toolPrimaryReaderStub struct {
+	GroupRepository
+	primary int64
+	price   float64
+	rate    float64
+	checks  int
+}
+
+func (r *toolPrimaryReaderStub) GetSmartToolPrimary(_ context.Context, k *APIKey, _ string) (*Group, error) {
+	r.checks++
+	if *k.GroupID != r.primary {
+		return nil, nil
+	}
+	g := ratedToolsKey(.75).Group
+	g.ID, g.Status, g.Hydrated = r.primary, StatusActive, true
+	g.ModelPricing[1] = ratedTool("search", r.price)
+	return g, g.FreezeSmartRouteRate(k.UserID, r.rate)
+}
+
+func TestSmartToolPrimaryFreezesOneQuote(t *testing.T) {
+	ctx := t.Context()
+	cached := routeTestKey()
+	groups := &toolPrimaryReaderStub{primary: 2, price: 4, rate: .375}
+	loads := 0
+	keys := &authRepoStub{getByKeyForAuth: func(context.Context, string) (*APIKey, error) {
+		loads++
+		k := routeTestKey()
+		k.RouteGroupIDs = []int64{2, 4}
+		k.GroupID = &k.RouteGroupIDs[0]
+		return k, nil
+	}}
+	svc := NewAPIKeyService(keys, nil, groups, nil, nil, nil, nil)
+	frozen, err := svc.SmartToolPrimary(ctx, cached)
+	require.NoError(t, err)
+	require.Equal(t, 1, loads)
+	require.Equal(t, 2, groups.checks)
+	require.Equal(t, int64(2), frozen.SmartRoutePrimaryID)
+	require.Equal(t, int64(4), *cached.GroupID)
+	check := func(key *APIKey, amount float64) {
+		t.Helper()
+		rate := (&OpenAIGatewayService{}).deepSeekToolRate(ctx, key)
+		estimate, ok := deepSeekToolEstimate(key.Group, &DeepSeekToolRequest{Operation: "search", EstimateUnits: 1}, rate)
+		require.True(t, ok)
+		require.Equal(t, amount, estimate)
+	}
+	groups.price, groups.rate = 0, .75
+	fresh, err := svc.SmartToolPrimary(ctx, cached)
+	require.NoError(t, err)
+	check(fresh, 0)
+	check(frozen, .0015)
+	groups.price, groups.rate = 4, 0
+	free, err := svc.SmartToolPrimary(ctx, cached)
+	require.NoError(t, err)
+	check(free, 0)
+	groups.rate = .75
+	regular, err := svc.SmartToolPrimary(ctx, cached)
+	require.NoError(t, err)
+	check(regular, .003)
+	check(frozen, .0015)
+}
+
+func TestSmartToolPrimaryRejectsUnconfirmedReload(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail bool
+	}{
+		{"rebound again before the quote", false},
+		{"lookup failed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groups := &toolPrimaryReaderStub{primary: 2}
+			loads := 0
+			keys := &authRepoStub{getByKeyForAuth: func(context.Context, string) (*APIKey, error) {
+				loads++
+				if tc.fail {
+					return nil, errors.New("lookup failed")
+				}
+				k := routeTestKey()
+				k.RouteGroupIDs = []int64{2, 4}
+				k.GroupID = &k.RouteGroupIDs[0]
+				groups.primary = 4
+				return k, nil
+			}}
+			svc := NewAPIKeyService(keys, nil, groups, nil, nil, nil, nil)
+			got, err := svc.SmartToolPrimary(t.Context(), routeTestKey())
+			require.Error(t, err)
+			require.Nil(t, got)
+			require.Equal(t, 1, loads)
+			if tc.fail {
+				require.ErrorContains(t, err, "lookup failed")
+				require.Equal(t, 1, groups.checks)
+			} else {
+				require.ErrorIs(t, err, ErrGroupNotAllowed)
+				require.Equal(t, 2, groups.checks)
+			}
+		})
+	}
+}

@@ -20,18 +20,114 @@ func (r *usageBillingRepository) BeginDeepSeekUsage(ctx context.Context, request
 	return err
 }
 
+// Keep request ownership private to the journal. The recovery worker has no
+// HTTP context, and the ordinary command intentionally omits these fields.
+type deepSeekJournalCommand struct {
+	*service.UsageBillingCommand
+	SpendMarker    string `json:"personal_marker,omitempty"`
+	DispatchSeq    int64  `json:"personal_dispatch_seq,omitempty"`
+	DispatchDigest string `json:"personal_dispatch_digest,omitempty"`
+}
+
+func matchesDeepSeekUsage(cmd *service.UsageBillingCommand, usage *service.UsageLog) bool {
+	return cmd.RequestID == usage.RequestID && cmd.APIKeyID == usage.APIKeyID &&
+		cmd.UserID == usage.UserID && cmd.AccountID == usage.AccountID &&
+		strings.TrimSpace(cmd.RequestFingerprint) != "" && strings.TrimSpace(cmd.DeepSeekToolFingerprint) != ""
+}
+
+// A hosted turn may finish without calling a tool. Neither a price nor a
+// successful HTTP header alone proves that any work completed.
+func meteredDeepSeekUsage(cmd *service.UsageBillingCommand, usage *service.UsageLog) bool {
+	if cmd.InputTokens != usage.InputTokens || cmd.OutputTokens != usage.OutputTokens ||
+		cmd.CacheReadTokens != usage.CacheReadTokens || cmd.CacheCreationTokens != usage.CacheCreationTokens ||
+		cmd.BalanceCost+cmd.SubscriptionCost != service.QuantizeUsageBillingAmount(usage.ActualCost) {
+		return false
+	}
+	snapshot := usage.BillingSnapshot
+	if snapshot == nil || snapshot.ChargeKind != "deepseek_tools" || snapshot.DeepSeekTools == nil {
+		return false
+	}
+	u := snapshot.DeepSeekTools
+	units := u.SearchCount > 0 || u.FetchCount > 0 || u.OCRPages > 0 || u.ASRSeconds > 0 || u.TTSCharacters > 0
+	if u.Standalone {
+		return units && u.Cost() == usage.ActualCost
+	}
+	return units || cmd.InputTokens > 0 || cmd.OutputTokens > 0 || cmd.CacheReadTokens > 0 || cmd.CacheCreationTokens > 0
+}
+
+// Bind the exact attempt to the original fingerprint. Recomputing the billing
+// fingerprint from rounded journal amounts would break historical retries.
+func (c deepSeekJournalCommand) dispatchDigest(u *service.DeepSeekToolUsage) (string, error) {
+	data, err := json.Marshal([]any{c.SpendMarker, c.DispatchSeq, c.UserID, c.APIKeyID, c.AccountID,
+		c.RequestID, c.RequestFingerprint, c.DeepSeekToolFingerprint, c.BalanceCost, c.SubscriptionCost,
+		c.InputTokens, c.OutputTokens, c.CacheReadTokens, c.CacheCreationTokens,
+		u.Standalone, u.SearchCount, u.FetchCount, u.OCRPages, u.ASRSeconds, u.TTSCharacters})
+	if err != nil {
+		return "", err
+	}
+	return service.HashUsageRequestPayload(data), nil
+}
+
+func (c *deepSeekJournalCommand) bindDispatch(ctx context.Context, tx *sql.Tx, u *service.DeepSeekToolUsage, marker string, seq int64) error {
+	if !u.Standalone {
+		// A failed continuation still bills prior confirmed work. Only the
+		// protocol owner can acknowledge completion of this particular turn.
+		var completed bool
+		if err := tx.QueryRowContext(ctx, `SELECT outcome='next' FROM sources_personal_dispatches
+			WHERE user_id=$1 AND request_id=$2 AND seq=$3`, c.UserID, marker, seq).Scan(&completed); err != nil {
+			return err
+		}
+		if !completed {
+			return nil
+		}
+	}
+	c.SpendMarker, c.DispatchSeq = marker, seq
+	var err error
+	c.DispatchDigest, err = c.dispatchDigest(u)
+	return err
+}
+
+func (c deepSeekJournalCommand) linkDispatch(ctx context.Context, tx *sql.Tx, state string, usage *service.UsageLog) error {
+	if c.SpendMarker == "" && c.DispatchSeq == 0 && c.DispatchDigest == "" {
+		// Legacy and intermediate checkpoints carry no ownership. Never
+		// borrow the settling caller's current (possibly later) dispatch.
+		return nil
+	}
+	if state != "ready" || c.SpendMarker == "" || c.DispatchSeq <= 0 || !meteredDeepSeekUsage(c.UsageBillingCommand, usage) {
+		return service.ErrUsageBillingRequestConflict
+	}
+	u := usage.BillingSnapshot.DeepSeekTools
+	if c.DispatchDigest == "" {
+		// Earlier journals only stored a marker for zero-cost tokenless tools.
+		if usage.ActualCost != 0 || u.Cost() != 0 || c.InputTokens != 0 || c.OutputTokens != 0 || c.CacheReadTokens != 0 || c.CacheCreationTokens != 0 {
+			return service.ErrUsageBillingRequestConflict
+		}
+	} else if digest, err := c.dispatchDigest(u); err != nil || digest != c.DispatchDigest {
+		return service.ErrUsageBillingRequestConflict
+	}
+	cmd := *c.UsageBillingCommand
+	cmd.PersonalSpendID, cmd.PersonalDispatchSeq = c.SpendMarker, c.DispatchSeq
+	return linkPersonalCharge(ctx, tx, &cmd, c.SpendMarker, u)
+}
+
 func (r *usageBillingRepository) SaveDeepSeekUsage(ctx context.Context, checkpoint *service.DeepSeekUsageCheckpoint) error {
 	if checkpoint == nil || checkpoint.Command == nil || checkpoint.Usage == nil || checkpoint.Revision <= 0 {
 		return service.ErrUsageBillingRequestConflict
 	}
 	cmd, usage := checkpoint.Command, checkpoint.Usage
 	cmd.Normalize()
-	if cmd.RequestID != usage.RequestID || cmd.APIKeyID != usage.APIKeyID || cmd.UserID != usage.UserID || cmd.AccountID != usage.AccountID || cmd.DeepSeekToolFingerprint == "" {
+	if !matchesDeepSeekUsage(cmd, usage) {
 		return service.ErrUsageBillingRequestConflict
 	}
-	command, err := json.Marshal(cmd)
-	if err != nil {
-		return err
+	// Pin the sequence before waiting on the journal lock. A later turn on
+	// the same admission must never inherit this operation's receipt.
+	var marker string
+	var seq int64
+	if checkpoint.Ready && service.HasPersonalSpend(ctx) && meteredDeepSeekUsage(cmd, usage) {
+		marker, seq = service.PersonalSpendID(ctx, cmd.UserID), service.PersonalDispatchSequence(ctx)
+		if marker == "" || seq <= 0 {
+			return service.ErrUsageBillingRequestConflict
+		}
 	}
 	row, err := json.Marshal(usage)
 	if err != nil {
@@ -54,9 +150,18 @@ func (r *usageBillingRepository) SaveDeepSeekUsage(ctx context.Context, checkpoi
 		}
 		return service.ErrUsageBillingRequestConflict
 	}
-	state = "pending"
+	stored := deepSeekJournalCommand{UsageBillingCommand: cmd}
 	if checkpoint.Ready {
 		state = "ready"
+		if marker != "" {
+			if err := stored.bindDispatch(ctx, tx, usage.BillingSnapshot.DeepSeekTools, marker, seq); err != nil {
+				return err
+			}
+		}
+	}
+	command, err := json.Marshal(stored)
+	if err != nil {
+		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE deepseek_usage_journal SET command=$3, usage_log=$4, revision=$5, state=$6, updated_at=NOW() WHERE request_id=$1 AND api_key_id=$2`, cmd.RequestID, cmd.APIKeyID, command, row, checkpoint.Revision, state)
 	if err != nil {
@@ -77,7 +182,10 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 	var state string
 	var deadline time.Time
 	var command, row []byte
-	err = tx.QueryRowContext(ctx, `SELECT state, deadline, command, usage_log FROM deepseek_usage_journal WHERE request_id=$1 AND api_key_id=$2 FOR UPDATE`, requestID, keyID).Scan(&state, &deadline, &command, &row)
+	var userID, accountID int64
+	err = tx.QueryRowContext(ctx, `SELECT state, deadline, command, usage_log, user_id, account_id
+		FROM deepseek_usage_journal WHERE request_id=$1 AND api_key_id=$2 FOR UPDATE`, requestID, keyID).
+		Scan(&state, &deadline, &command, &row, &userID, &accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,11 +195,16 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 	out := &service.DeepSeekUsageSettlement{Result: &service.UsageBillingApplyResult{}}
 	if len(command) > 0 {
 		out.Command, out.Usage = &service.UsageBillingCommand{}, &service.UsageLog{}
-		if err = json.Unmarshal(command, out.Command); err != nil {
+		stored := deepSeekJournalCommand{UsageBillingCommand: out.Command}
+		if err = json.Unmarshal(command, &stored); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(row, out.Usage); err != nil {
 			return nil, err
+		}
+		if out.Command.RequestID != requestID || out.Command.APIKeyID != keyID || out.Command.UserID != userID ||
+			out.Command.AccountID != accountID || !matchesDeepSeekUsage(out.Command, out.Usage) {
+			return nil, service.ErrUsageBillingRequestConflict
 		}
 		if state == "settled" {
 			return out, nil
@@ -105,7 +218,7 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 			if err = r.applyUsageBillingEffects(ctx, tx, out.Command, out.Result); err != nil {
 				return nil, err
 			}
-			if err = recordPersonalCharge(ctx, tx, out.Command, service.PersonalSpendID(ctx, out.Command.UserID)); err != nil {
+			if err = stored.linkDispatch(ctx, tx, state, out.Usage); err != nil {
 				return nil, err
 			}
 		}

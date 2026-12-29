@@ -105,6 +105,7 @@ export default {
       ollama_cloud: 'Ollama Cloud',
       composite: 'Composite',
     },
+    ratePrecision: '倍率范围为 0.0001 至 999999.9999，最多 4 位小数。批量调整后的每项倍率也须符合此范围和精度。',
     rateAndAccounts: '{rate}x 费率 · {count} 个账号',
     accountsCount: '{count} 个账号'
   },

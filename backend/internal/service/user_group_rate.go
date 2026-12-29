@@ -1,6 +1,33 @@
 package service
 
-import "context"
+import (
+	"context"
+	"math"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+var ErrInvalidGroupRate = infraerrors.BadRequest("INVALID_RATE_MULTIPLIER", "rate_multiplier must be between 0.0001 and 999999.9999 with at most 4 decimal places")
+
+// Group and personal multipliers share PostgreSQL NUMERIC(10,4). Reconstruct
+// the candidate from its scaled integer, never round an input into acceptance.
+func ValidateGroupRate(rate float64) error {
+	if rate < .0001 || rate > 999999.9999 || math.Round(rate*10000)/10000 != rate {
+		return ErrInvalidGroupRate
+	}
+	return nil
+}
+
+func ValidateUserGroupRates(rates map[int64]*float64) error {
+	for _, rate := range rates {
+		if rate != nil {
+			if err := ValidateGroupRate(*rate); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // UserGroupRateEntry 分组下用户专属倍率/RPM 条目。
 // RateMultiplier 与 RPMOverride 均为指针以支持"未设置"语义（NULL）。
@@ -17,7 +44,24 @@ type UserGroupRateEntry struct {
 // GroupRateMultiplierInput 批量设置分组倍率的输入条目
 type GroupRateMultiplierInput struct {
 	UserID         int64   `json:"user_id"`
-	RateMultiplier float64 `json:"rate_multiplier"`
+	RateMultiplier float64 `json:"rate_multiplier,omitempty"`
+	// Keep an existing row during a full replacement without writing a rate.
+	KeepExisting bool `json:"keep_existing,omitempty"`
+}
+
+func ValidateGroupRateEntries(entries []GroupRateMultiplierInput) error {
+	for _, entry := range entries {
+		if entry.KeepExisting && entry.RateMultiplier == 0 {
+			continue
+		}
+		if entry.KeepExisting {
+			return infraerrors.BadRequest("INVALID_RATE_MULTIPLIER", "keep_existing cannot set a rate")
+		}
+		if err := ValidateGroupRate(entry.RateMultiplier); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GroupRPMOverrideInput 批量设置分组 RPM override 的输入条目。

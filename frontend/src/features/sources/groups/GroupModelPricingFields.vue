@@ -28,14 +28,36 @@
         @remove="form.model_pricing.splice(index, 1)"
       />
     </div>
+    <DeepSeekToolsFields
+      v-if="platform === 'deepseek'"
+      v-model="form.deepseek_tools"
+      :eligible="form.subscription_type === 'standard'"
+    />
+    <div v-if="platform === 'deepseek' && form.deepseek_tools.enabled" class="mt-3 space-y-2">
+      <div v-if="form.toolPrices.legacy" class="space-y-2">
+        <p class="text-xs text-gray-500">{{ t('deepseekTools.legacyHint') }}</p>
+        <button type="button" class="btn btn-secondary" data-testid="convert-tools"
+          :disabled="!(form.rate_multiplier > 0)" @click="migrateToolPrices(form.toolPrices, form.rate_multiplier)">
+          {{ t('deepseekTools.convert') }}
+        </button>
+      </div>
+      <p v-else class="text-xs text-gray-500">{{ t('deepseekTools.baseHint') }}</p>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label v-for="tool in groupTools" :key="tool" class="input-label min-w-0">
+          {{ t(`deepseekTools.${tool}Price`) }}
+          <input class="input mt-1" type="number" min="0" step="any"
+            :data-testid="`price-${tool}`" :value="form.toolPrices.prices[tool]"
+            :readonly="form.toolPrices.legacy" :placeholder="t('deepseekTools.notOffered')"
+            :required="tool === 'search' || tool === 'fetch'"
+            @input="form.toolPrices.prices[tool] = readPrice($event)" />
+          <span v-if="!form.toolPrices.legacy && form.toolPrices.prices[tool] != null" class="mt-1 block break-words text-xs font-normal text-gray-500">
+            {{ t('deepseekTools.preview', { rate: form.rate_multiplier, price: formatPrice(form.toolPrices.prices[tool], form.rate_multiplier) }) }}
+          </span>
+        </label>
+      </div>
+      <p class="text-xs text-gray-500">{{ t('deepseekTools.mediaPriceHint') }}</p>
+    </div>
   </div>
-
-  <DeepSeekToolsFields
-    v-if="platform === 'deepseek'"
-    v-model="form.deepseek_tools"
-    v-model:search-price="form.search_price_per_1k"
-    :eligible="form.subscription_type === 'standard'"
-  />
 
   <UpstreamRejectionBillingFields
     v-if="platform === 'grok' || form.upstream_rejection_billing_enabled"
@@ -83,6 +105,17 @@ import DeepSeekToolsFields from '@/components/admin/group/DeepSeekToolsFields.vu
 import UpstreamRejectionBillingFields from '@/components/admin/group/UpstreamRejectionBillingFields.vue'
 import { supportsGroupOpenAIFast } from '@/views/admin/groupsOpenAIFast'
 import { emptyGroupPricing, type GroupPricing } from './groupPricing'
+import { groupTools, migrateToolPrices } from './deepSeekPricing'
+
+function readPrice(event: Event) {
+  const input = event.target as HTMLInputElement
+  return input.value === '' ? null : input.valueAsNumber
+}
+
+function formatPrice(price: number | null, rate: number) {
+  if (price == null || !(rate > 0)) return '—'
+  return Number((price * rate).toPrecision(12)).toString()
+}
 
 defineProps<{ platform: GroupPlatform; mode: 'create' | 'edit' }>()
 const form = defineModel<GroupPricing>({ required: true })

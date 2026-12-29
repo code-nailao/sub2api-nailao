@@ -20,6 +20,7 @@ const { groups, accounts, showError, nextStep } = vi.hoisted(() => ({
   nextStep: vi.fn()
 }))
 
+vi.mock('@/api/admin/accounts', () => ({ list: async () => ({ items: [], total: 0 }) }))
 vi.mock('@/api/admin', () => ({ adminAPI: { groups, accounts } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isSimpleMode: false }) }))
@@ -102,6 +103,43 @@ afterEach(() => {
 })
 
 describe('group editor request boundaries', () => {
+  it.each([0.0001, 0.3333, 0.375, 999999.9999, 0])('edits a tool and clears another at a saved group rate of %s', async rate => {
+    const item = group({
+      platform: 'deepseek', rate_multiplier: rate,
+      deepseek_tools: { enabled: true, auto_inject: false, fetch_price_per_1k: null },
+      model_pricing: [
+        { platform: 'deepseek', models: ['deepseek-tools-search'], billing_mode: 'tool', tool_price: 6, tool_unit: 'per_1k_requests' },
+        { platform: 'deepseek', models: ['deepseek-tools-fetch'], billing_mode: 'tool', tool_price: 4, tool_unit: 'per_1k_requests' },
+        { platform: 'deepseek', models: ['deepseek-tools-asr'], billing_mode: 'tool', tool_price: 1, tool_unit: 'per_hour' }
+      ]
+    })
+    const view = await mountView(item)
+    await button(view, 'common.edit').trigger('click')
+    await flushPromises()
+    const form = view.get<HTMLFormElement>('#edit-group-form')
+    await form.get('[data-testid=price-search]').setValue('0.00001')
+    await form.get('[data-testid=price-ocr]').setValue('0')
+    await form.get('[data-testid=price-asr]').setValue('')
+    expect(form.element.checkValidity()).toBe(true)
+    await view.get('[data-tour=group-form-submit]').trigger('click')
+    await flushPromises()
+    expect(groups.update).toHaveBeenCalledTimes(1)
+    const saved = groups.update.mock.calls[0][1]
+    expect(saved.rate_multiplier).toBe(rate === 0 ? undefined : rate)
+    expect(saved.model_pricing.map((entry: {tool_price: number}) => entry.tool_price)).toEqual([0.00001, 4, 0])
+  })
+
+  it.each(['0', '-1', '0.00001', '1.00001', '1000000'])('blocks invalid group rate %s even with programmatic submit', async rate => {
+    const view = await mountView()
+    await createGroup(view)
+    const form = view.get<HTMLFormElement>('#create-group-form')
+    await form.get('[data-tour=group-form-multiplier]').setValue(rate)
+    expect(form.element.checkValidity()).toBe(false)
+    await form.trigger('submit')
+    expect(groups.create).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith('admin.groups.ratePrecision')
+  })
+
   it.each([
     ['', null, null],
     ['0', 0, '$0'],

@@ -5,8 +5,8 @@ package domain
 //
 // Search and Fetch must both be priced to enable the tools. The standalone
 // document and speech tools are optional: a nil price means that tool is not
-// offered by the group. Prices are fixed per unit and never multiplied by the
-// group or user rate.
+// offered by the group. These fields are legacy fixed prices. New 1x prices
+// live exclusively in the group model_pricing array.
 type DeepSeekToolsConfig struct {
 	Enabled         bool     `json:"enabled"`
 	AutoInject      bool     `json:"auto_inject"`

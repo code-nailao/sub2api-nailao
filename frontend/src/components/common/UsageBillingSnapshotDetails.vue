@@ -9,10 +9,15 @@
     </template>
     <template v-else-if="snapshot.deepseek_tools">
       <div v-for="row in deepSeekToolRows" :key="row.tool" class="flex justify-between gap-4" :data-testid="`deepseek-tool-${row.tool}`">
-        <span>{{ t(`deepseekTools.${row.tool}`) }} × {{ row.units }}{{ row.unitLabel ? ` ${t(row.unitLabel)}` : '' }}</span>
-        <span class="font-mono">{{ row.amount.toFixed(6) }}u</span>
+        <span>
+          {{ t(`deepseekTools.${row.tool}`) }} × {{ row.units }}{{ row.unitLabel ? ` ${t(row.unitLabel)}` : '' }}
+          <small v-if="snapshot.deepseek_tools.rate_multiplier != null && row.units > 0" class="block text-gray-400">
+            1× {{ t(`deepseekTools.${row.tool}Price`) }} {{ row.price }}
+          </small>
+        </span>
+        <span class="font-mono">{{ toolAmount(row.amount) }}u</span>
       </div>
-      <p class="text-xs text-gray-400">{{ t('deepseekTools.priceHint') }}</p>
+      <p class="text-xs text-gray-400">{{ toolHint }}</p>
     </template>
     <template v-else>
     <div v-for="row in tierRows" :key="row.label" class="flex items-center justify-between gap-6">
@@ -65,12 +70,35 @@ const deepSeekToolRows = computed(() => {
     .filter(item => typeof u[item.units] === 'number' || typeof u[item.price] === 'number')
     .map(item => {
       const units = u[item.units] ?? 0
-      return { tool: item.tool, units, unitLabel: `deepseekTools.${item.tool}Unit`, amount: units * (u[item.price] ?? 0) / item.per }
+      return { tool: item.tool, units, unitLabel: `deepseekTools.${item.tool}Unit`, price: u[item.price] ?? 0, amount: units * (u[item.price] ?? 0) / item.per }
     })
-  const calls = (['search', 'fetch'] as const).map(tool => ({
-    tool, units: u[`${tool}_count`], unitLabel: '', amount: u[`${tool}_count`] * u[`${tool}_price_per_call`],
-  }))
+  const calls = (['search', 'fetch'] as const).map(tool => {
+    const perCall = u[`${tool}_price_per_call`]
+    const price = u[`${tool}_price_per_1k`] ?? Number((perCall * 1000).toPrecision(12))
+    const units = u[`${tool}_count`]
+    return { tool, units, unitLabel: '', price, amount: units * perCall }
+  })
   return media.length ? [...calls.filter(row => row.units > 0), ...media] : calls
+})
+
+const toolAmount = (base: number) => {
+  const tools = props.snapshot?.deepseek_tools
+  const rate = tools?.rate_multiplier
+  const amount = base * (rate ?? 1)
+  if (amount > 0 && amount < 1e-8) return '< 0.00000001'
+  if (rate == null) return amount.toFixed(amount > 0 && amount < 1e-6 ? 8 : 6)
+  if (amount > 0 && tools?.actual_cost != null && deepSeekToolRows.value.filter(row => row.amount > 0).length === 1) {
+    return tools.actual_cost.toFixed(8)
+  }
+  return amount.toFixed(8)
+}
+
+const toolHint = computed(() => {
+  const tools = props.snapshot?.deepseek_tools
+  if (tools?.rate_multiplier == null) return t('deepseekTools.priceHint')
+  const base = deepSeekToolRows.value.reduce((sum, row) => sum + row.amount, 0)
+  const amount = tools.actual_cost ?? (base * tools.rate_multiplier)
+  return t('deepseekTools.receipt', { rate: tools.rate_multiplier, amount: amount.toFixed(8) })
 })
 
 const tierRows = computed(() => {

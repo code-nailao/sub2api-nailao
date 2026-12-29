@@ -16,6 +16,7 @@ import (
 
 type smartKeyGroupSource interface {
 	SmartRouteGroups(context.Context, *service.APIKey) ([]*service.Group, error)
+	SmartToolPrimary(context.Context, *service.APIKey) (*service.APIKey, error)
 }
 
 type smartKeyDecision interface {
@@ -87,6 +88,13 @@ func smartKeyEndpoint(c *gin.Context) string {
 }
 
 func (p *smartKeyPicker) pick(c *gin.Context, key *service.APIKey, frame []byte) (*service.APIKey, func(), error) {
+	// Check the live binding before reading an upload. A cached primary may
+	// still be an authorized candidate after it has become a backup.
+	if op, ok := strings.CutPrefix(c.FullPath(), "/v1/tools/"); ok && c.Request.Method == http.MethodPost &&
+		service.IsDeepSeekToolOperation(op) && key.IsSmartRouting() {
+		routed, err := p.keys.SmartToolPrimary(c.Request.Context(), key)
+		return routed, nil, err
+	}
 	endpoint := smartKeyEndpoint(c)
 	if endpoint == "" {
 		return key, nil, nil

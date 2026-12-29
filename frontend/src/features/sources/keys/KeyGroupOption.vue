@@ -26,8 +26,8 @@
           title=""
           :data-group-signal="signal.kind"
           :aria-label="[title, comparison, timestamp].filter(Boolean).join(' · ')"
-          class="relative inline-flex min-h-4 shrink-0 cursor-help touch-manipulation items-center justify-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums before:absolute before:-inset-y-1.5 before:-inset-x-1 motion-safe:transition-colors"
-          :class="tones[signal.kind]"
+          class="relative inline-flex min-h-5 shrink-0 cursor-help touch-manipulation items-center justify-center gap-0.5 whitespace-nowrap rounded-md px-1.5 font-semibold leading-none before:absolute before:-inset-y-1.5 before:-inset-x-1 motion-safe:transition-colors"
+          :class="[tones[signal.kind], badges[signal.kind]]"
           @mousedown.prevent
           @click.stop.prevent
         >
@@ -36,15 +36,15 @@
             :name="signal.kind === 'up' ? 'arrowUp' : 'arrowDown'"
             size="xs"
             aria-hidden="true"
-            :stroke-width="2"
+            :stroke-width="2.25"
           />
           <span aria-hidden="true">{{ label }}</span>
         </span>
         <template #content>
-          <div class="space-y-0.5 px-3 py-2 text-xs leading-5 tabular-nums" aria-hidden="true">
-            <p class="font-medium text-highlighted">{{ title }}</p>
-            <p v-if="comparison" class="text-default">{{ comparison }}</p>
-            <p class="text-muted">{{ timestamp }}</p>
+          <div class="space-y-0.5 px-3 py-2 text-xs leading-5" aria-hidden="true">
+            <p class="font-semibold" :class="tones[signal.kind]">{{ title }}</p>
+            <p v-if="comparison" class="font-medium text-default">{{ comparison }}</p>
+            <p class="text-[11px] leading-4 text-muted">{{ timestamp }}</p>
           </div>
         </template>
       </UPopover>
@@ -84,9 +84,14 @@ watch(() => props.keyboardFocused, focused => setOpen(focused, true), { immediat
 onBeforeUnmount(() => setOpen(false, true))
 
 const tones = {
-  up: 'bg-amber-500/15 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300',
-  down: 'bg-emerald-500/15 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300',
-  new: 'bg-primary/10 text-primary-700 ring-1 ring-inset ring-primary/25 hover:bg-primary/15 dark:text-primary-300'
+  up: 'text-amber-800 dark:text-amber-300',
+  down: 'text-emerald-800 dark:text-emerald-300',
+  new: 'text-primary-700 dark:text-primary-300'
+}
+const badges = {
+  up: 'bg-amber-500/15 text-[11px] hover:bg-amber-500/20',
+  down: 'bg-emerald-500/15 text-[11px] hover:bg-emerald-500/20',
+  new: 'bg-primary/10 text-[10px] tracking-wide ring-1 ring-inset ring-primary/25 hover:bg-primary/15'
 }
 const { t, locale } = useI18n()
 const signal = computed(() => groupSignal(props.group, props.rates))
@@ -98,7 +103,7 @@ const label = computed(() => {
 const title = computed(() => signal.value ? t('keys.rateHint.' + signal.value.kind, { delta: label.value }) : '')
 const timestamp = computed(() => formatDateTimeToMinute(signal.value?.at, locale.value))
 const comparison = computed(() => signal.value && signal.value.kind !== 'new'
-  ? signal.value.previous + '× → ' + props.group.rate_multiplier + '×' : '')
+  ? `${signal.value.previous}x → ${props.group.rate_multiplier}x` : '')
 </script>
 
 <style>

@@ -68,6 +68,7 @@ export function filterPlazaToolRows(
 }
 
 export function formatPlazaToolPrice(price: number): string {
+  if (price > 0 && price < 1e-8) return '< ¥0.00000001'
   return `¥${new Intl.NumberFormat('zh-CN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 8

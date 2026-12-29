@@ -18,7 +18,7 @@ func TestDeepSeekPaidContinuationDoesNotRequestSDKRetry(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	h := &OpenAIGatewayHandler{}
-	h.writeDeepSeekContinuationError(c, &service.OpenAIForwardResult{RequestID: "deepseek-tools:receipt"})
+	h.writeDeepSeekContinuationError(c, &service.OpenAIForwardResult{RequestID: "deepseek-tools:receipt"}, nil)
 	// Official SDKs retry 408, 409, 429 and 5xx. A paid partial workflow must
 	// return a non-retryable response with its receipt for reconciliation.
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code)
@@ -64,5 +64,82 @@ func TestDeepSeekToolEndpointsRefuseBeforeAnySupplierCall(t *testing.T) {
 			require.Equal(t, tc.status, rec.Code, rec.Body.String())
 			require.Contains(t, rec.Body.String(), tc.message)
 		})
+	}
+}
+
+func TestDeepSeekCommittedStreamUsesNativeErrorHandler(t *testing.T) {
+	for _, protocol := range []string{"responses", "chat", "messages"} {
+		t.Run(protocol, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			path := "/v1/" + protocol
+			if protocol == "chat" {
+				path = "/v1/chat/completions"
+			}
+			c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+			_, err := c.Writer.WriteString(": keepalive\n\n")
+			require.NoError(t, err)
+			result := &service.OpenAIForwardResult{RequestID: "deepseek-tools:receipt", Stream: true}
+			h := &OpenAIGatewayHandler{}
+			failure := &service.DeepSeekStreamFailure{Protocol: protocol, Sequence: 9, Upstream: &service.UpstreamFailoverError{
+				StatusCode: http.StatusTooManyRequests, ResponseBody: []byte(`{"error":{"message":"private upstream detail"}}`),
+			}}
+			h.writeDeepSeekContinuationError(c, result, failure)
+			first := w.Body.String()
+			h.writeDeepSeekContinuationError(c, result, failure)
+			require.Equal(t, first, w.Body.String())
+			require.Equal(t, http.StatusOK, w.Code)
+			require.NotContains(t, first, "private upstream detail")
+			require.NotContains(t, first, "[DONE]")
+			require.NotContains(t, first, "response.completed")
+			require.Contains(t, first, "Upstream rate limit exceeded")
+			if protocol == "responses" {
+				require.Equal(t, 1, strings.Count(first, "event: response.failed\n"))
+				require.Contains(t, first, `"sequence_number":9`)
+				require.Contains(t, first, `"id":"deepseek-tools:receipt"`)
+				require.Contains(t, first, `"code":"rate_limit_exceeded"`)
+			} else {
+				require.Contains(t, first, `"type":"rate_limit_error"`)
+			}
+			ops, ok := service.GetOpsStreamError(c)
+			require.True(t, ok)
+			require.Equal(t, http.StatusTooManyRequests, ops.IntendedStatus)
+		})
+	}
+}
+
+func TestDeepSeekStreamPassthroughAndLocalLimits(t *testing.T) {
+	for _, local := range []bool{true, false} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		_, err := c.Writer.WriteString(": keepalive\n\n")
+		require.NoError(t, err)
+		h := newBodyLimitPassthroughHandler(t, newBodyLimitPassthroughRule(http.StatusBadRequest, "Configured failure"))
+		failure := &service.DeepSeekStreamFailure{Protocol: "responses", EventTooLarge: local}
+		if !local {
+			failure.Upstream = bodyLimitFailoverTestError()
+		}
+		h.writeDeepSeekContinuationError(c, &service.OpenAIForwardResult{Stream: true, RequestID: "deepseek-tools:fixture"}, failure)
+		body := w.Body.String()
+		require.Contains(t, body, "event: response.failed")
+		require.NotContains(t, body, "must-not-leak")
+		ops, ok := service.GetOpsStreamError(c)
+		require.True(t, ok)
+		if local {
+			require.Contains(t, body, service.OpenAIResponseTooLargeCode)
+			require.Equal(t, "server_error", ops.ErrType)
+			c.Set(service.OpsSkipPassthroughKey, true)
+			require.False(t, shouldSkipFinalOpsFailure(c))
+			previous := http.StatusTooManyRequests
+			entry := &service.OpsInsertErrorLogInput{UpstreamStatusCode: &previous, ErrorOwner: "provider", ErrorPhase: "upstream"}
+			applyHostedEventLimit(c, entry)
+			require.Nil(t, entry.UpstreamStatusCode)
+			require.Equal(t, "platform", entry.ErrorOwner)
+			require.Equal(t, "internal", entry.ErrorPhase)
+		} else {
+			require.Contains(t, body, "Configured failure")
+			require.Equal(t, http.StatusBadRequest, ops.IntendedStatus)
+		}
 	}
 }

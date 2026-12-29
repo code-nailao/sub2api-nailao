@@ -272,6 +272,22 @@ describe('complete price export', () => {
     ])
   })
 
+  it('exports base, resolved rate and final price once in every tool format', () => {
+    const g = group({ rate_multiplier: 2, user_rate_multiplier: 0.5, models: [], tool_pricing: [
+      { tool: 'search', base_price: 6, rate_multiplier: 0.5, price: 3, unit: 'per_1k_requests', currency: 'CNY' },
+      { tool: 'ocr', base_price: 0, rate_multiplier: 0.5, price: 0, unit: 'per_1k_pages', currency: 'CNY' }
+    ] })
+    const rows = records(buildPlazaCsv([], 'all-groups', buildPlazaToolRows([g])))
+    expect(rows).toMatchObject([
+      { effective_rate: '0.5', tool_price: '3', tool_base_price: '6' },
+      { effective_rate: '0.5', tool_price: '0', tool_base_price: '0' }
+    ])
+    const response = { description: '', groups: [g] }
+    const opts = { generatedAt: '2026-01-01T00:00:00Z', sourceUrl: 'https://example.com/api/v1/model-plaza' }
+    expect(JSON.parse(buildPlazaJson(response, opts)).price_rows).toMatchObject(rows)
+    expect(buildPlazaMarkdown(response, opts)).toMatch(/deepseek-tools-search .*6.*0.5×.*3.*per_1k_requests/)
+  })
+
   const integrationPrices: PlazaToolPricing[] = [
     { tool: 'search', price: 0, unit: 'per_1k_requests', currency: 'CNY' },
     { tool: 'fetch', price: 0, unit: 'per_1k_requests', currency: 'CNY' },
@@ -298,6 +314,17 @@ describe('complete price export', () => {
     expect(guide.tools.map(({ tool }: { tool: string }) => tool)).toEqual(['search', 'fetch', 'ocr', 'asr', 'tts'])
     expect(markdown.match(/^## DeepSeek 工具接入$/gm)).toHaveLength(1)
     expect(markdown).toContain('真实模型')
+    expect(markdown.match(/^### 调用方式$/gm)).toHaveLength(1)
+    expect(markdown.match(/^### 计费说明$/gm)).toHaveLength(1)
+    expect(markdown.match(/使用对应分组的 API Key 请求下方接口。/g)).toHaveLength(1)
+    expect(markdown.match(/表中价格已包含适用倍率，按实际用量计费。直接调用仅收取工具费用，在模型对话中使用时另计模型费用。/g)).toHaveLength(1)
+    expect(markdown.match(/请勿把它填入模型名字段/g)).toHaveLength(1)
+    expect(markdown).not.toMatch(/旧固定|旧报价|固定价|历史兼容/)
+    const json = JSON.parse(buildPlazaJson(response))
+    expect(json.conventions.fixed_tools).toContain('Direct calls incur only tool charges.')
+    expect(json.conventions.tool_requests).toContain('model name field')
+    expect(JSON.stringify(json)).not.toMatch(/legacy|for compatibility|final_fixed_price/i)
+    expect(buildPlazaCsv([], 'all-groups', buildPlazaToolRows(response.groups))).not.toContain('final_fixed_price')
     expect(markdown).toContain('「DeepSeek 工具注入」开关只控制对话是否自动添加联网工具')
     expect(markdown).toContain('最多 10000 个计费字符')
 
@@ -366,7 +393,7 @@ describe('complete price export', () => {
     expect(markdown).toContain('Tools only')
     expect(markdown).toContain('deepseek-tools-tts')
     expect(markdown).toContain('`POST /v1/tools/tts`')
-    expect(markdown).toContain('工具 ID 不能填入 `model`')
+    expect(markdown).toContain('工具 ID 用于标识工具，请勿把它填入模型名字段。')
     expect(markdown).toContain('09:00–12:00：×2')
     expect(markdown).toContain('high ×1.5')
     expect(markdown).toContain('仅超出部分按高档计价')

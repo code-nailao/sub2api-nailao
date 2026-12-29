@@ -91,12 +91,14 @@ type modelPlazaModel struct {
 	TimePricing *modelPlazaTimePricing `json:"time_pricing,omitempty"`
 }
 
-// modelPlazaToolPricing contains only the final public price and billing unit.
+// Price remains final even when an authorized personal rate replaces the group rate.
 type modelPlazaToolPricing struct {
-	Tool     string  `json:"tool"`
-	Price    float64 `json:"price"`
-	Unit     string  `json:"unit"`
-	Currency string  `json:"currency"`
+	BasePrice      *float64 `json:"base_price,omitempty"`
+	RateMultiplier *float64 `json:"rate_multiplier,omitempty"`
+	Tool           string   `json:"tool"`
+	Price          float64  `json:"price"`
+	Unit           string   `json:"unit"`
+	Currency       string   `json:"currency"`
 }
 
 // modelPlazaGroup exposes only public pricing and group metadata.
@@ -259,9 +261,21 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) modelPlazaGroup {
 	var toolPrices []modelPlazaToolPricing
 	for _, price := range g.ToolPricing {
-		toolPrices = append(toolPrices, modelPlazaToolPricing{
+		item := modelPlazaToolPricing{
 			Tool: price.Tool, Price: price.Price, Unit: price.Unit, Currency: price.Currency,
-		})
+		}
+		if price.BasePrice != nil {
+			rate, ok := userRates[g.ID]
+			if !ok {
+				rate = g.RateMultiplier
+			}
+			item.BasePrice, item.RateMultiplier = price.BasePrice, &rate
+			item.Price, ok = price.PriceAt(rate)
+			if !ok {
+				continue
+			}
+		}
+		toolPrices = append(toolPrices, item)
 	}
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {

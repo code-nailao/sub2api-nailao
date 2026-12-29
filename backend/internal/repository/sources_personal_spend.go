@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"entgo.io/ent/dialect"
@@ -12,8 +13,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/dbcleanup"
 )
 
-// The SQL function rechecks the balance after a concurrent transfer. Its
-// second statement sees the new scope even if registration waited on a lock.
 func (r *userRepository) RegisterPersonalSpend(ctx context.Context, userID int64, id string, keyID int64, correlation string) (bool, int, func(bool), error) {
 	if r.client.Driver().Dialect() != dialect.Postgres {
 		return false, 0, func(bool) {}, nil
@@ -28,16 +27,17 @@ func (r *userRepository) RegisterPersonalSpend(ctx context.Context, userID int64
 	if err != nil {
 		return false, 0, nil, service.ErrBillingServiceUnavailable.WithCause(err)
 	}
-	var funded sql.NullBool
 	// A downstream cancellation must not invalidate unrelated live requests
 	// or strand a committed marker before the handler receives its release.
 	register, cancelRegister := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancelRegister()
-	err = db.QueryRowContext(register, "SELECT sources_register_personal_spend($1,$2,$3,$4,$5)", userID, id, owner.key, keyID, correlation).Scan(&funded)
+	funded, err := registerPersonalSpend(register, db, userID, id, owner.key, keyID, correlation)
 	if err != nil {
-		// A lost reply may hide a committed INSERT. The caller has not
-		// received its handle, so only this exact unsent marker can be closed.
-		reconcileUnreturnedSpend(db, userID, id, owner.key)
+		// Only a lost COMMIT reply can hide a durable INSERT. Earlier
+		// failures must never close an existing marker on a key conflict.
+		if funded.Valid {
+			reconcileUnreturnedSpend(db, userID, id, owner.key)
+		}
 		owner.release(db, true)
 		return false, 0, nil, service.ErrBillingServiceUnavailable.WithCause(err)
 	}
@@ -46,6 +46,40 @@ func (r *userRepository) RegisterPersonalSpend(ctx context.Context, userID int64
 		return false, 0, nil, service.ErrInsufficientBalance
 	}
 	return funded.Bool, owner.pid, func(broken bool) { owner.release(db, broken) }, nil
+}
+
+// Transfers and refunds need the full busy check. An admission only needs
+// the user lock and a live owner, regardless of prior unresolved dispatches.
+func registerPersonalSpend(ctx context.Context, db *sql.DB, userID int64, id string, owner, keyID int64, correlation string) (funded sql.NullBool, retErr error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return funded, err
+	}
+	defer dbcleanup.Rollback(tx, &retErr)
+
+	var locked int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 AND role<>'team_wallet'
+		AND status='active' AND deleted_at IS NULL AND balance>0 FOR SHARE`, userID).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return funded, nil
+	}
+	if err != nil {
+		return funded, err
+	}
+	// A first deposit may have committed while FOR SHARE waited. Use a
+	// separate statement so its ledger entry is visible in a fresh snapshot.
+	var required bool
+	err = tx.QueryRowContext(ctx, `INSERT INTO sources_personal_spends
+		(user_id,request_id,phase,owner_lock,api_key_id,billing_request_id)
+		SELECT $1,$2,'admitted',$3,NULLIF($4::bigint,0),$5
+		WHERE NOT pg_try_advisory_xact_lock($3::bigint)
+		RETURNING EXISTS(SELECT 1 FROM sources_team_ledger l JOIN sources_teams t ON t.id=l.team_id
+			WHERE l.actor_user_id=$1 AND l.action='deposit' AND t.deleted_at IS NULL)`,
+		locked, id, owner, keyID, correlation).Scan(&required)
+	if err != nil {
+		return funded, err
+	}
+	return sql.NullBool{Bool: required, Valid: true}, tx.Commit()
 }
 
 func reconcileUnreturnedSpend(db *sql.DB, userID int64, id string, owner int64) {
@@ -140,18 +174,47 @@ func (r *userRepository) CheckPersonalEstimate(ctx context.Context, userID int64
 		return service.ErrBillingServiceUnavailable.WithCause(err)
 	}
 	value := decimal.NewFromFloat(estimate).RoundUp(service.UsageBillingMonetaryScale)
-	result, err := tx.ExecContext(ctx, `UPDATE sources_personal_spends SET estimate=greatest(estimate,$3)
- WHERE user_id=$1 AND request_id=$2 AND greatest(estimate,$3)+(SELECT coalesce(sum(estimate),0)
- FROM sources_personal_spends WHERE user_id=$1 AND request_id<>$2) <= $4`, userID, id, value, current)
+	apply := func() (bool, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE sources_personal_spends SET estimate=greatest(estimate,$3)
+			WHERE user_id=$1 AND request_id=$2 AND greatest(estimate,$3)+(SELECT coalesce(sum(estimate),0)
+			FROM sources_personal_spends WHERE user_id=$1 AND request_id<>$2) <= $4`, userID, id, value, current)
+		if err != nil {
+			return false, err
+		}
+		n, err := result.RowsAffected()
+		return n == 1, err
+	}
+	accepted, err := apply()
 	if err != nil {
 		return service.ErrBillingServiceUnavailable.WithCause(err)
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
+	if !accepted && value.LessThanOrEqual(current) {
+		// Only a priced admission short of headroom needs recovery. Check
+		// ownership before taking any marker row locks. The close function
+		// rechecks the phase and requires matching proof for charged rows.
+		var recovered bool
+		err = tx.QueryRowContext(ctx, `WITH candidates AS MATERIALIZED (
+			SELECT request_id,owner_lock FROM sources_personal_spends
+			WHERE user_id=$1 AND request_id<>$2 AND estimate>0 AND owner_lock IS NOT NULL
+			AND phase IN ('admitted','charged','rejected') ORDER BY request_id
+		)
+		SELECT coalesce(bool_or(sources_close_personal_spend($1,request_id,true)),false)
+		FROM candidates WHERE pg_try_advisory_xact_lock(owner_lock)`, userID, id).Scan(&recovered)
+		if err != nil {
+			return service.ErrBillingServiceUnavailable.WithCause(err)
+		}
+		if recovered {
+			accepted, err = apply()
+			if err != nil {
+				return service.ErrBillingServiceUnavailable.WithCause(err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return service.ErrBillingServiceUnavailable.WithCause(err)
 	}
-	if n != 1 {
+	if !accepted {
 		return service.ErrInsufficientBalance
 	}
-	return tx.Commit()
+	return nil
 }

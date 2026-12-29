@@ -32,13 +32,14 @@ type PlazaModel struct {
 	TimePricing *TimePricingSchedule
 }
 
-// PlazaToolPricing is a final fixed tool price in its billing unit. Group,
-// user, peak and service-tier multipliers do not apply to these prices.
+// PlazaToolPricing preserves the final price for old clients. BasePrice is
+// populated only for tools that participate in group model pricing.
 type PlazaToolPricing struct {
-	Tool     string
-	Price    float64
-	Unit     string
-	Currency string
+	BasePrice *float64
+	Tool      string
+	Price     float64
+	Unit      string
+	Currency  string
 }
 
 // PlazaGroup 模型广场中以分组为顶层的条目。
@@ -189,7 +190,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			}
 			for j := range supported {
 				m := supported[j]
-				if !catalog.allows(m) {
+				if !catalog.allows(m) || (pg.Platform == PlatformDeepseek && DeepSeekToolOperationForModelLabel(m.Name) != "") {
 					continue
 				}
 				key := modelKey{platform: m.Platform, name: m.Name}

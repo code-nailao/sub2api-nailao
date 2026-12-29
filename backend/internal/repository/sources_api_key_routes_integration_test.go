@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,4 +217,95 @@ func TestSourcesAPIKeyRouteConcurrentWriters(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	require.ErrorIs(t, <-done, service.ErrRequestSpeedConflict)
 	check(ctx, c)
+}
+
+func TestSourcesAPIKeyRouteToolPrimaryRebind(t *testing.T) {
+	ctx := t.Context()
+	tx := testEntTx(t)
+	client := tx.Client()
+	keys := newAPIKeyRepositoryWithSQL(client, tx)
+	owner := mustCreateAPIKeyRepoUser(t, ctx, client, "tool-primary@example.test")
+	a := routeTestGroup(t, client, "tools A")
+	b := routeTestGroup(t, client, "tools B")
+	setPrice := func(id int64, rate, price float64) {
+		t.Helper()
+		rows := fmt.Sprintf(`[{"platform":"deepseek","billing_mode":"tool","models":["deepseek-tools-search"],"tool_price":%g,"tool_unit":"per_1k_requests"},{"platform":"deepseek","billing_mode":"tool","models":["deepseek-tools-fetch"],"tool_price":%g,"tool_unit":"per_1k_requests"}]`, price, price)
+		require.NoError(t, client.Group.UpdateOneID(id).SetPlatform(service.PlatformDeepseek).
+			SetDeepseekTools(service.DeepSeekToolsConfig{Enabled: true}).SetModelPricing([]byte(rows)).SetRateMultiplier(rate).Exec(ctx))
+	}
+	setPrice(a, 2, 8)
+	setPrice(b, .75, 4)
+	key := createRouteTestKey(t, keys, owner.ID, "tool-primary", a, b)
+	// Count SELECTs without logging the synthetic credential.
+	reads := 0
+	probe := dbent.NewClient(dbent.Driver(client.Driver()), dbent.Debug(), dbent.Log(func(args ...any) {
+		if strings.Contains(fmt.Sprint(args...), "SELECT") {
+			reads++
+		}
+	}))
+	svc := service.NewAPIKeyService(newAPIKeyRepositoryWithSQL(probe, probe), nil, newGroupRepositoryWithSQL(probe, probe), nil, nil, nil, nil)
+	load := func() *service.APIKey {
+		t.Helper()
+		k, err := svc.GetByKey(ctx, key.Key)
+		require.NoError(t, err)
+		return k
+	}
+	pick := func(k *service.APIKey, wantID int64, wantCost float64) *service.APIKey {
+		t.Helper()
+		selected, err := svc.SmartToolPrimary(ctx, k)
+		require.NoError(t, err)
+		require.Equal(t, wantID, *selected.GroupID)
+		require.Empty(t, selected.RouteGroupIDs)
+		cost, ok := service.DeepSeekToolEstimate(selected.Group, &service.DeepSeekToolRequest{Operation: "search", EstimateUnits: 1})
+		require.True(t, ok)
+		require.Equal(t, wantCost, cost)
+		return selected
+	}
+	stale := load()
+	reads = 0
+	old := pick(stale, a, .016)
+	require.Equal(t, 1, reads)
+	key.GroupID, key.RouteGroupIDs = &b, []int64{b, a}
+	require.NoError(t, keys.Update(ctx, key, service.APIKeyUpdateFields{GroupID: true, RouteGroupIDs: true}))
+	reads = 0
+	pick(stale, b, .003)
+	require.Equal(t, 6, reads, "old binding check, one complete reload and a new check")
+	require.Equal(t, a, *stale.GroupID)
+	require.Equal(t, a, *old.GroupID)
+	fresh := load()
+	pick(fresh, b, .003)
+	setPrice(b, .75, 0)
+	pick(fresh, b, 0)
+	deny := func() {
+		t.Helper()
+		got, err := svc.SmartToolPrimary(ctx, fresh)
+		require.ErrorIs(t, err, service.ErrGroupNotAllowed)
+		require.Nil(t, got, "an available backup must not replace an unauthorized primary")
+	}
+	require.NoError(t, client.Group.UpdateOneID(b).SetIsExclusive(true).Exec(ctx))
+	deny()
+	require.NoError(t, client.UserAllowedGroup.Create().SetUserID(owner.ID).SetGroupID(b).Exec(ctx))
+	pick(fresh, b, 0)
+	fresh = load()
+	_, err := client.ExecContext(ctx, "DELETE FROM user_allowed_groups WHERE user_id=$1 AND group_id=$2", owner.ID, b)
+	require.NoError(t, err)
+	deny()
+	require.NoError(t, client.Group.UpdateOneID(b).SetIsExclusive(false).Exec(ctx))
+	require.NoError(t, client.Group.UpdateOneID(b).SetStatus(service.StatusDisabled).Exec(ctx))
+	deny()
+	require.NoError(t, client.Group.UpdateOneID(b).SetStatus(service.StatusActive).Exec(ctx))
+	require.NoError(t, client.APIKey.UpdateOneID(key.ID).SetIPWhitelist([]string{"192.0.2.1"}).Exec(ctx))
+	deny()
+	fresh = load()
+	pick(fresh, b, 0)
+	// Leaving smart mode must follow the newly bound single group, even
+	// when that ID did not appear in the cached candidates.
+	c := routeTestGroup(t, client, "tools C")
+	setPrice(c, .5, 6)
+	key.GroupID, key.RouteGroupIDs = &c, nil
+	require.NoError(t, keys.Update(ctx, key, service.APIKeyUpdateFields{GroupID: true, RouteGroupIDs: true}))
+	single := pick(fresh, c, .003)
+	require.Zero(t, single.SmartRoutePrimaryID)
+	require.NoError(t, client.APIKey.UpdateOneID(key.ID).SetStatus(service.StatusAPIKeyDisabled).Exec(ctx))
+	deny()
 }

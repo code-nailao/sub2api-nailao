@@ -40,7 +40,10 @@ func TestDeepSeekStreamFailurePreservesConfirmedTool(t *testing.T) {
 	require.Greater(t, journal.checkpoints[len(journal.checkpoints)-1].Command.BalanceCost, .006)
 	require.NotContains(t, response, "[DONE]")
 	require.NotContains(t, response, "sources_web_")
-	require.Contains(t, response, `"type":"error"`)
+	var failure *DeepSeekStreamFailure
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "chat", failure.Protocol)
+	require.NotContains(t, response, "event: error")
 }
 
 func TestDeepSeekStreamMixedCallsStayClientOwned(t *testing.T) {
@@ -84,7 +87,10 @@ func TestDeepSeekStreamTruncationNeverCompletes(t *testing.T) {
 			require.NotContains(t, response, "[DONE]")
 			require.NotNil(t, result.FirstTokenMs)
 			require.False(t, result.ClientDisconnect, "upstream protocol error is not a client disconnect")
-			require.Contains(t, response, `"type":"error"`)
+			var failure *DeepSeekStreamFailure
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "chat", failure.Protocol)
+			require.NotContains(t, response, "event: error")
 		})
 	}
 }

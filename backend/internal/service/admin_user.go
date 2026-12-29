@@ -210,13 +210,11 @@ func (s *adminServiceImpl) assignDefaultSubscriptions(ctx context.Context, userI
 }
 
 func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *UpdateUserInput) (*User, error) {
-	// 校验用户专属分组倍率：必须 > 0（nil 合法，表示清除专属倍率）
-	if input.GroupRates != nil {
-		for groupID, rate := range input.GroupRates {
-			if rate != nil && *rate <= 0 {
-				return nil, fmt.Errorf("rate_multiplier must be > 0 (group_id=%d)", groupID)
-			}
-		}
+	if err := ValidateUserGroupRates(input.GroupRates); err != nil {
+		return nil, err
+	}
+	if input.GroupRates != nil && s.userGroupRateRepo == nil {
+		return nil, infraerrors.InternalServer("GROUP_RATE_UNAVAILABLE", "group rate storage unavailable")
 	}
 
 	user, err := s.userRepo.GetByID(ctx, id)
@@ -302,7 +300,23 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		fields.RestrictPublicGroups = true
 	}
 
-	if err := s.userRepo.Update(ctx, user, fields); err != nil {
+	if input.GroupRates != nil {
+		if !fields.IsEmpty() {
+			writer, ok := s.userRepo.(interface {
+				UpdateWithGroupRates(context.Context, *User, UserUpdateFields, map[int64]*float64) error
+			})
+			if !ok {
+				return nil, infraerrors.InternalServer("GROUP_RATE_UNAVAILABLE", "atomic group rate updates unavailable")
+			}
+			err = writer.UpdateWithGroupRates(ctx, user, fields, input.GroupRates)
+		} else {
+			err = s.userGroupRateRepo.SyncUserGroupRates(ctx, user.ID, input.GroupRates)
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.invalidateRateOverrides(ctx, user.ID, 0)
+	} else if err := s.userRepo.Update(ctx, user, fields); err != nil {
 		return nil, err
 	}
 
@@ -310,13 +324,6 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 	if user.Role != oldRole {
 		logger.LegacyPrintf("service.admin", "audit: user role changed actor_admin_id=%d target_user_id=%d old_role=%s new_role=%s",
 			input.ActorAdminID, user.ID, oldRole, user.Role)
-	}
-
-	// 同步用户专属分组倍率
-	if input.GroupRates != nil && s.userGroupRateRepo != nil {
-		if err := s.userGroupRateRepo.SyncUserGroupRates(ctx, user.ID, input.GroupRates); err != nil {
-			logger.LegacyPrintf("service.admin", "failed to sync user group rates: user_id=%d err=%v", user.ID, err)
-		}
 	}
 
 	if s.authCacheInvalidator != nil {

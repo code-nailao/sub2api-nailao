@@ -1304,6 +1304,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			}
 		}
 		suppressOpsUpstreamAttributionForLocalModelConfiguration(c, entry)
+		applyHostedEventLimit(c, entry)
 
 		if apiKey != nil {
 			entry.APIKeyID = &apiKey.ID
@@ -1660,6 +1661,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 		entry.ClientIP = &clientIP
 	}
 
+	applyHostedEventLimit(c, entry)
 	enqueueOpsErrorLog(ops, entry)
 }
 
@@ -1707,7 +1709,7 @@ func applyOpsStreamErrorSnapshot(entry *service.OpsInsertErrorLogInput, streamEr
 }
 
 func shouldSkipFinalOpsFailure(c *gin.Context) bool {
-	if c == nil {
+	if c == nil || c.GetBool(hostedEventLimitKey) {
 		return false
 	}
 	if v, ok := c.Get(service.OpsSkipPassthroughKey); ok {

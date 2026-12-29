@@ -66,3 +66,24 @@ func TestFilterPlazaVisibleGroups_ToolsUseExistingGroupVisibility(t *testing.T) 
 		})
 	}
 }
+
+func TestToModelPlazaGroupDTO_DeepSeekGroupToolRate(t *testing.T) {
+	base := 6.0
+	group := service.PlazaGroup{ID: 10, Platform: service.PlatformDeepseek, RateMultiplier: 2,
+		ToolPricing: []service.PlazaToolPricing{{Tool: "search", Unit: "per_1k_requests", Currency: "CNY", BasePrice: &base, Price: 12}}}
+	for _, tc := range []struct {
+		rates       map[int64]float64
+		rate, price float64
+	}{
+		{nil, 2, 12}, {map[int64]float64{10: .5}, .5, 3}, {map[int64]float64{10: 0}, 0, 0}, {map[int64]float64{11: 3}, 2, 12},
+	} {
+		out := toModelPlazaGroupDTO(&group, tc.rates)
+		require.Empty(t, out.Models)
+		require.Len(t, out.ToolPricing, 1)
+		tool := out.ToolPricing[0]
+		require.Equal(t, tc.price, tool.Price)
+		require.Equal(t, tc.rate, *tool.RateMultiplier)
+		require.Equal(t, base, *tool.BasePrice)
+		require.Equal(t, 12., group.ToolPricing[0].Price)
+	}
+}

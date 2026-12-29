@@ -792,7 +792,7 @@ func TestDeepSeekStandaloneToolOptionalFields(t *testing.T) {
 		{"search defaults", DeepSeekToolSearch, `{"query":"docs"}`, `{"query":"docs","count":10}`, "docs", 1},
 		{"search options", DeepSeekToolSearch, `{"query":"docs","ori_question":"原始问题","localization":"192.0.2.1","need_content":true}`, `{"query":"docs","count":10,"ori_question":"原始问题","localization":"192.0.2.1","need_content":true}`, "docs\n原始问题", 1},
 		{"search explicit empty options", DeepSeekToolSearch, `{"query":"docs","ori_question":null,"localization":"","need_content":false}`, `{"query":"docs","count":10,"localization":"","need_content":false}`, "docs", 1},
-		{"search max Unicode question", DeepSeekToolSearch, `{"query":"docs","ori_question":"` + strings.Repeat("字", 128) + `"}`, `{"query":"docs","count":10,"ori_question":"` + strings.Repeat("字", 128) + `"}`, "docs\n" + strings.Repeat("字", 128), 1},
+		{"search max Unicode question", DeepSeekToolSearch, `{"query":"docs","ori_question":"` + strings.Repeat("字", 10000) + `"}`, `{"query":"docs","count":10,"ori_question":"` + strings.Repeat("字", 10000) + `"}`, "docs\n" + strings.Repeat("字", 10000), 1},
 		{"tts default", DeepSeekToolTTS, `{"text":"**字**"}`, `{"text":"**字**"}`, "**字**", 6},
 		{"tts explicit true", DeepSeekToolTTS, `{"text":"**字**","filter_markdown":true}`, `{"text":"**字**","filter_markdown":true}`, "**字**", 6},
 	} {
@@ -810,7 +810,7 @@ func TestDeepSeekStandaloneToolOptionalFields(t *testing.T) {
 func TestDeepSeekStandaloneToolRejectsInvalidOptionalFields(t *testing.T) {
 	for _, tc := range []struct{ operation, field, value string }{
 		{DeepSeekToolSearch, "ori_question", `""`},
-		{DeepSeekToolSearch, "ori_question", `"` + strings.Repeat("字", 129) + `"`},
+		{DeepSeekToolSearch, "ori_question", `"` + strings.Repeat("字", 10001) + `"`},
 		{DeepSeekToolSearch, "ori_question", `1`},
 		{DeepSeekToolSearch, "localization", `null`},
 		{DeepSeekToolSearch, "localization", `{}`},

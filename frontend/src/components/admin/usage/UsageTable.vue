@@ -194,7 +194,7 @@
     <template v-else-if="columnKey === 'cost'">
       <div class="text-sm">
         <div class="flex items-center gap-1.5">
-          <span class="font-medium text-green-600 dark:text-green-400">{{ isRejectionCharge(row) ? '¥' : '$' }}{{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
+          <span class="font-medium text-green-600 dark:text-green-400">{{ isRejectionCharge(row) || isMeteredTool(row) ? '¥' : '$' }}{{ row.actual_cost?.toFixed(isMeteredTool(row) ? 8 : 6) || '0.000000' }}</span>
           <span
             v-if="row.long_context_billing_applied"
             data-testid="long-context-billing-marker"
@@ -463,10 +463,10 @@
         top: tooltipPosition.y + 'px'
       }"
     >
-      <div :class="isRejectionTooltip ? 'whitespace-normal w-80 max-w-[calc(100vw-24px)]' : 'whitespace-nowrap'" class="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
+      <div :class="isRejectionTooltip || tooltipData?.billing_snapshot?.deepseek_tools ? 'whitespace-normal w-80 max-w-[calc(100vw-24px)]' : 'whitespace-nowrap'" class="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
         <div class="space-y-1.5">
           <!-- Cost Breakdown -->
-          <div v-if="!isRejectionTooltip" class="mb-2 border-b border-gray-700 pb-1.5">
+          <div v-if="!isRejectionTooltip && !tooltipData?.billing_snapshot?.deepseek_tools?.standalone" class="mb-2 border-b border-gray-700 pb-1.5">
             <div class="text-xs font-semibold text-gray-300 mb-1">{{ t('usage.costDetails') }}</div>
             <div v-if="tooltipData && tooltipData.input_cost > 0" class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('admin.usage.inputCost') }}</span>
@@ -562,11 +562,11 @@
           </div>
           <div v-if="!isRejectionTooltip" class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.original') }}</span>
-            <span class="font-medium text-white">${{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
+            <span class="font-medium text-white">{{ isMeteredTool(tooltipData) ? '¥' : '$' }}{{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
           <div class="flex items-center justify-between gap-6">
             <span class="text-gray-400">{{ t('usage.userBilled') }}</span>
-            <span class="font-semibold text-green-400">{{ isRejectionTooltip ? '¥' : '$' }}{{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
+            <span class="font-semibold text-green-400">{{ isRejectionTooltip || isMeteredTool(tooltipData) ? '¥' : '$' }}{{ tooltipData?.actual_cost?.toFixed(8) || '0.00000000' }}</span>
           </div>
           <!-- Account billing (separated from user billing) -->
           <template v-if="showAccountBilling && (!isRejectionTooltip || typeof tooltipData?.account_stats_cost === 'number')">
@@ -799,6 +799,10 @@ const tooltipPosition = ref({ x: 0, y: 0 })
 const tooltipEl = ref<HTMLElement | null>(null)
 const tooltipData = ref<AdminUsageLog | null>(null)
 const isRejectionCharge = (row: AdminUsageLog | null | undefined) => isContentRejectionKind(row?.billing_snapshot?.charge_kind)
+const isMeteredTool = (row: AdminUsageLog | null | undefined) => {
+  const tools = row?.billing_snapshot?.deepseek_tools
+  return tools?.standalone && tools.rate_multiplier != null
+}
 const isRejectionTooltip = computed(() => isRejectionCharge(tooltipData.value))
 
 // Tooltip state - token

@@ -583,7 +583,8 @@ describe('Portal model plaza integration', () => {
       ['/api/v1/settings/public', expect.objectContaining({ credentials: 'omit' })],
       ['/api/v1/model-plaza', expect.objectContaining({ credentials: 'omit' })],
     ])
-    expect(wrapper.find('summary[aria-label]').exists()).toBe(false)
+    expect(wrapper.findAll('summary[aria-label]').map(node => node.attributes('aria-label')))
+      .toEqual(['工具 ID 说明'])
     expect(wrapper.text()).toContain('官方 $10')
     expect(wrapper.text()).toContain('¥0.75')
     await wrapper.get<HTMLInputElement>('[role="switch"]').setValue(false)

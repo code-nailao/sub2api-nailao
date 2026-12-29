@@ -64,6 +64,8 @@ type APIKeyAuthUserSnapshot struct {
 
 // APIKeyAuthGroupSnapshot 分组快照
 type APIKeyAuthGroupSnapshot struct {
+	UpdatedAt                       time.Time                     `json:"updated_at,omitzero"`
+	ToolRowVersion                  string                        `json:"tool_row_version,omitempty"`
 	RequestSpeedSelectionEnabled    bool                          `json:"request_speed_selection_enabled"`
 	DefaultRequestSpeedTier         string                        `json:"default_request_speed_tier"`
 	ID                              int64                         `json:"id"`

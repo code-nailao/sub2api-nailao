@@ -90,7 +90,7 @@ type UpdateUserRequest struct {
 	RestrictPublicGroups *bool    `json:"restrict_public_groups"`
 	// GroupRates 用户专属分组倍率配置
 	// map[groupID]*rate，nil 表示删除该分组的专属倍率
-	GroupRates map[int64]*float64 `json:"group_rates"`
+	GroupRates map[int64]*groupRateNumber `json:"group_rates"`
 }
 
 // UpdateBalanceRequest represents balance update request
@@ -378,6 +378,14 @@ func (h *UserHandler) Update(c *gin.Context) {
 		}
 	}
 
+	var rates map[int64]*float64
+	if req.GroupRates != nil {
+		rates = make(map[int64]*float64, len(req.GroupRates))
+		for id, rate := range req.GroupRates {
+			rates[id] = (*float64)(rate)
+		}
+	}
+
 	// 使用指针类型直接传递，nil 表示未提供该字段
 	user, err := h.adminService.UpdateUser(c.Request.Context(), userID, &service.UpdateUserInput{
 		Email:                req.Email,
@@ -391,7 +399,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 		Status:               req.Status,
 		AllowedGroups:        req.AllowedGroups,
 		RestrictPublicGroups: req.RestrictPublicGroups,
-		GroupRates:           req.GroupRates,
+		GroupRates:           rates,
 		ActorAdminID:         getAdminIDFromContext(c),
 	})
 	if err != nil {

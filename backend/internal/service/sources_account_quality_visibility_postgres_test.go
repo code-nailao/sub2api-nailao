@@ -80,9 +80,9 @@ func TestAccountQualityVisibilityPostgres(t *testing.T) {
 		now := time.Now().UTC()
 		svc := &AccountQualityService{db: db}
 		cache := &svc.metricCache
-		cache.entries = make(map[int64]qualityMetricsEntry)
+		cache.entries = make(map[qualityMetricKey]qualityMetricsEntry)
 		for _, id := range append(all, 11, 12, 13) {
-			cache.entries[id] = qualityMetricsEntry{snapshot: &qualityMetricSnapshot{AsOf: now}, status: "ok", nextRead: now.Add(qualityMetricFresh)}
+			cache.entries[qualityMetricKey{id, 24}] = qualityMetricsEntry{snapshot: &qualityMetricSnapshot{AsOf: now}, status: "ok", nextRead: now.Add(qualityMetricFresh)}
 		}
 		_, err := db.ExecContext(ctx, `INSERT INTO accounts(name,platform,type) VALUES ('other','anthropic','apikey');
             INSERT INTO accounts(name,platform,type) SELECT 'warm','openai','apikey' FROM generate_series(1,3)`)

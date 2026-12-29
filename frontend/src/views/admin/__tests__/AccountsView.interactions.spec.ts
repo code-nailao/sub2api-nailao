@@ -8,7 +8,7 @@ import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
-import { qualityAPI, type QualityBatch, type QualitySummary } from '@/features/sources/accounts/quality/api'
+import { qualityAPI, type MetricsBatch, type QualityBatch, type QualitySummary } from '@/features/sources/accounts/quality/api'
 import Pagination from '@/components/common/Pagination.vue'
 import Select from '@/components/common/Select.vue'
 import AccountsView from '../AccountsView.vue'
@@ -127,7 +127,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('AccountsView scheduled probes after a routing update', () => {
+describe('AccountsView account quality', () => {
   const copy = zh.admin.accounts.quality
   const asOf = '2099-01-01T00:00:00Z'
   const scheduled: QualitySummary = {
@@ -139,13 +139,16 @@ describe('AccountsView scheduled probes after a routing update', () => {
   const snapshot = (summary: QualitySummary): QualityBatch => ({
     rows: { 1: summary, 3: scheduled }, as_of: asOf, metrics_unavailable: false
   })
+  const metricSnapshot = (summary: QualitySummary, windowHours = 6): MetricsBatch & QualityBatch => ({
+    ...snapshot(summary), window_hours: windowHours
+  })
   const badge = (id: number) => row(id).get('[data-test="account-quality-probe"]')
   const routingSwitch = (id: number) => row(id).get('[role="switch"]')
 
   beforeEach(() => {
     auth.user = { id: 1 }
     api.list.mockResolvedValue(page([first, third]))
-    vi.spyOn(qualityAPI, 'metricsBatch').mockResolvedValue(snapshot(scheduled))
+    vi.spyOn(qualityAPI, 'metricsBatch').mockImplementation(async (_ids, windowHours) => metricSnapshot(scheduled, windowHours))
     vi.spyOn(qualityAPI, 'batch').mockResolvedValue(snapshot(scheduled))
   })
 
@@ -155,17 +158,112 @@ describe('AccountsView scheduled probes after a routing update', () => {
     group.vm.$emit('change', value)
   }
 
+  it('changes the metric window in the filter bar without refreshing the account list or probe summaries', async () => {
+    const metrics = vi.mocked(qualityAPI.metricsBatch)
+    const reading = {
+      avg_tps: null, cache_rate: null, error_rate_5m: 10, error_rate: 2, burst_rate: null,
+      tps_samples: 0, cache_samples: 0, requests_5m: 10, errors_5m: 1,
+      requests: 100, errors: 2, stream_samples: 0, bursts: 0
+    }
+    metrics.mockResolvedValueOnce(metricSnapshot({ ...scheduled, metrics: reading }))
+    wrapper = await mountView()
+    const filters = wrapper.getComponent(AccountTableFilters).findAllComponents(Select)
+    expect(filters.at(-2)?.text()).toBe(zh.admin.accounts.allGroups)
+    const period = filters.at(-1)!.get('button')
+    expect(period.text()).toBe('账号指标 · 近 6 小时')
+    expect(metrics).toHaveBeenCalledWith([1, 3], 6, expect.any(AbortSignal))
+    expect(row(1).get('dl').text()).toContain('6 小时错误率')
+
+    const replacement = deferred<MetricsBatch>()
+    metrics.mockReturnValueOnce(replacement.promise)
+    await period.trigger('click')
+    const options = doc().get('#' + period.attributes('aria-controls'))
+    expect(options.find('input').exists()).toBe(false)
+    expect(options.findAll('[role="option"]').map(option => option.text())).toEqual([
+      '近 1 小时', '近 3 小时', '近 6 小时', '近 12 小时', '近 24 小时'
+    ])
+    await options.findAll('[role="option"]')[3].trigger('click')
+    expect(period.text()).toBe('账号指标 · 近 12 小时')
+    expect(metrics).toHaveBeenCalledTimes(2)
+    expect(metrics).toHaveBeenLastCalledWith([1, 3], 12, expect.any(AbortSignal))
+    expect(api.list).toHaveBeenCalledOnce()
+    expect(qualityAPI.batch).toHaveBeenCalledOnce()
+    expect(row(1).find('dl').exists()).toBe(false)
+
+    const header = wrapper.findAll('thead th').find(heading => heading.text().startsWith(copy.metrics))!
+    expect(header.text()).toContain('12h')
+    expect(header.get('button').attributes('aria-label')).toContain('近 12 小时')
+    expect(header.get('button').attributes('aria-label')).toContain('指标缓存 60 秒')
+    replacement.resolve(metricSnapshot({
+      ...scheduled, metrics: { ...reading, error_rate: 8, errors: 8 }
+    }, 12))
+    await flushPromises()
+    const rates = row(1).get('dl')
+    const overall = rates.findAll('dt').find(label => label.text() === '12 小时错误率')
+    expect(overall?.element.parentElement?.getAttribute('title')).toContain('近 12 小时归属上游的失败占比')
+    expect(rates.text()).toContain('8.0%')
+    expect(rates.text()).toContain(copy.five)
+    expect(rates.text()).toContain('10.0%')
+  })
+
+  it('hides the window selector when the metric column is hidden or unavailable', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['quality_metrics']))
+    wrapper = await mountView()
+    const filters = wrapper.getComponent(AccountTableFilters)
+    expect(filters.findAllComponents(Select)).toHaveLength(5)
+    expect(qualityAPI.metricsBatch).not.toHaveBeenCalled()
+
+    await wrapper.get('button[title="' + zh.admin.accounts.moreActions + '"]').trigger('click')
+    const visibility = doc().findAll('button[aria-pressed]').find(button => button.text() === copy.metrics)!
+    await visibility.trigger('click')
+    await flushPromises()
+    expect(filters.findAllComponents(Select)).toHaveLength(6)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+
+    api.list.mockResolvedValueOnce(page([second]))
+    await wrapper.get('button[aria-label="' + zh.common.refresh + '"]').trigger('click')
+    await flushPromises()
+    expect(filters.findAllComponents(Select)).toHaveLength(5)
+    expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
+  })
+
+  it('retries a failed metric row alone and shows loading on that row', async () => {
+    const metrics = vi.mocked(qualityAPI.metricsBatch)
+    metrics.mockRejectedValueOnce(new Error('Metrics read failed'))
+    wrapper = await mountView()
+    const retryButton = (id: number, label = copy.retry) =>
+      row(id).findAll<HTMLButtonElement>('button').find(button => button.text() === label)!
+    expect(wrapper.find('button[aria-label="' + copy.metricsRetryPage + '"]').exists()).toBe(true)
+    expect(retryButton(3).element.disabled).toBe(false)
+
+    const retry = deferred<MetricsBatch>()
+    metrics.mockReturnValueOnce(retry.promise)
+    await retryButton(1).trigger('click')
+    expect(metrics).toHaveBeenCalledTimes(2)
+    expect(metrics).toHaveBeenLastCalledWith([1], 6, expect.any(AbortSignal))
+    expect(retryButton(1, copy.metricsRetrying).element.disabled).toBe(true)
+    expect(row(1).find('[aria-busy="true"]').exists()).toBe(true)
+    expect(row(3).find('[aria-busy="true"]').exists()).toBe(false)
+    expect(retryButton(3).element.disabled).toBe(false)
+    retry.resolve({ ...metricSnapshot(scheduled), rows: { 1: { metrics: null } } })
+    await flushPromises()
+    expect(row(1).find('[aria-busy="true"]').exists()).toBe(false)
+    expect(retryButton(1)).toBeUndefined()
+    expect(retryButton(3).element.disabled).toBe(false)
+    expect(qualityAPI.batch).toHaveBeenCalledOnce()
+  })
+
   it('drops summaries and metrics if the same viewer loses administrative access', async () => {
     wrapper = await mountView()
-    const late = deferred<QualityBatch>()
+    const late = deferred<MetricsBatch & QualityBatch>()
     vi.mocked(qualityAPI.batch).mockReturnValueOnce(late.promise)
     vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(late.promise)
     selectGroup('1')
     await flushPromises()
     auth.isAdmin = false
     expect(vi.mocked(qualityAPI.batch).mock.calls[1][2].aborted).toBe(true)
-    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[1][1].aborted).toBe(true)
-    late.resolve(snapshot({ ...scheduled, isolated: true }))
+    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[1][2].aborted).toBe(true)
+    late.resolve(metricSnapshot({ ...scheduled, isolated: true }))
     await flushPromises()
     expect(wrapper.find('[data-row-id="1"]').exists()).toBe(false)
     expect(qualityAPI.batch).toHaveBeenCalledTimes(2)
@@ -191,9 +289,9 @@ describe('AccountsView scheduled probes after a routing update', () => {
 
   it('rejects late A and B responses on A → B → A even with identical account IDs', async () => {
     wrapper = await mountView()
-    const old = deferred<QualityBatch>()
-    const other = deferred<QualityBatch>()
-    const current = deferred<QualityBatch>()
+    const old = deferred<MetricsBatch & QualityBatch>()
+    const other = deferred<MetricsBatch & QualityBatch>()
+    const current = deferred<MetricsBatch & QualityBatch>()
     const read = vi.mocked(qualityAPI.batch)
     const metrics = vi.mocked(qualityAPI.metricsBatch)
     read.mockReturnValueOnce(old.promise).mockReturnValueOnce(other.promise).mockReturnValueOnce(current.promise)
@@ -206,11 +304,11 @@ describe('AccountsView scheduled probes after a routing update', () => {
     expect(read).toHaveBeenCalledTimes(4)
     expect(metrics).toHaveBeenCalledTimes(4)
     expect(read.mock.calls[1][2].aborted).toBe(true)
-    expect(metrics.mock.calls[2][1].aborted).toBe(true)
-    current.resolve(snapshot(scheduled))
+    expect(metrics.mock.calls[2][2].aborted).toBe(true)
+    current.resolve(metricSnapshot(scheduled))
     await flushPromises()
-    other.resolve(snapshot({ ...scheduled, isolated: true }))
-    old.resolve(snapshot({ ...scheduled, isolated: true }))
+    other.resolve(metricSnapshot({ ...scheduled, isolated: true }))
+    old.resolve(metricSnapshot({ ...scheduled, isolated: true }))
     await flushPromises()
     expect(badge(1).text()).toBe(copy.passed)
     expect(row(1).text()).not.toContain(copy.reserve)
@@ -236,7 +334,7 @@ describe('AccountsView scheduled probes after a routing update', () => {
     enablePolling()
     const previous = deferred<QualityBatch>()
     const current = deferred<QualityBatch>()
-    const metrics = deferred<QualityBatch>()
+    const metrics = deferred<MetricsBatch>()
     const read = vi.mocked(qualityAPI.batch)
     read.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise)
     vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(metrics.promise)
@@ -255,8 +353,8 @@ describe('AccountsView scheduled probes after a routing update', () => {
     expect(read.mock.calls[0][2].aborted).toBe(true)
     expect(read).toHaveBeenCalledTimes(2)
     expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
-    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[0][1].aborted).toBe(false)
-    metrics.resolve(snapshot(scheduled))
+    expect(vi.mocked(qualityAPI.metricsBatch).mock.calls[0][2].aborted).toBe(false)
+    metrics.resolve(metricSnapshot(scheduled))
   })
 
   it('removes the previous isolation before the replacement summary completes', async () => {
@@ -289,7 +387,7 @@ describe('AccountsView scheduled probes after a routing update', () => {
 
   it('coalesces pending reads for unchanged routing and a subsequent 304', async () => {
     enablePolling()
-    const pending = deferred<QualityBatch>()
+    const pending = deferred<MetricsBatch & QualityBatch>()
     vi.mocked(qualityAPI.batch).mockReturnValueOnce(pending.promise)
     vi.mocked(qualityAPI.metricsBatch).mockReturnValueOnce(pending.promise)
     api.listWithEtag.mockResolvedValueOnce({ notModified: false, data: page([first, third]) })
@@ -298,7 +396,7 @@ describe('AccountsView scheduled probes after a routing update', () => {
     expect(api.listWithEtag).toHaveBeenCalledTimes(2)
     expect(qualityAPI.batch).toHaveBeenCalledOnce()
     expect(qualityAPI.metricsBatch).toHaveBeenCalledOnce()
-    pending.resolve(snapshot(scheduled))
+    pending.resolve(metricSnapshot(scheduled))
     await flushPromises()
     expect(badge(1).text()).toBe(copy.passed)
   })

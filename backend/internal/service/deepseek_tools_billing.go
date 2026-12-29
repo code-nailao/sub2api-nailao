@@ -71,6 +71,9 @@ func (s *OpenAIGatewayService) beginDeepSeekToolUsageUntil(ctx context.Context, 
 		return err
 	}
 	input.Result.deepSeekBilling = &deepSeekBillingState{input: *input}
+	if tools := input.Result.DeepSeekTools; tools != nil {
+		input.Result.deepSeekBilling.baseRate = tools.RateMultiplier
+	}
 	return nil
 }
 

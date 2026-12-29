@@ -308,6 +308,14 @@ func (s *BillingCacheService) logCacheWriteDrop(task cacheWriteTask, reason stri
 // 余额缓存方法
 // ============================================
 
+// 普通读取和准入检查可能共享同一次回源。仅由参与其中的准入检查上报一次失败。
+type balanceLoadError struct {
+	error
+	reportOnce sync.Once
+}
+
+func (e *balanceLoadError) Unwrap() error { return e.error }
+
 // GetUserBalance 获取用户余额（优先从缓存读取）
 func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) (float64, error) {
 	if s.cache == nil {
@@ -328,7 +336,7 @@ func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) 
 
 		balance, err := s.getUserBalanceFromDB(loadCtx, userID)
 		if err != nil {
-			return nil, err
+			return nil, &balanceLoadError{error: err}
 		}
 
 		// 异步建立缓存
@@ -1036,10 +1044,15 @@ func (s *BillingCacheService) balanceBelowEligibilityThreshold(balance float64) 
 func (s *BillingCacheService) checkBalanceEligibility(ctx context.Context, userID int64) error {
 	balance, err := s.GetUserBalance(ctx, userID)
 	if err != nil {
-		if s.circuitBreaker != nil {
+		report := func() {
 			s.circuitBreaker.OnFailure(err)
+			logger.LegacyPrintf("service.billing_cache", "ALERT: billing balance check failed for user %d: %v", userID, err)
 		}
-		logger.LegacyPrintf("service.billing_cache", "ALERT: billing balance check failed for user %d: %v", userID, err)
+		if loadErr, ok := err.(*balanceLoadError); ok {
+			loadErr.reportOnce.Do(report)
+		} else {
+			report()
+		}
 		return ErrBillingServiceUnavailable.WithCause(err)
 	}
 	if s.circuitBreaker != nil {
