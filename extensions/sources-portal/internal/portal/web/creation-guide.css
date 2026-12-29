@@ -49,7 +49,7 @@
   overflow-wrap: anywhere;
 }
 .guide-option:hover { background: var(--studio-soft); }
-.guide-option:has(:checked) {
+.guide-option:has(input:checked) {
   border-color: var(--studio-accent);
   background: color-mix(in srgb, var(--studio-accent) 5%, var(--studio-surface));
 }
@@ -136,8 +136,8 @@ body[data-surface] .creation-guide .guide-close { min-width: 32px; font-size: 24
   padding: 8px 12px;
   border-radius: 10px;
 }
-.guide-many .guide-option:not(:has(:checked)) { border-color: transparent; }
-.guide-many .guide-option:not(:has(:checked)) + .guide-option:not(:has(:checked))::before {
+.guide-many .guide-option:not(:has(input:checked)) { border-color: transparent; }
+.guide-many .guide-option:not(:has(input:checked)) + .guide-option:not(:has(input:checked))::before {
   content: "";
   position: absolute;
   inset: -1px 10px auto;
@@ -186,27 +186,39 @@ body[data-surface] .creation-guide .guide-display {
   .guide-heading { gap: 6px; }
 }
 
+/* Canvas keeps one row per group, including a stable column for the Key.
+   The toolbar stays still as the user compares tabs or searches. */
 .creation-guide.guide-dual[open] {
-  height: calc(266px + var(--guide-rows) * 54px);
+  width: min(1040px, calc(100vw - 32px));
+  height: calc(246px + var(--guide-rows) * 61px);
 }
 .guide-dual .guide-media {
   grid-area: media;
-  display: inline-flex;
-  justify-self: start;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.guide-dual .guide-tabs {
+  display: flex;
   gap: 4px;
   padding: 3px;
   background: var(--studio-soft);
   border-radius: 11px;
-  margin-top: 12px;
 }
 body[data-surface] .guide-media button {
-  padding: 5px 16px;
+  padding: 5px 14px;
   border: none;
   font-size: 13px;
   min-height: 32px;
   border-radius: 8px;
   background: transparent;
   color: var(--studio-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 body[data-surface] .guide-media button[aria-pressed=true] {
   background: var(--studio-surface);
@@ -214,24 +226,78 @@ body[data-surface] .guide-media button[aria-pressed=true] {
   color: var(--studio-accent);
   font-weight: 600;
 }
+.guide-tabs span { font-size: 11px; line-height: 18px; min-width: 18px; border-radius: 6px; color: var(--studio-accent); background: var(--studio-selected); }
+.guide-tabs span:empty { visibility: hidden; }
+body[data-surface] .guide-media .guide-search {
+  width: min(240px, 36%);
+  min-width: 0;
+  height: 34px;
+  font-size: 13px;
+  padding: 0 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 9px;
+  color: var(--studio-text);
+  background: var(--studio-surface);
+}
 .guide-dual .guide-content {
   grid-template-areas: "heading heading" "intro intro" "media media" "note note" "groups groups" "credentials go" "footer footer";
   grid-template-rows: auto auto auto auto minmax(100px, 1fr) auto auto;
 }
 .guide-dual .guide-options { margin-top: 8px; }
+.guide-dual .guide-option:has(input:checked) {
+  border-color: transparent;
+  box-shadow: inset 3px 0 var(--studio-accent);
+}
+.guide-dual .guide-option {
+  cursor: default;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 21%);
+  padding: 0 12px;
+}
+.guide-dual .guide-option label {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  width: 100%;
+  height: 100%;
+}
+.guide-dual .guide-option label:has(input:disabled) { cursor: default; }
+.guide-dual .guide-summary { grid-template-columns: 36% minmax(0,1fr); gap: 12px; }
+.guide-dual .guide-row-key { min-width: 0; color: var(--studio-muted); font-size: 12px; text-align: end; }
+body[data-surface] .guide-dual .guide-row-key select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.guide-dual .guide-credentials { border-top: 1px solid var(--studio-border); padding-top: 6px; }
+.guide-dual .guide-detail { color: var(--studio-muted); font-size: 12px; }
+body[data-surface] .guide-dual button.guide-go { margin-top: 18px; }
 .guide-media-empty { padding: 14px; background: var(--studio-soft); border-radius: 10px; margin: 0; }
 @media (max-width: 760px) {
   .guide-dual .guide-content {
     grid-template-areas: "heading" "intro" "media" "note" "groups" "credentials" "go" "footer";
     grid-template-rows: auto auto auto auto minmax(100px, 1fr) auto auto auto;
   }
-  .creation-guide.guide-dual[open] { height: calc(350px + var(--guide-rows) * 88px); }
-  .guide-dual .guide-media { justify-self: stretch; }
-  .guide-dual .guide-media button { flex: 1; }
+  .creation-guide.guide-dual[open] { width: min(540px, calc(100vw - 20px)); height: calc(330px + var(--guide-rows) * 102px); }
+  .guide-dual .guide-media { gap: 6px; margin-top: 8px; }
+  .guide-dual .guide-tabs { flex: 1; gap: 0; }
+  body[data-surface] .guide-media button { flex: 1; padding-inline: 4px; gap: 2px; white-space: nowrap; }
+  body[data-surface] .guide-media .guide-search { width: 30%; }
+  .guide-dual .guide-option { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 10px 7px; }
+  .guide-dual .guide-option label { padding: 8px 0 4px; align-items: start; }
+  .guide-dual .guide-row-key { padding-inline-start: 28px; text-align: start; }
+  .guide-dual .guide-credentials { padding-top: 0; margin-top: 4px; }
+  body[data-surface] .guide-dual button.guide-go { margin-top: 8px; }
 }
-
-@media (min-width: 761px) and (max-height: 740px) {
-  .guide-dual .guide-content { padding-block: 16px 8px; }
-  .guide-dual .guide-media { margin-top: 8px; }
-  .guide-dual .guide-option { padding-block: 6px; min-height: 46px; }
+@media (min-width: 761px) and (max-height: 760px) {
+  .guide-dual .guide-content { padding-block: 14px 6px; }
+  .guide-dual .guide-media { margin-top: 6px; }
+  .guide-dual .guide-option { min-height: 44px; }
+  .guide-dual .guide-option label { padding-block: 5px; }
 }

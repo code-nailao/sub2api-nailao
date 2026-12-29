@@ -32,6 +32,8 @@ func registryFixture(t *testing.T, dir string) (*Server, *string) {
 			return reply(200, `{"code":0,"data":{"id":9,"role":"`+role+`","status":"active"}}`), nil
 		case r.URL.Path == "/api/v1/groups/available":
 			return reply(200, `{"code":0,"data":[{"id":26,"name":"Images","platform":"openai","status":"active","allow_image_generation":true},{"id":27,"name":"Grok","platform":"grok","status":"active","allow_image_generation":true},{"id":30,"name":"Media","platform":"openai","status":"active","allow_image_generation":true}]}`), nil
+		case r.URL.Path == mainCanvasModelsPath:
+			return reply(404, `{}`), nil
 		case r.URL.Path == mainGroupListPath:
 			if role != "admin" {
 				return reply(403, `{"code":403}`), nil

@@ -86,7 +86,9 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
   assert.deepEqual({ ...parseConnection(`group-${CUSTOM_ID}`) }, { group_id: CUSTOM_ID });
   assert.deepEqual({ ...parseConnection('group-26-key-2698') }, { group_id: 26, key_id: 2698 });
   assert.deepEqual({ ...parseConnection('video-group-26-key-2698') }, { group_id: 26, key_id: 2698, media_type: 'video' });
-  for (const invalid of [null, 'group-0', 'group-26-key-0', 'group-26-key-06', 'group-26-key-9007199254740992', 'group-9007199254740992', 'group-1/restore',
+  assert.deepEqual({ ...parseConnection('text-group-26-key-2699') }, { group_id: 26, key_id: 2699, media_type: 'text' });
+  for (const invalid of [null, 'text-group-26', 'text-group-26-key-0', 'video-text-group-26-key-2699',
+    'group-0', 'group-26-key-0', 'group-26-key-06', 'group-26-key-9007199254740992', 'group-9007199254740992', 'group-1/restore',
     'video-group-26', 'video-group-26-key-0', 'video-group-1-key-9007199254740992', 'video-video-group-1-key-1']) {
     assert.equal(parseConnection(invalid), null, String(invalid));
   }
@@ -96,7 +98,7 @@ test('task restoration accepts old and key-specific IDs within the safe integer 
 // not the browser's top layer and scroll behavior.
 const { JSDOM } = createRequire(new URL('./webapp/package.json', import.meta.url))('jsdom');
 
-async function openGuide(groups, { admin = false, initialId, surface = 'studio', ...view } = {}) {
+async function openGuide(groups, { admin = false, initialId, surface = 'studio', data = {}, ...view } = {}) {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://main.example/' + surface, runScripts: 'outside-only' });
   const { window } = dom;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -105,14 +107,20 @@ async function openGuide(groups, { admin = false, initialId, surface = 'studio',
   const entry = new vm.SourceTextModule(source, { context: dom.getInternalVMContext() });
   await entry.link(() => assert.fail('unexpected import'));
   await entry.evaluate();
-  const selected = [];
+  const selected = [], refreshed = [];
   const picker = entry.namespace.creationGuide(surface, {
-    choose: body => selected.push({ ...body }), manage: mode => selected.push(mode),
+    choose: body => selected.push(JSON.parse(JSON.stringify(body))),
+    manage: mode => selected.push(mode),
+    refresh: (_, type) => refreshed.push(type),
   });
-  picker.show({ custom: { enabled: true }, can_manage: admin }, { groups, initialId }, view);
+  picker.show({ custom: { enabled: true }, can_manage: admin, ...data }, { groups, initialId }, view);
   assert.equal(window.document.querySelector('.guide-billing'), null);
   assert.doesNotMatch(window.document.querySelector('dialog').textContent, /按所选分组计费/);
-  return { window, picker, selected, get: s => window.document.querySelector(s) };
+  const get = s => window.document.querySelector(s);
+  const check = id => get('input[type=checkbox][value="' + id + '"]');
+  const key = id => check(id).closest('.guide-option').querySelector('select');
+  const tab = type => get('[data-media="' + type + '"]').click();
+  return { window, picker, selected, refreshed, get, check, key, tab };
 }
 
 test('the displayed personal key is selected by ID and untrusted labels are text', async () => {
@@ -134,84 +142,240 @@ test('the displayed personal key is selected by ID and untrusted labels are text
   window.close();
 });
 
-test('Studio only offers images, even when the caller supplies video options', async () => {
-  const { window, get, selected } = await openGuide([group(1, [guideKey(11)])], {
-    admin: true, mediaType: 'video', videoOptions: { groups: [group(2)] },
+test('Studio stays single-select and image-only even when passed all Canvas options', async () => {
+  const { window, get, selected } = await openGuide([group(1, [guideKey(11)]), group(4, [guideKey(41)])], {
+    admin: true, mediaType: 'text', videoOptions: { groups: [group(2)] }, textOptions: { groups: [group(3)] },
+    selectedChoices: [{ group_id: 3, media_type: 'text', key_id: 31 }],
   });
   assert.equal(get('.guide-media:not([hidden])'), null);
   assert.equal(get('[data-action=video-admin]:not([hidden])'), null);
-  assert.equal(get('input[value="2"]'), null);
+  assert.equal(get('input[value="2"],input[value="3"],input[type=checkbox]'), null);
+  get('input[type=radio][value="4"]').click();
+  assert.equal(get('input[value="1"]').checked, false);
   get('.guide-go').click();
-  assert.deepEqual(selected, [{ group_id: 1, key_id: 11 }]);
+  assert.deepEqual(selected, [{ group_id: 4, key_id: 41 }]);
   window.close();
 });
 
-test('Canvas keeps independent drafts for each tab and only confirms the visible one', async () => {
+test('each Canvas tab has its own exact key preference and never borrows a custom image connection', async () => {
+  const { choices, rememberChoice, values } = await helpers({ saved: { group: 2, key: 21 } }, 'canvas');
   const shared = group(2, [guideKey(21), guideKey(22), guideKey(23)]);
-  for (const mediaType of ['image', 'video']) {
-    const { window, get, selected, picker } = await openGuide([group(1), shared], {
-      surface: 'canvas', videoOptions: { groups: [group(3), shared] }, switching: true, mediaType,
-    });
-    assert.equal(picker.mediaType, mediaType);
-    for (const [kind, key] of [['image', '22'], ['video', '23']]) {
-      get('[data-media=' + kind + ']').click();
-      assert.equal(get('[data-media][aria-pressed=true]').dataset.media, kind);
-      assert.equal(get('[data-action=custom]').hidden, kind === 'video');
-      assert.equal(get('[data-action=video-admin]').hidden, true);
-      assert.equal(get('input:checked').value, kind === 'image' ? '1' : '3');
-      get('input[value="2"]').click();
-      get('#guide-key').value = key;
-    }
-    for (const kind of ['image', 'video', mediaType]) {
-      get('[data-media=' + kind + ']').click();
-      assert.equal(get('input:checked').value, '2');
-      assert.equal(get('#guide-key').value, kind === 'image' ? '22' : '23');
-    }
-    assert.deepEqual(selected, []);
-    get('.guide-go').click();
-    assert.deepEqual(selected, [mediaType === 'video'
-      ? { group_id: 2, key_id: 23, media_type: 'video' } : { group_id: 2, key_id: 22 }]);
-    window.close();
+  const data = { user_id: 9, groups: [shared], video_groups: [shared], text_groups: [shared],
+    custom: { enabled: true, configured: true, usable: true, group_id: CUSTOM_ID, key: guideKey(99) } };
+  for (const [type, key] of [['text', 23], ['video', 22]]) {
+    rememberChoice(9, 'canvas', { selectedConnectionId: type + '-group-2-key-' + key, authorizationKeyId: key });
+    const options = choices(data, 'canvas-' + type);
+    assert.deepEqual(Array.from(options.groups, row => row.id), [2]);
+    assert.equal(options.groups[0].keys[0].id, key);
+    assert.deepEqual({ ...options.resume }, { group_id: 2, key_id: key, media_type: type });
+    assert.deepEqual(JSON.parse(values.get('sources:creation:9:canvas-' + type)), { group: 2, key });
   }
+  assert.deepEqual({ ...choices(data, 'canvas').resume }, { group_id: 2, key_id: 21 });
+  assert.equal(choices({ ...data, text_groups: [] }, 'canvas-text').resume, null);
 });
 
-test('an empty video tab hides the image key and only administrators can open video settings', async () => {
-  for (const admin of [false, true]) {
-    const { window, get, selected } = await openGuide([group(1, [guideKey(11)])], {
-      surface: 'canvas', admin, videoOptions: { groups: [] },
-    });
-    get('[data-media=video]').click();
-    assert.equal(get('.guide-credentials').hidden, true);
-    assert.equal(get('#guide-key').options.length, 0);
-    assert.equal(get('[data-action=video-admin]').hidden, true);
-    assert.match(get('.guide-media-empty').textContent, /视频分组/);
-    if (admin) {
-      assert.match(get('.guide-go').textContent, /视频分组/);
-      get('.guide-go').click();
-      assert.deepEqual(selected, ['video']);
-    } else {
-      assert.match(get('.guide-go').textContent, /刷新/);
-      get('[data-media=image]').click();
-      assert.equal(get('#guide-key').value, '11');
-      assert.deepEqual(selected, []);
-    }
-    window.close();
-  }
-});
-
-test('opening the video tab never creates a key until the user confirms it', async () => {
-  const { window, get, selected } = await openGuide([], {
-    surface: 'canvas', admin: true, mediaType: 'video',
-    videoOptions: { groups: [group(3, [], { models: ['fixture-video-model'] })] },
+test('a first-visit suggestion follows the current Canvas tab without creating keys or including other tabs', async () => {
+  const { window, get, picker, selected, tab, check } = await openGuide([group(1)], {
+    surface: 'canvas', initialId: 1,
+    videoOptions: { groups: [group(2)], initialId: 2 },
+    textOptions: { groups: [group(3, [guideKey(31)], { models: ['fixture-text-model'] })], initialId: 3 },
   });
-  assert.equal(get('[data-action=video-admin]').hidden, false);
-  assert.equal(get('.guide-credentials').hidden, false);
-  assert.equal(get('#guide-key').hidden, true);
-  assert.doesNotMatch(get('.guide-options').textContent, /fixture-video-model/);
+  assert.equal(check(1).checked, true);
+  tab('video');
+  assert.equal(check(2).checked, true);
   assert.match(get('.guide-go').textContent, /创建密钥/);
+  tab('text');
+  assert.equal(picker.mediaType, 'text');
+  assert.equal(check(3).checked, true);
+  assert.equal(get('[data-media][aria-pressed=true]').dataset.media, 'text');
+  assert.doesNotMatch(get('.guide-options').textContent, /fixture-text-model/);
+  assert.doesNotMatch(get('.guide-go').textContent, /创建密钥/);
   assert.deepEqual(selected, []);
   get('.guide-go').click();
-  assert.deepEqual(selected, [{ group_id: 3, media_type: 'video', create_key: true }]);
+  assert.deepEqual(selected, [[{ group_id: 3, key_id: 31, media_type: 'text' }]]);
+  assert.equal(picker.open, false);
+  window.close();
+});
+
+test('Canvas confirms multiple groups and distinct keys for each use of the same group together', async () => {
+  const shared = group(2, [guideKey(21), guideKey(22), guideKey(23)]);
+  const { window, get, key, check, tab, selected } = await openGuide([group(1, [guideKey(11)]), shared], {
+    surface: 'canvas', switching: true, selectedChoices: [{ group_id: 1, key_id: 11 }],
+    videoOptions: { groups: [shared] }, textOptions: { groups: [shared, group(3, [guideKey(31)])] },
+  });
+  assert.equal(check(1).checked, true);
+  assert.equal(check(2).checked, false);
+  check(2).click();
+  for (const [kind, choice] of [['video', '22'], ['text', '23']]) {
+    tab(kind);
+    assert.equal(check(2).checked, false);
+    key(2).value = choice;
+    key(2).dispatchEvent(new window.Event('change'));
+    assert.equal(check(2).checked, true);
+  }
+  check(3).click();
+  for (const [kind, selection, count] of [['image', '21', '2'], ['text', '23', '2'], ['video', '22', '1']]) {
+    tab(kind);
+    assert.equal(get('[data-media=' + kind + '] span').textContent, count);
+    assert.equal(check(2).checked, true);
+    assert.equal(key(2).value, selection);
+  }
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[
+    { group_id: 1, key_id: 11 }, { group_id: 2, key_id: 21 },
+    { group_id: 2, key_id: 22, media_type: 'video' }, { group_id: 2, key_id: 23, media_type: 'text' },
+    { group_id: 3, key_id: 31, media_type: 'text' },
+  ]]);
+  window.close();
+});
+
+test('unchecking an existing connection only removes that entry and an empty selection cannot be saved', async () => {
+  const { window, get, key, check, tab, selected } = await openGuide([group(1, [guideKey(11), guideKey(12)])], {
+    surface: 'canvas', switching: true,
+    selectedChoices: [{ group_id: 1, key_id: 12 }, { group_id: 2, key_id: 22, media_type: 'text' }],
+    textOptions: { groups: [group(2, [guideKey(22)])] },
+  });
+  assert.equal(key(1).value, '12');
+  check(1).click();
+  assert.equal(get('.guide-go').disabled, false);
+  tab('text');
+  assert.equal(check(2).checked, true);
+  check(2).click();
+  assert.equal(get('.guide-go').disabled, true);
+  get('.guide-go').click();
+  assert.deepEqual(selected, []);
+  tab('image');
+  assert.equal(check(1).checked, false);
+  check(1).click();
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 12 }]]);
+  window.close();
+});
+
+test('a stale Canvas key is not silently replaced, and groups with blocked creation are disabled', async () => {
+  const { window, get, check, selected } = await openGuide([
+    group(1, [guideKey(12)]), group(2, [], { create_blocked: true }), group(3, [guideKey(31)]),
+  ], { surface: 'canvas', switching: true, selectedChoices: [{ group_id: 1, key_id: 11 }, { group_id: 3, key_id: 31 }] });
+  assert.equal(get('.guide-note').hidden, false);
+  assert.equal(check(1).checked, false);
+  assert.equal(check(2).disabled, true);
+  assert.equal(get('.guide-row-key a').getAttribute('href'), '/keys');
+  check(2).click();
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 3, key_id: 31 }]]);
+  window.close();
+});
+
+test('Canvas search matches names and descriptions while preserving hidden selections', async () => {
+  const groups = Array.from({ length: 8 }, (_, i) => group(i + 1, [guideKey(i + 11)]));
+  groups[5].description = 'Landscape';
+  const { window, get, check, tab, selected } = await openGuide(groups, { surface: 'canvas', initialId: 1 });
+  const search = get('.guide-search');
+  assert.equal(search.hidden, false);
+  const filter = query => {
+    search.value = query;
+    search.dispatchEvent(new window.Event('input'));
+    return [...window.document.querySelectorAll('.guide-option:not([hidden]) input')].map(item => item.value);
+  };
+  assert.deepEqual(filter('  landscape  '), ['6']);
+  check(6).click();
+  assert.deepEqual(filter('group 1'), ['1']);
+  assert.deepEqual(filter('absent'), []);
+  assert.equal(get('.guide-media-empty').hidden, false);
+  tab('text');
+  tab('image');
+  assert.equal(search.value, '');
+  assert.equal(check(1).checked, true);
+  assert.equal(check(6).checked, true);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 11 }, { group_id: 6, key_id: 16 }]]);
+  window.close();
+});
+
+test('only administrators can configure video groups and empty tabs do not reuse image keys', async () => {
+  for (const admin of [false, true]) {
+    const { window, get, key, selected, tab, refreshed } = await openGuide([group(1, [guideKey(11)])], {
+      surface: 'canvas', admin, initialId: 1, videoOptions: { groups: [] }, textOptions: { groups: [] },
+    });
+    assert.equal(get('[data-action=admin]').hidden, !admin);
+    assert.equal(get('[data-action=display]').hidden, !admin);
+    assert.equal(get('[data-action=video-admin]').hidden, true);
+    tab('text');
+    assert.match(get('.guide-media-empty').textContent, /文本/);
+    assert.equal(get('[data-action=custom]').hidden, true);
+    assert.equal(get('[data-action=admin]').hidden, true);
+    assert.equal(get('[data-action=video-admin]').hidden, true);
+    get('.guide-go').click();
+    assert.deepEqual(refreshed, ['text']);
+    tab('video');
+    assert.equal(get('.guide-options select'), null);
+    assert.equal(get('[data-action=video-admin]').hidden, !admin);
+    assert.match(get('.guide-media-empty').textContent, /视频分组/);
+    get('.guide-go').click();
+    if (admin) {
+      assert.deepEqual(selected, ['video']);
+    } else {
+      assert.deepEqual(refreshed, ['text', 'video']);
+      assert.deepEqual(selected, []);
+    }
+    tab('image');
+    assert.equal(key(1).value, '11');
+    window.close();
+  }
+});
+
+test('Canvas distinguishes unavailable text metadata from a user with no eligible text groups', async () => {
+  const { window, get, selected } = await openGuide([], {
+    surface: 'canvas', mediaType: 'text', textOptions: { groups: [] }, data: { text_groups_unavailable: true },
+  });
+  assert.match(get('.guide-media-empty').textContent, /刷新/);
+  assert.deepEqual(selected, []);
+  window.close();
+});
+
+test('the Canvas summary counts new keys once per group and confirmation names each selected use', async () => {
+  const shared = group(3, [], { models: ['fixture-video-model'] });
+  const { window, get, selected, tab, check } = await openGuide([shared], {
+    surface: 'canvas', admin: true, switching: true, mediaType: 'video', videoOptions: { groups: [shared], initialId: 3 },
+    textOptions: { groups: [shared, group(4)], initialId: 3 },
+  });
+  assert.equal(get('[data-action=video-admin]').hidden, false);
+  assert.equal(get('.guide-options select'), null);
+  assert.doesNotMatch(get('.guide-options').textContent, /fixture-video-model/);
+  check(3).click();
+  assert.match(get('.guide-go').textContent, /创建密钥/);
+  tab('image');
+  check(3).click();
+  tab('text');
+  check(3).click();
+  assert.match(get('.guide-detail').textContent, /1 个分组/);
+  check(4).click();
+  assert.match(get('.guide-detail').textContent, /2 个分组/);
+  assert.doesNotMatch(get('.guide-detail').textContent, /有效期|到期|过期|\d+\s*天/);
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[
+    { group_id: 3, media_type: 'video', create_key: true }, { group_id: 3, create_key: true },
+    { group_id: 3, media_type: 'text', create_key: true }, { group_id: 4, media_type: 'text', create_key: true },
+  ]]);
+  window.close();
+});
+
+test('closing a multi-select draft discards new key requests without mutating existing preferences', async () => {
+  const existing = [{ group_id: 1, key_id: 11 }];
+  const { window, get, check, key, tab, selected } = await openGuide([group(1, [guideKey(11), guideKey(12)])], {
+    surface: 'canvas', switching: true, selectedChoices: existing,
+    textOptions: { groups: [group(2)], initialId: 2 },
+  });
+  key(1).value = '12';
+  key(1).dispatchEvent(new window.Event('change'));
+  tab('text');
+  check(2).click();
+  get('.guide-close').click();
+  assert.equal(get('dialog'), null);
+  assert.deepEqual(existing, [{ group_id: 1, key_id: 11 }]);
+  assert.deepEqual(selected, []);
   window.close();
 });
 
@@ -330,4 +494,18 @@ test('only admins see the display editor and ordering does not change the key be
     }
     window.close();
   }
+});
+
+
+test('Canvas does not add a second creation request for an untouched recommendation', async () => {
+  const { window, check, selected, get } = await openGuide([group(1, [], { recommended: true }), group(2)], {
+    surface: 'canvas', initialId: 1,
+  });
+  assert.equal(check(1).checked, false);
+  assert.equal(get('.guide-name small').textContent, '推荐');
+  assert.equal(get('.guide-go').disabled, true);
+  check(2).click();
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 2, create_key: true }]]);
+  window.close();
 });

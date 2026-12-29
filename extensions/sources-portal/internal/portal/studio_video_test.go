@@ -51,6 +51,8 @@ func videoFixture(t *testing.T) *canvasVideoFixture {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/auth/me":
 			return studioGuideNativeReply(map[string]any{"id": guideUserID, "status": "active", "role": f.role})
+		case "GET " + mainCanvasModelsPath:
+			return reply(404, `{}`), nil
 		case "GET " + mainGroupListPath:
 			f.adminReads++
 			if f.role != "admin" {

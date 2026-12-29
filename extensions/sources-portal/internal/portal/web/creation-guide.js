@@ -4,18 +4,16 @@ const validID = id => Number.isSafeInteger(id) && id > 0;
 const storageKey = (user, surface) => `sources:creation:${user}:${surface}`;
 
 export function parseConnection(id) {
-  const video = typeof id === "string" && id.startsWith("video-");
-  const parts = typeof id === "string" && /^group-([1-9]\d*)(?:-key-([1-9]\d*))?$/.exec(video ? id.slice(6) : id);
-  if (!parts || !validID(+parts[1]) || (parts[2] && !validID(+parts[2]))) return null;
-  if (video && !parts[2]) return null;
-  return { group_id: +parts[1], ...(video ? { media_type: "video" } : {}), ...(parts[2] ? { key_id: +parts[2] } : {}) };
+  const parts = typeof id === "string" && /^(?:(video|text)-)?group-([1-9]\d*)(?:-key-([1-9]\d*))?$/.exec(id);
+  if (!parts || !validID(+parts[2]) || (parts[3] && !validID(+parts[3])) || (parts[1] && !parts[3])) return null;
+  return { group_id: +parts[2], ...(parts[1] ? { media_type: parts[1] } : {}), ...(parts[3] ? { key_id: +parts[3] } : {}) };
 }
 
 export function rememberChoice(user, surface, config) {
   const id = parseConnection(config.selectedConnectionId);
   if (!validID(user) || !id || !validID(config.authorizationKeyId)) return;
   try {
-    localStorage.setItem(storageKey(user, id.media_type === "video" ? "canvas-video" : surface), JSON.stringify({ group: id.group_id, key: config.authorizationKeyId }));
+    localStorage.setItem(storageKey(user, id.media_type ? "canvas-" + id.media_type : surface), JSON.stringify({ group: id.group_id, key: config.authorizationKeyId }));
   } catch { /* The picker is usable without persistent storage. */ }
 }
 
@@ -42,24 +40,24 @@ export function recommendedGroups() {
 }
 
 export function choices(data, surface, recommended = []) {
-  const video = surface === "canvas-video";
+  const media = surface === "canvas-video" ? "video" : surface === "canvas-text" ? "text" : null;
   const saved = previous(data.user_id, surface);
-  const recent = saved || previous(data.user_id, surface === "studio" ? "canvas" : "studio");
+  const recent = saved || (!media && previous(data.user_id, surface === "studio" ? "canvas" : "studio"));
   const picks = new Set(Array.isArray(recommended) ? recommended : []);
   let legacyGroup;
   try { legacyGroup = Number(localStorage.getItem(`sources:studio:last-group:${data.user_id}`)); } catch { /* optional */ }
-  const groups = (video ? data.video_groups || [] : data.groups).map(group => ({
+  const groups = (media ? data[media + "_groups"] || [] : data.groups).map(group => ({
     ...group, recommended: picks.has(group.id),
     keys: [...group.keys].sort((a, b) => Number(b.id === group.bound_key_id) - Number(a.id === group.bound_key_id)
       || (Date.parse(b.last_used_at) || 0) - (Date.parse(a.last_used_at) || 0)),
   }));
-  const custom = !video && data.custom;
+  const custom = !media && data.custom;
   if (custom?.enabled && custom.configured && custom.usable && custom.key) {
     groups.push({ id: custom.group_id, custom: true, name: custom.group_name || "自定义连接",
       description: "使用你在自定义连接里保存的模型和接口。", models: custom.models, keys: [custom.key] });
   }
   const exact = groups.find(g => g.id === recent?.group && g.keys.some(key => key.id === recent.key));
-  const preferred = exact || (!video && groups.find(g => g.id === legacyGroup && g.keys.length));
+  const preferred = exact || (!media && groups.find(g => g.id === legacyGroup && g.keys.length));
   // Sort a copy. Keep the operator's order within each priority tier.
   function rank(g) {
     if (g === preferred) return 0;
@@ -74,13 +72,196 @@ export function choices(data, surface, recommended = []) {
   if (exact) exact.keys.sort((a, b) => Number(b.id === recent.key) - Number(a.id === recent.key));
   const stale = saved ? !exact : surface === "studio" && !!legacyGroup && !preferred;
   const resume = saved && exact ? connectionBody(exact, saved.key) : null;
-  if (resume && video) resume.media_type = "video";
+  if (resume && media) resume.media_type = media;
+  if (resume && surface === "canvas") resume.key_id = saved.key;
   return { groups, initialId: initial?.id, resume, stale };
 }
 
 function connectionBody(group, keyID) {
   if (group.custom) return { group_id: group.id };
   return { group_id: group.id, ...(keyID ? { key_id: keyID } : { create_key: true }) };
+}
+
+// All three lists share one draft, but a group has a separate Key per use.
+// Only the confirm action sends the draft to the trusted host.
+function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType, selectedChoices, reason, preferredId, switching }) {
+  const find = selector => dialog.querySelector(selector);
+  const action = name => find('[data-action="' + name + '"]');
+  const labels = { image: "生图", video: "视频", text: "文本" };
+  let kind = mediaType;
+  const tabs = [...dialog.querySelectorAll("[data-media]")];
+  const list = find(".guide-options"), next = find(".guide-go"), note = find(".guide-note");
+  const summary = find(".guide-credentials"), search = find(".guide-search");
+  const slot = (type, id) => type + ":" + id;
+  const selected = new Map(), keys = new Map();
+  const missing = [];
+  for (const body of selectedChoices) {
+    const type = body.media_type || "image";
+    const group = catalogs[type].groups.find(row => row.id === body.group_id);
+    if (!group || !group.keys.some(key => key.id === body.key_id)) {
+      missing.push(type);
+      continue;
+    }
+    const id = slot(type, group.id);
+    keys.set(id, body.key_id);
+    selected.set(id, body);
+  }
+  // A first-visit suggestion follows the tab until the user starts editing.
+  // Browsing another tab should never silently request an additional Key.
+  let suggesting = !switching && !selected.size && !reason && !missing.length;
+  const request = (group, key) => ({
+    group_id: group.id, ...(key ? { key_id: key } : { create_key: true }),
+    ...(kind === "image" ? {} : { media_type: kind }),
+  });
+  function suggest() {
+    if (!suggesting) return;
+    selected.clear();
+    const { groups, initialId, stale } = catalogs[kind];
+    const group = groups.find(row => row.id === ((kind === mediaType && preferredId) || initialId));
+    if (!stale && group && (group.keys.length || (groups.length === 1 && !group.create_blocked))) {
+      selected.set(slot(kind, group.id), request(group, group.keys[0]?.id));
+    }
+  }
+  dialog.classList.add("guide-dual");
+  dialog.style.setProperty("--guide-rows", String(Math.min(8, Math.max(3, ...Object.values(catalogs).map(item => item.groups.length)))));
+  find(".guide-media").hidden = false;
+  action("admin").textContent = "生图分组设置";
+  find("#guide-title").textContent = switching ? "管理画布分组" : "选择画布分组";
+  find(".guide-intro").textContent = "可多选。每个节点单独选模型和分组，互不影响。";
+  list.setAttribute("role", "group");
+  summary.innerHTML = `<div class="guide-field"><strong></strong>
+    <a class="guide-link" href="/keys" target="_blank" rel="noopener">管理密钥 ↗</a></div>
+    <p class="guide-detail"></p>`;
+  const status = summary.querySelector("strong"), detail = summary.querySelector("p");
+  function update() {
+    const rows = [...selected.values()];
+    for (const tab of tabs) {
+      const type = tab.dataset.media;
+      tab.setAttribute("aria-pressed", String(type === kind));
+      const count = rows.filter(body => (body.media_type || "image") === type).length;
+      tab.querySelector("span").textContent = count || "";
+    }
+    const creates = new Set(rows.filter(body => body.create_key).map(body => body.group_id)).size;
+    status.textContent = rows.length ? "已选 " + rows.length + " 项" : "请选择至少一个分组";
+    detail.textContent = creates ? "将为 " + creates + " 个分组各创建一把密钥，可在「API 密钥」中撤销。"
+      : switching ? "取消勾选后，使用该组的节点需重新选模型。" : "已有密钥可直接使用，之后也可以在画布中调整。";
+    next.disabled = rows.length === 0;
+    next.textContent = creates ? (switching ? "创建密钥并保存" : "创建密钥并进入") : (switching ? "保存选择" : "进入无限画布");
+    if (!rows.length) detail.textContent = "勾选分组后，可以在各节点中选择对应的模型。";
+    if (!catalogs[kind].groups.length && !rows.length) {
+      next.disabled = false;
+      next.textContent = kind === "video" && data.can_manage ? "设置视频分组" :
+        kind === "image" && data.custom?.enabled ? "使用我的密钥" : "刷新列表";
+    }
+  }
+  function add(group, suggested) {
+    const id = slot(kind, group.id);
+    const row = document.createElement("div");
+    row.className = "guide-option";
+    row.innerHTML = `<label><input type="checkbox"><span class="guide-summary">
+      <span class="guide-name"><b></b><small></small></span><span class="guide-description"></span>
+      </span></label><div class="guide-row-key"></div>`;
+    const check = row.querySelector("input"), field = row.querySelector(".guide-row-key");
+    check.value = String(group.id);
+    check.checked = selected.has(id);
+    check.disabled = !group.keys.length && !!group.create_blocked;
+    row.querySelector("b").textContent = group.name;
+    row.querySelector("small").textContent = group.custom ? "自定义" : suggested ? "推荐" : "";
+    row.querySelector(".guide-description").textContent = group.description?.trim() || "";
+    function change() {
+      suggesting = false;
+      if (check.checked) selected.set(id, request(group, keys.get(id)));
+      else selected.delete(id);
+      update();
+    }
+    check.onchange = change;
+    if (group.keys.length) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", group.name + "的 API 密钥");
+      for (const key of group.keys) {
+        const label = [key.hint && "•••• " + key.hint, key.name || "我的密钥"].filter(Boolean).join("  ");
+        select.add(new Option(label, String(key.id)));
+      }
+      if (keys.has(id)) select.value = String(keys.get(id));
+      keys.set(id, Number(select.value));
+      select.title = select.selectedOptions[0].textContent;
+      select.onchange = () => {
+        keys.set(id, Number(select.value));
+        select.title = select.selectedOptions[0].textContent;
+        check.checked = true;
+        change();
+      };
+      field.append(select);
+    } else if (check.disabled) {
+      const link = document.createElement("a");
+      link.textContent = "检查原密钥 ↗";
+      link.className = "guide-link";
+      link.href = "/keys";
+      link.target = "_blank";
+      link.rel = "noopener";
+      field.append(link);
+    } else {
+      field.textContent = "需创建密钥";
+    }
+    list.append(row);
+    return row;
+  }
+  let entries = [];
+  const empty = document.createElement("p");
+  empty.className = "guide-media-empty";
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    for (const { row, text } of entries) {
+      row.hidden = !text.includes(query);
+      if (!row.hidden) visible++;
+    }
+    empty.hidden = !!visible;
+    if (!visible) empty.textContent = entries.length ? "没有匹配的分组，请换个关键词。" :
+      kind === "text" ? data.text_groups_unavailable ? "暂时读不到主站的文本模型，请刷新列表。" : "暂无可用的文本分组。请检查主站分组权限和可用的文本模型。" :
+      kind === "video" ? data.can_manage ? "暂无视频分组。请在「视频分组设置」中选择分组和模型。" : "暂无可用的视频分组，请联系管理员开通。" :
+      data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
+  }
+  function render() {
+    const { groups, stale, initialId } = catalogs[kind];
+    list.replaceChildren();
+    list.setAttribute("aria-label", labels[kind] + "分组");
+    action("custom").hidden = kind !== "image" || !data.custom?.enabled;
+    action("admin").hidden = kind !== "image" || !data.can_manage;
+    action("video-admin").hidden = kind !== "video" || !data.can_manage;
+    const warning = missing.length || stale ? "上次的分组或密钥已不可用，请重新选择。" :
+      kind === "image" && data.custom?.enabled && data.custom.configured && !data.custom.usable ? "自定义连接已不可用，请重新设置。" : "";
+    note.textContent = (kind === mediaType && reason) || warning;
+    note.hidden = !note.textContent;
+    suggest();
+    entries = groups.map(group => ({
+      row: add(group, group.id === initialId && group.recommended && !group.create_blocked),
+      text: [group.name, group.description].join(" ").toLowerCase(),
+    }));
+    list.append(empty);
+    search.value = "";
+    search.hidden = !Object.values(catalogs).some(item => item.groups.length >= 5);
+    filter();
+    update();
+    list.scrollTop = 0;
+    list.querySelector("input:checked")?.closest(".guide-option").scrollIntoView({ block: "nearest" });
+  }
+  for (const tab of tabs) tab.onclick = () => {
+    if (kind === tab.dataset.media) return;
+    kind = tab.dataset.media;
+    render();
+  };
+  search.oninput = filter;
+  next.onclick = () => {
+    if (!selected.size) {
+      if (kind === "video" && data.can_manage) return actions.manage("video");
+      if (kind === "image" && data.custom?.enabled) return actions.custom();
+      return actions.refresh(undefined, kind);
+    }
+    close();
+    actions.choose([...selected.values()]);
+  };
+  render();
 }
 
 export function creationGuide(surface, actions) {
@@ -94,15 +275,13 @@ export function creationGuide(surface, actions) {
     dialog = null;
   }
   window.addEventListener("sources:locked", close);
-  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions } = {}) {
+  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, textOptions, selectedChoices = [] } = {}) {
     close();
     dialog = document.createElement("dialog");
     dialog.className = "creation-guide";
     dialog.setAttribute("aria-labelledby", "guide-title");
     dialog.dataset.mode = switching ? "switch" : "start";
-    const dual = canvas && !!videoOptions;
-    let video = dual && mediaType === "video";
-    const compact = dual || options.groups.length >= 4;
+    const compact = canvas || options.groups.length >= 4;
     dialog.classList.toggle("guide-many", compact);
     // Only static markup here. Group descriptions, names and key hints go
     // through textContent, even if Main stores rich text in the description.
@@ -118,9 +297,13 @@ export function creationGuide(surface, actions) {
         </div>
         <p class="guide-intro">选择适合你的分组，进入后可以随时切换。</p>
         <p class="guide-note" role="status" hidden></p>
-        <div class="guide-media" role="group" aria-label="创作类型" hidden>
-          <button type="button" data-media="image">生图分组</button>
-          <button type="button" data-media="video">视频分组</button>
+        <div class="guide-media" hidden>
+          <div class="guide-tabs" role="group" aria-label="创作类型">
+            <button type="button" data-media="image">生图<span></span></button>
+            <button type="button" data-media="video">视频<span></span></button>
+            <button type="button" data-media="text">文本<span></span></button>
+          </div>
+          <input type="search" class="guide-search" aria-label="搜索分组" placeholder="搜索分组" hidden>
         </div>
         <div class="guide-options" role="radiogroup" aria-label="生图分组"></div>
         <div class="guide-credentials" aria-live="polite">
@@ -146,9 +329,7 @@ export function creationGuide(surface, actions) {
       </div>`;
     const find = selector => dialog.querySelector(selector);
     find(".guide-caption strong").textContent = title;
-    find(".guide-caption p").textContent = canvas
-      ? "把参考图放到画布上，试试连线、生成和对比不同版本。"
-      : "写下画面描述，或上传一张参考图，开始你的第一次创作。";
+    find(".guide-caption p").textContent = "写下画面描述，或上传一张参考图，开始你的第一次创作。";
     if (switching) find(".guide-intro").textContent = "切换分组或密钥不会影响已经提交的任务。";
     if (compact && !switching) find(".guide-intro").textContent = `进入${title}后选模型，分组可随时切换。`;
     const note = find(".guide-note");
@@ -163,55 +344,53 @@ export function creationGuide(surface, actions) {
     const count = document.createElement("span");
     count.className = "guide-count";
     const action = name => find(`[data-action="${name}"]`);
-    const drafts = new Map();
-    const media = find(".guide-media");
-    media.hidden = !dual;
-    dialog.classList.toggle("guide-dual", dual);
-    if (dual) dialog.style.setProperty("--guide-rows", String(Math.min(8, Math.max(2, options.groups.length, videoOptions.groups.length))));
-    let groups, selected;
-    function renderGroups() {
-      const kind = video ? "video" : "image";
-      const active = video ? videoOptions : options;
-      const draft = drafts.get(kind);
-      groups = active.groups;
-      list.replaceChildren();
-      const label = video ? "视频分组" : "生图分组";
-      list.setAttribute("aria-label", label);
-      find("#guide-title").textContent = dual ? (switching ? "切换画布分组" : "选择画布分组") : (switching ? "切换生图分组" : "选择生图分组");
-      count.hidden = dual || groups.length < 3;
+    action("custom").onclick = actions.custom;
+    action("admin").onclick = () => actions.manage();
+    action("video-admin").onclick = () => actions.manage("video");
+    action("display").hidden = !data.can_manage;
+    action("display").onclick = () => actions.manage("display");
+    action("lock").hidden = !switching;
+    action("lock").onclick = actions.lock;
+    if (standaloneUrl) {
+      action("standalone").hidden = false;
+      action("standalone").href = standaloneUrl;
+    }
+    let selected;
+    action("refresh").onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await actions.refresh(selected?.id, dialog.querySelector('[data-media][aria-pressed="true"]')?.dataset.media || "image"); }
+      finally { button.disabled = false; }
+    };
+    if (canvas) {
+      mountCanvasChoices(dialog, actions, close, data,
+        { image: options, video: videoOptions || { groups: [] }, text: textOptions || { groups: [] } },
+        { mediaType, selectedChoices, reason, preferredId, switching });
+    } else {
+      const groups = options.groups;
+      find("#guide-title").textContent = switching ? "切换生图分组" : "选择生图分组";
+      count.hidden = groups.length < 3;
       count.textContent = `共 ${groups.length} 个分组`;
       find("#guide-title").append(count);
-      if (dual) {
-        find(".guide-intro").textContent = switching ? "图片和视频可以使用不同的分组与密钥。" : "先选一种进入画布，另一种可以稍后连接。";
-        for (const tab of media.querySelectorAll("button")) {
-          tab.setAttribute("aria-pressed", String(tab.dataset.media === kind));
-        }
-      }
-      const choiceId = draft?.groupId ?? (mediaType === kind ? preferredId : undefined);
-      selected = groups.find(group => group.id === choiceId)
-        || groups.find(group => group.id === active.initialId) || groups[0];
-      note.textContent = (mediaType === kind && reason) || (active.stale
+      selected = groups.find(group => group.id === preferredId)
+        || groups.find(group => group.id === options.initialId) || groups[0];
+      note.textContent = reason || (options.stale
         ? "上次的密钥或分组已不可用。请重新选择，或到「管理密钥」检查原密钥。"
-        : !video && data.custom?.enabled && data.custom.configured && !data.custom.usable
+        : data.custom?.enabled && data.custom.configured && !data.custom.usable
           ? "之前的自定义连接已不可用。请重新设置或选择其他分组。" : "");
       note.hidden = !note.textContent;
-      action("custom").hidden = video || !data.custom?.enabled || !groups.length;
-      action("refresh").hidden = !groups.length && (video || !data.custom?.enabled);
-      action("admin").hidden = video || !data.can_manage;
-      action("video-admin").hidden = !video || !data.can_manage || !groups.length;
+      action("custom").hidden = !data.custom?.enabled || !groups.length;
+      action("refresh").hidden = !groups.length && !data.custom?.enabled;
+      action("admin").hidden = !data.can_manage;
       const suggestion = groups.find(item => item.recommended && !item.create_blocked && !item.keys.length);
       for (const group of groups) addGroup(group, suggestion);
       update();
-      if (draft?.key && selected?.keys.some(key => String(key.id) === draft.key)) select.value = draft.key;
-    }
-    for (const tab of media.querySelectorAll("button")) {
-      tab.onclick = () => {
-        if (video === (tab.dataset.media === "video")) return;
-        drafts.set(video ? "video" : "image", { groupId: selected?.id, key: select.value });
-        video = !video;
-        renderGroups();
-        list.scrollTop = 0;
-        list.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
+      next.onclick = () => {
+        if (!selected) return data.custom?.enabled ? actions.custom() : actions.refresh();
+        if (selected.create_blocked && !selected.keys.length) return find(".guide-field a").click();
+        const body = connectionBody(selected, Number(select.value));
+        close();
+        actions.choose(body);
       };
     }
     function update() {
@@ -219,16 +398,6 @@ export function creationGuide(surface, actions) {
       select.replaceChildren();
       select.hidden = !group?.keys.length;
       find(".guide-credentials").hidden = !group;
-      if (!group && dual) {
-        const empty = document.createElement("p");
-        empty.className = "guide-media-empty";
-        empty.textContent = video
-          ? data.can_manage ? "暂无视频分组。打开「视频分组设置」选择分组和模型。" : "暂无可用的视频分组。请联系管理员开通，或切换到生图分组。"
-          : data.custom?.enabled ? "暂无生图分组。可以使用自己的生图密钥，或切换到视频分组。" : "暂无生图分组，请切换到视频分组。";
-        list.append(empty);
-        next.textContent = video && data.can_manage ? "设置视频分组" : !video && data.custom?.enabled ? "使用我的密钥" : "刷新列表";
-        return;
-      }
       if (!group) {
         dialog.classList.add("guide-empty");
         find("#guide-title").textContent = "暂时没有可用的生图分组";
@@ -273,44 +442,12 @@ export function creationGuide(surface, actions) {
       label.querySelector(".guide-description").textContent = group.description?.trim() || "";
       list.append(label);
     }
-    renderGroups();
-    action("custom").onclick = actions.custom;
-    if (dual) action("admin").textContent = "生图分组设置";
-    action("admin").onclick = () => actions.manage();
-    action("video-admin").onclick = () => actions.manage("video");
-    action("display").hidden = !data.can_manage;
-    action("display").onclick = () => actions.manage("display");
-    action("lock").hidden = !switching;
-    action("lock").onclick = actions.lock;
-    if (standaloneUrl) {
-      action("standalone").hidden = false;
-      action("standalone").href = standaloneUrl;
-    }
-    action("refresh").onclick = async event => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      button.textContent = "正在刷新…";
-      try { await actions.refresh(selected?.id, video ? "video" : "image"); }
-      finally { button.disabled = false; button.textContent = "刷新列表"; }
-    };
-    next.onclick = () => {
-      if (!selected) {
-        if (video && data.can_manage) return actions.manage("video");
-        if (!video && data.custom?.enabled) return actions.custom();
-        return actions.refresh(undefined, video ? "video" : "image");
-      }
-      if (selected.create_blocked && !selected.keys.length) return find(".guide-field a").click();
-      const body = connectionBody(selected, Number(select.value));
-      if (video) body.media_type = "video";
-      close();
-      actions.choose(body);
-    };
     document.body.append(dialog);
     dialog.showModal();
     list.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
   }
   return { show, close, get open() { return !!dialog; },
-    get mediaType() { return dialog?.querySelector('[data-media="video"][aria-pressed="true"]') ? "video" : "image"; } };
+    get mediaType() { return dialog?.querySelector('[data-media][aria-pressed="true"]')?.dataset.media || "image"; } };
 }
 
 // A click in the guide is the only way to request a new key. A client that

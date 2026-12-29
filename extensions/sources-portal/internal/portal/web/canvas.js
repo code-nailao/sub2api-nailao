@@ -32,6 +32,51 @@ const validRequestID = (value) => typeof value === "string" && /^[\w-]{16,80}$/.
 const CUSTOM_CONNECTION_NEEDS_UPDATE = "custom_connection_needs_update";
 
 let catalog, pickerRead;
+const kinds = ["image", "video", "text"];
+const preferenceKey = user => "sources:creation:" + user + ":canvas-enabled";
+const kindOf = body => body.media_type || "image";
+function optionsByType(data, picks) {
+  return { image: choices(data, "canvas", picks), video: choices(data, "canvas-video", picks), text: choices(data, "canvas-text", picks) };
+}
+// A stored preference is never a creation request. Reconstruct each body
+// from the live user's visible groups and exact, usable Key IDs.
+function savedChoices(data, catalogByType) {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(preferenceKey(data.user_id))); } catch { /* legacy or no storage */ }
+  if (!Array.isArray(saved)) return Object.values(catalogByType).map(options => options.resume).filter(Boolean);
+  const seen = new Set(), result = [];
+  for (const item of saved) {
+    const kind = item?.media_type ?? "image";
+    if (!kinds.includes(kind) || !item?.key_id || item.create_key) continue;
+    const group = catalogByType[kind].groups.find(group => group.id === item.group_id);
+    const slot = kind + ":" + item.group_id;
+    if (!group?.keys.some(key => key.id === item.key_id) || seen.has(slot)) continue;
+    seen.add(slot);
+    result.push({ group_id: item.group_id, key_id: item.key_id, ...(kind === "image" ? {} : { media_type: kind }) });
+  }
+  return result;
+}
+function currentChoices(config = confirmedConfiguration) {
+  return Object.values(config?.enabledConnections || {}).flat().map(id => ({
+    ...parseConnection(id), key_id: granted.get(id)?.authorizationKeyId,
+  })).filter(body => body.key_id);
+}
+function rememberEnabled(config) {
+  const entries = currentChoices(config);
+  // An optional catalog outage does not revoke a confirmed preference.
+  if (catalog.text_groups_unavailable && !config.enabledConnections.text) {
+    try {
+      const old = JSON.parse(localStorage.getItem(preferenceKey(catalog.user_id)));
+      if (Array.isArray(old)) for (const item of old) {
+        if (item?.media_type === "text" && Number.isSafeInteger(item.group_id) && Number.isSafeInteger(item.key_id)) {
+          entries.push({ media_type: "text", group_id: item.group_id, key_id: item.key_id });
+        }
+      }
+    } catch { /* non-persistent session */ }
+  }
+  try { localStorage.setItem(preferenceKey(catalog.user_id), JSON.stringify(entries)); } catch { /* preferences are optional */ }
+}
+
 const guide = creationGuide("canvas", {
   choose: chooseConnection,
   custom: openCustomConnectionSettings,
@@ -40,14 +85,13 @@ const guide = creationGuide("canvas", {
   refresh: (id, mediaType) => openPicker("", id, mediaType),
 });
 function showPicker(data, picks, reason, preferredId, mediaType) {
-  const options = choices(data, "canvas", picks);
-  const videoOptions = choices(data, "canvas-video", picks);
-  mediaType ??= !options.groups.length && videoOptions.groups.length ? "video" : "image";
+  const { image: options, video: videoOptions, text: textOptions } = optionsByType(data, picks);
+  mediaType ??= options.groups.length ? "image" : videoOptions.groups.length ? "video" : textOptions.groups.length || data.text_groups_unavailable ? "text" : "image";
   clearTimeout(startupTimer);
   const switching = ack && !!confirmedConfiguration && !resaveHint;
   if (!switching) showState("guide");
   else showState("ready");
-  guide.show(data, options, { reason, preferredId, switching, mediaType, videoOptions,
+  guide.show(data, options, { reason, preferredId, switching, mediaType, videoOptions, textOptions, selectedChoices: currentChoices(),
     standaloneUrl: hostConfig?.shellMode === "embedded" ? hostConfig.standaloneUrl : null });
   notifyHost(true);
 }
@@ -67,10 +111,9 @@ async function openPicker(reason = "", preferredId, mediaType) {
     recover(error.message);
   }
 }
-async function chooseConnection(body, other) {
+async function chooseConnection(body, restoring = false) {
   if (locked || connecting) return;
-  if (body.media_type !== "video") select.value = String(body.group_id);
-  if (await connect(body, other)) watchSession();
+  if (await connect(body, restoring)) watchSession();
 }
 function showState(state, text) {
   document.body.dataset.state = state;
@@ -155,6 +198,9 @@ async function api(path, body, isCurrent) {
     throw Error(typeof result.data.message === "string" && result.data.message
       ? result.data.message : "密钥所在的分组已经变化，请重新保存自定义连接。", { cause: CUSTOM_CONNECTION_NEEDS_UPDATE });
   }
+  if (result.status === 503 && result.data?.error === "canvas_text_catalog_unavailable") {
+    throw Error("暂时读不到主站的文本模型，请刷新列表后再试。", { cause: "text_catalog" });
+  }
   if (!result.ok) {
     const error = guideError(result);
     if (error) throw error;
@@ -165,20 +211,17 @@ async function api(path, body, isCurrent) {
     : "授权暂不可用，请稍后重试；不会自动换组或创建新任务。");
   return result.data;
 }
-function composeConfiguration(active, previous = confirmedConfiguration?.activeConnections, grants = granted) {
-  const activeConnections = { ...previous };
-  const media = parseConnection(active.selectedConnectionId).media_type || "image";
-  activeConnections[media] = active.selectedConnectionId;
-  const defaults = {};
-  for (const [kind, id] of Object.entries(activeConnections)) {
-    const config = grants.get(id);
-    if (!config) delete activeConnections[kind];
-    else if (config.defaults?.[kind]) defaults[kind] = config.defaults[kind];
+function composeConfiguration(enabled, selectedId, grants) {
+  const active = grants.get(selectedId);
+  const activeConnections = {}, defaults = {};
+  for (const [kind, ids] of Object.entries(enabled)) {
+    activeConnections[kind] = ids[0];
+    defaults[kind] = grants.get(ids[0]).defaults[kind];
   }
-  // This is the complete grant set. Do not retain credentials removed since
-  // the previous delivery, e.g. a deleted custom image connection.
-  return { ...active, activeConnections, defaults, retainGrantedConnections: false,
-    selectedGroupName: active.capabilities.find(item => item.id === active.selectedConnectionId)?.displayName,
+  // The selected ID identifies this delivery. Only enabled IDs can be used
+  // for new work. Other grants are for queries on already accepted tasks.
+  return { ...active, activeConnections, enabledConnections: enabled, defaults, retainGrantedConnections: false,
+    selectedGroupName: active.capabilities.find(item => item.id === selectedId)?.displayName,
     shellMode: document.body.dataset.shellMode,
     connections: [...grants.values()].flatMap(item => item.connections),
     capabilities: [...grants.values()].flatMap(item => item.capabilities), requestId: crypto.randomUUID() };
@@ -241,7 +284,7 @@ function canvasReady() {
     notifyHost(false);
     return;
   }
-  configuration = composeConfiguration(active, pending.activeConnections, pendingGrants);
+  configuration = composeConfiguration(pending.enabledConnections, pending.selectedConnectionId, pendingGrants);
   if (pending.requestId === resaveClearRequestId) resaveClearRequestId = configuration.requestId;
   setImageSelection(pending);
   frame.hidden = true;
@@ -272,7 +315,7 @@ window.addEventListener("message", async (event) => {
   }
   if (locked || event.source !== frame.contentWindow || event.origin !== studioURL?.origin || !configuration) return;
   if (data?.type === "sub2api:open-creation-guide" && data.version === 1 && ack && !connecting && !guide.open) {
-    if (data.mediaType !== undefined && !["image", "video"].includes(data.mediaType)) return;
+    if (data.mediaType !== undefined && !kinds.includes(data.mediaType)) return;
     void openPicker("", undefined, data.mediaType || "image");
     return;
   }
@@ -315,6 +358,8 @@ window.addEventListener("message", async (event) => {
   ack = true;
   confirmedConfiguration = pending;
   granted = pendingGrants;
+  rememberEnabled(pending);
+  setImageSelection(pending);
   for (const id of Object.values(pending.activeConnections)) {
     const active = granted.get(id);
     if (active) rememberChoice(catalog.user_id, "canvas", active);
@@ -329,16 +374,33 @@ window.addEventListener("message", async (event) => {
   applyAppearance();
   notifyHost(!resaveHint);
 });
-async function connect(choice, other) {
+async function connect(choice, restoring = false) {
   if (locked || connecting || !studioURL) return false;
-  const groupId = choice?.group_id ?? Number(select.value);
-  if (!Number.isSafeInteger(groupId) || groupId < 1) return false;
-  const video = choice?.media_type === "video";
-  if (video && !catalog.video_groups?.some(group => group.id === groupId)) return false;
-  const body = choice || boundConnection(catalog, groupId);
-  if (!body) {
-    void openPicker("", groupId);
-    return false;
+  const multi = Array.isArray(choice);
+  const groupId = Number(select.value);
+  if (!choice) {
+    choice = boundConnection(catalog, groupId);
+    if (!choice) {
+      void openPicker("", groupId);
+      return false;
+    }
+  }
+  const requested = multi ? choice : [choice];
+  if (!requested.length) return false;
+  const slots = new Set();
+  for (const item of requested) {
+    const kind = kindOf(item);
+    const slot = kind + ":" + item.group_id;
+    if (!kinds.includes(kind) || slots.has(slot) || !Number.isSafeInteger(item.group_id) || item.group_id < 1) return false;
+    slots.add(slot);
+    if (item.group_id === custom.groupId && !item.key_id && !multi && catalog.custom?.key) {
+      item.key_id = catalog.custom.key.id;
+    }
+    if (multi) {
+      const useKey = Number.isSafeInteger(item.key_id) && item.key_id > 0;
+      if (useKey === (item.create_key === true) || item.restore_only || (restoring && !useKey)) return false;
+      if (!useKey && item.key_id !== undefined) return false;
+    }
   }
   rounds.connectionChanged();
   restores.clear();
@@ -352,34 +414,48 @@ async function connect(choice, other) {
   frame.hidden = true;
   clearInterval(sendTimer);
   armStartupTimeout();
+  let kind = "image";
+  const created = new Map();
   try {
-    const config = await api("/api/canvas/connection", body, isCurrent);
-    if (!isCurrent()) return false;
-    const selected = parseConnection(config.selectedConnectionId);
-    if (selected?.group_id !== groupId || (selected.media_type === "video") !== video ||
-        (video && selected.key_id !== config.authorizationKeyId)) throw Error("连接信息已变化，请重新选择分组。");
     const next = new Map(granted);
-    let activeConnections = confirmedConfiguration?.activeConnections;
-    // On a fresh page only restore a previously confirmed, still listed
-    // credential. Never allocate an additional key or retry a failed write.
-    if (!previous && other?.key_id && !other.create_key) {
+    const enabled = multi ? {} : { ...confirmedConfiguration?.enabledConnections };
+    let firstId, firstError;
+    for (const item of requested) {
+      kind = kindOf(item);
+      const keyId = item.key_id || created.get(item.group_id);
+      const body = { group_id: item.group_id, ...(kind === "image" ? {} : { media_type: kind }),
+        ...(keyId ? { key_id: keyId } : item.create_key ? { create_key: true } : {}) };
+      // A group can be enabled for several purposes. A newly created Key
+      // is explicitly reused for its other checked types in this submission.
+      let config;
       try {
-        const secondary = await api("/api/canvas/connection", other, isCurrent);
+        config = await api("/api/canvas/connection", body, isCurrent);
         if (!isCurrent()) return false;
-        const restored = parseConnection(secondary.selectedConnectionId);
-        if (restored?.group_id === other.group_id && restored.media_type === other.media_type &&
-            secondary.authorizationKeyId === other.key_id) {
-          next.set(secondary.selectedConnectionId, secondary);
-          activeConnections = { [other.media_type || "image"]: secondary.selectedConnectionId };
+        const parsed = parseConnection(config.selectedConnectionId);
+        if (parsed?.group_id !== body.group_id || kindOf(parsed) !== kind ||
+            (keyId && keyId !== config.authorizationKeyId) ||
+            (parsed.key_id && parsed.key_id !== config.authorizationKeyId) ||
+            !Number.isSafeInteger(config.authorizationKeyId) || config.authorizationKeyId < 1) {
+          throw Error("连接信息已变化，请重新选择分组。");
         }
-      } catch {
+      } catch (error) {
         if (!isCurrent()) return false;
-        // Leave the other picker disconnected. Its saved ID is untouched.
+        if (error.cause === "text_catalog") catalog.text_groups_unavailable = true;
+        if (!restoring || requested.length === 1) throw error;
+        firstError ??= error;
+        continue;
       }
+      if (body.create_key) created.set(body.group_id, config.authorizationKeyId);
+      const id = config.selectedConnectionId;
+      next.set(id, config);
+      if (multi) (enabled[kind] ??= []).push(id);
+      else enabled[kind] = [id, ...(enabled[kind] || []).filter(old => parseConnection(old).group_id !== item.group_id)];
+      firstId ??= id;
     }
-    next.set(config.selectedConnectionId, config);
-    configuration = composeConfiguration(config, activeConnections, next);
+    if (!firstId) throw firstError;
+    configuration = composeConfiguration(enabled, firstId, next);
     pendingGrants = next;
+    setImageSelection(configuration);
     // Only this new configuration's acknowledgement clears a re-save hint.
     resaveClearRequestId = configuration.requestId;
     ack = false;
@@ -393,10 +469,11 @@ async function connect(choice, other) {
     if (previous) setImageSelection(previous);
     frame.hidden = !previousAck;
     if (error.cause === CUSTOM_CONNECTION_NEEDS_UPDATE) { resaveHint = true; resaveClearRequestId = null; }
-    recover(error.message);
-    if (error.cause === "choose_key") {
+    const message = created.size ? "已创建 " + created.size + " 把密钥，部分分组未连接。请检查密钥后重新选择。" : error.message;
+    recover(message);
+    if (created.size || error.cause === "choose_key" || error.cause === "text_catalog") {
       connecting = false;
-      void openPicker(error.message, undefined, video ? "video" : "image");
+      void openPicker(message, undefined, kind);
     }
     return false;
   } finally {
@@ -427,14 +504,14 @@ function watchSession() {
     if (locked || connecting || guide.open || document.visibilityState !== "visible") return;
     const read = groupsRead = rounds.capture();
     const isCurrent = () => !locked && groupsRead === read && read();
-    void api("/api/canvas/groups", undefined, isCurrent).catch((error) => {
+    void api("/api/canvas/groups?session_check=1", undefined, isCurrent).catch((error) => {
       if (isCurrent() && !resaveHint) recover(error.message);
     });
   }, 30000);
 }
 const noGroups = () => custom.enabled
   ? "当前账号没有已登记的生图分组。可以点“使用我的密钥”，用自己的 API 密钥连接。"
-  : "暂无可用的图片或视频分组。请联系管理员开通后重试。";
+  : "暂无可用的创作分组。请联系管理员开通后重试。";
 // Fills the group menu and returns how many entries it has. keep is the value
 // to stay on when it is still offered.
 function renderGroups(data, keep) {
@@ -468,7 +545,7 @@ async function reloadGroups(selectId) {
     const previous = select.value;
     const count = renderGroups(data, selectId || previous);
     select.disabled = !count;
-    if (!count && !data.video_groups?.length && !data.can_manage) {
+    if (!count && !data.video_groups?.length && !data.text_groups?.length && !data.can_manage) {
       recover(noGroups());
       return;
     }
@@ -485,14 +562,20 @@ async function reloadGroups(selectId) {
 }
 const connectionMenu = document.querySelector("#canvas-connection-menu");
 function dropCustomGrant(id) {
-  granted.delete(id);
-  pendingGrants.delete(id);
-  if (confirmedConfiguration?.activeConnections.image !== id && configuration?.activeConnections.image !== id) return false;
+  const groupId = parseConnection(id)?.group_id;
+  const matches = value => parseConnection(value)?.group_id === groupId;
+  for (const map of [granted, pendingGrants]) {
+    for (const value of map.keys()) if (matches(value)) map.delete(value);
+  }
+  const enabled = { ...confirmedConfiguration?.enabledConnections };
+  if (!enabled.image?.some(matches) && !configuration?.enabledConnections.image?.some(matches)) return false;
+  enabled.image = (enabled.image || []).filter(value => !matches(value));
+  if (!enabled.image.length) delete enabled.image;
   clearInterval(sendTimer);
   ack = false;
-  const video = granted.get(confirmedConfiguration?.activeConnections.video);
+  const remaining = Object.values(enabled)[0]?.[0];
   pendingGrants = granted;
-  confirmedConfiguration = configuration = video ? composeConfiguration(video, {}) : null;
+  confirmedConfiguration = configuration = remaining ? composeConfiguration(enabled, remaining, granted) : null;
   return true;
 }
 function openCustomConnectionSettings() {
@@ -554,16 +637,15 @@ async function bootstrap() {
     studioURL.searchParams.set("src_host", location.origin);
     studioURL.searchParams.set("theme", hostConfig?.theme || initialTheme);
     document.querySelector("#keys").href = data.main_origin + "/keys";
-    if (!renderGroups(data) && !data.video_groups?.length && !custom.enabled && !data.can_manage) {
+    if (!renderGroups(data) && !data.video_groups?.length && !data.text_groups?.length &&
+        !data.text_groups_unavailable && !custom.enabled && !data.can_manage) {
       select.disabled = true;
       recover(noGroups());
       return;
     }
     select.onchange = () => connect();
-    const options = choices(data, "canvas", picks);
-    const video = choices(data, "canvas-video", picks);
-    if (options.resume) await chooseConnection(options.resume, video.resume);
-    else if (video.resume) await chooseConnection(video.resume);
+    const saved = savedChoices(data, optionsByType(data, picks));
+    if (saved.length) await chooseConnection(saved, true);
     else showPicker(data, picks);
   } catch (error) {
     if (!locked) recover(error.message);

@@ -131,6 +131,7 @@ test('Canvas layout is isolated, responsive and keeps native controls instead of
 });
 
 const connections = (f) => f.calls.filter((call) => call.path.endsWith('/connection'));
+const customId = `group-${CUSTOM_ID}-key-${boundKey(CUSTOM_ID)}`;
 
 test('a saved own-key connection is one more entry of the group menu', async () => {
   const f = await fixture({ custom: 'configured' }); f.host(); f.loaded(); await f.ack();
@@ -138,8 +139,8 @@ test('a saved own-key connection is one more entry of the group menu', async () 
   assert.equal(f.elements['#canvas-custom'].hidden, false);
   assert.equal(f.elements['#canvas-manage'].hidden, true);
   f.select.value = String(CUSTOM_ID); await f.select.onchange();
-  assert.equal(connections(f).at(-1).options.body.group_id, CUSTOM_ID);
-  assert.equal(f.last('sub2api:media-studio-config').payload.selectedConnectionId, `group-${CUSTOM_ID}`);
+  assert.deepEqual({ ...connections(f).at(-1).options.body }, { group_id: CUSTOM_ID, key_id: boundKey(CUSTOM_ID) });
+  assert.equal(f.last('sub2api:media-studio-config').payload.selectedConnectionId, customId);
   await f.ack();
   assert.equal(f.frame.hidden, false);
   assert.equal(f.document.body.dataset.state, 'ready');
@@ -157,7 +158,7 @@ test('saving an own-key connection from the empty state connects to it', async (
   f.settings.at(-1).onSaved(true);
   await flush(); await flush();
   assert.equal(connections(f).length, 1);
-  assert.equal(connections(f)[0].options.body.group_id, CUSTOM_ID);
+  assert.deepEqual({ ...connections(f)[0].options.body }, { group_id: CUSTOM_ID, key_id: boundKey(CUSTOM_ID) });
   f.loaded(); await f.ack();
   assert.equal(f.frame.hidden, false);
   // A new dialog removes the connection; the previous save callback retired.
@@ -370,6 +371,7 @@ test('Canvas ignores metadata and settings completions from before the latest re
   finish({ ok: false, status: 503 });
   await flush();
   assert.equal(reads, 2);
+  assert.equal(f.calls.at(-1).path, '/api/canvas/groups?session_check=1');
   assert.equal(f.document.body.dataset.state, 'ready');
   assert.equal(f.frame.hidden, false);
 });
@@ -631,16 +633,326 @@ test('removing a custom image connection preserves the acknowledged video withou
     videoGroups, savedVideo: selectedVideo });
   f.send({ type: 'sub2api:canvas-ready' });
   await f.ack();
-  assertActive(f, { image: 'group-' + CUSTOM_ID, video: 'video-group-26-key-2698' });
+  assertActive(f, { image: customId, video: 'video-group-26-key-2698' });
   f.elements['#canvas-own-key'].onclick();
   f.state.custom = 'available';
   f.settings.at(-1).onSaved(false);
   await flush();
   f.send({ type: 'sub2api:canvas-ready' });
   assertActive(f, { video: 'video-group-26-key-2698' });
-  assert.equal(payload(f).connections.some(c => c.id === 'group-' + CUSTOM_ID), false);
+  assert.equal(payload(f).connections.some(c => c.id.startsWith('group-' + CUSTOM_ID)), false);
   await f.ack();
   assert.equal(f.frame.hidden, false);
   assert.deepEqual(savedVideo(f), selectedVideo);
   assert.equal(connections(f).length, 2);
+});
+
+const textGroups = [
+  { id: 31, name: 'Writing', keys: [guideKey(3107), guideKey(3108)] },
+  { id: 32, name: 'Editing', keys: [guideKey(3207)] },
+];
+const imageA = { group_id: 26, key_id: boundKey(26) };
+const imageB = { group_id: 27, key_id: boundKey(27) };
+const videoA = { media_type: 'video', group_id: 26, key_id: 2698 };
+const textA = { media_type: 'text', group_id: 31, key_id: 3107 };
+const textB = { media_type: 'text', group_id: 32, key_id: 3207 };
+const savedEnabled = f => JSON.parse(f.values.get('sources:creation:9:canvas-enabled') ?? 'null');
+const savedText = f => JSON.parse(f.values.get('sources:creation:9:canvas-text') ?? 'null');
+const ready = { type: 'sub2api:canvas-ready' };
+const openText = { type: 'sub2api:open-creation-guide', version: 1, mediaType: 'text' };
+
+function assertEnabled(f, expected) {
+  const config = payload(f);
+  assert.equal(config.selectActive, true);
+  assert.deepEqual(Object.fromEntries(Object.entries(config.enabledConnections).map(([kind, ids]) => [kind, [...ids]])), expected);
+  assertActive(f, Object.fromEntries(Object.entries(expected).map(([kind, ids]) => [kind, ids[0]])));
+  for (const [kind, ids] of Object.entries(expected)) {
+    for (const id of ids) {
+      assert.equal(config.connections.filter(item => item.id === id).length, 1);
+      const matches = config.capabilities.filter(cap => cap.connectionId === id);
+      assert.equal(matches.length, 1);
+      assert.equal(matches[0].mediaType, kind);
+      // Identically named models in distinct groups must keep both connection IDs.
+      assert.equal(matches[0].models[0].id, 'fixture-' + kind);
+    }
+  }
+}
+
+test('Canvas retains multiple same-model groups per type and remembers the pool only after acknowledgement', async () => {
+  const f = await fixture({ saved: null, textGroups, videoGroups });
+  const choices = [imageB, imageA, videoA, textB, textA];
+  const enabled = {
+    image: ['group-27', 'group-26'], video: ['video-group-26-key-2698'],
+    text: ['text-group-32-key-3207', 'text-group-31-key-3107'],
+  };
+  await f.guide.choose(choices);
+  f.send(ready);
+  assertEnabled(f, enabled);
+  assert.deepEqual(requests(f), choices);
+  assert.equal(savedEnabled(f), null);
+  await f.ack({ requestId: 'stale' });
+  assert.equal(savedEnabled(f), null);
+  assert.equal(savedText(f), null);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), choices);
+  assert.deepEqual(savedImage(f), { group: 27, key: boundKey(27) });
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.deepEqual(savedText(f), { group: 32, key: 3207 });
+  assert.doesNotMatch(JSON.stringify([...f.values]), /fixture-key/);
+
+  const reopened = await fixture({ savedEnabled: savedEnabled(f), textGroups, videoGroups });
+  assert.equal(reopened.guide.open, false);
+  reopened.send(ready);
+  assertEnabled(reopened, enabled);
+  assert.deepEqual(requests(reopened), choices);
+  await reopened.ack();
+  assert.equal(reopened.frame.hidden, false);
+});
+
+test('a text-only account confirms its selection and restores the exact original text key', async () => {
+  const f = await fixture({ saved: null, groups: [], textGroups });
+  assert.equal(f.guide.view.mediaType, 'text');
+  assert.equal(requests(f).length, 0);
+  await f.guide.choose([textA]);
+  f.send(ready);
+  assertEnabled(f, { text: ['text-group-31-key-3107'] });
+  await f.ack();
+  assert.equal(savedImage(f), null);
+  assert.equal(savedVideo(f), null);
+  assert.deepEqual(savedText(f), { group: 31, key: 3107 });
+  const restore = { type: 'sub2api:canvas-restore-connection', requestId: crypto.randomUUID(), connectionId: 'text-group-31-key-3108' };
+  f.send({ ...restore, connectionId: 'text-group-31' });
+  f.send(restore, { fromOrigin: 'https://outside.example' });
+  f.send(openText, { from: f.parent });
+  await flush();
+  assert.deepEqual(requests(f), [textA]);
+  assert.equal(f.guide.open, false);
+  f.send(restore);
+  await flush();
+  assert.deepEqual(requests(f).at(-1), { ...textA, key_id: 3108, restore_only: true });
+  assert.equal(payload(f).requestId, restore.requestId);
+  assert.equal(payload(f).selectActive, false);
+  f.send(ready);
+  assertEnabled(f, { text: ['text-group-31-key-3107'] });
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [textA]);
+});
+
+test('each purpose can share a group but a new group key is created just once', async () => {
+  const shared = [{ id: 28, name: 'Shared', keys: [], bound_key_id: 0 }];
+  const f = await fixture({ saved: null, groups: shared, videoGroups: shared, textGroups: shared });
+  const create = { group_id: 28, create_key: true };
+  await f.guide.choose([create, { ...create, media_type: 'video' }, { ...create, media_type: 'text' }]);
+  f.send(ready);
+  const key = { group_id: 28, key_id: boundKey(28) };
+  const video = { ...key, media_type: 'video' }, text = { ...key, media_type: 'text' };
+  assert.deepEqual(requests(f), [create, video, text]);
+  assertEnabled(f, { image: ['group-28'], video: ['video-group-28-key-2801'], text: ['text-group-28-key-2801'] });
+  const previous = payload(f).requestId;
+  f.send(ready);
+  assert.notEqual(payload(f).requestId, previous);
+  await f.ack({ requestId: previous });
+  assert.equal(savedEnabled(f), null);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [key, video, text]);
+  assert.equal(connections(f).length, 3);
+});
+
+test('an empty selection cannot replace a confirmed group or send a new request', async () => {
+  const f = await fixture({ textGroups });
+  f.send(ready);
+  await f.ack();
+  f.send(openText);
+  await flush();
+  assert.equal(f.guide.view.mediaType, 'text');
+  const previous = payload(f);
+  await f.guide.choose([]);
+  assert.equal(payload(f), previous);
+  assert.deepEqual(savedEnabled(f), [imageA]);
+  assert.deepEqual(requests(f), [imageA]);
+  assert.equal(f.frame.hidden, false);
+});
+
+test('refresh filters unavailable choices without creating keys or choosing substitutes from the same group', async () => {
+  const expired = { ...textA, key_id: 3106 };
+  const f = await fixture({
+    textGroups, savedEnabled: [imageA, expired, textB, { group_id: 99, key_id: 991 }, { group_id: 27, create_key: true }],
+  });
+  f.send(ready);
+  await f.ack();
+  assertEnabled(f, { image: ['group-26'], text: ['text-group-32-key-3207'] });
+  assert.deepEqual(requests(f), [imageA, textB]);
+  assert.deepEqual(savedEnabled(f), [imageA, textB]);
+});
+
+test('a new Canvas document drops an unacknowledged multi-group update and keeps the confirmed pool', async () => {
+  const f = await fixture({ textGroups, savedEnabled: [imageA, imageB, textA] });
+  f.send(ready);
+  await f.ack();
+  f.send(openText);
+  await flush();
+  await f.guide.choose([imageA, textB, textA]);
+  const update = payload(f);
+  assertEnabled(f, { image: ['group-26'], text: ['text-group-32-key-3207', 'text-group-31-key-3107'] });
+  assert.deepEqual(savedEnabled(f), [imageA, imageB, textA]);
+  f.send(ready);
+  assertEnabled(f, { image: ['group-26', 'group-27'], text: ['text-group-31-key-3107'] });
+  assert.equal(payload(f).connections.some(c => c.id === 'text-group-32-key-3207'), false);
+  await f.ack({ requestId: update.requestId });
+  assert.equal(f.frame.hidden, true);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [imageA, imageB, textA]);
+});
+
+test('removing a secondary custom image key leaves the other image and text groups intact', async () => {
+  const custom = { group_id: CUSTOM_ID, key_id: boundKey(CUSTOM_ID) };
+  const f = await fixture({ custom: 'configured', textGroups, savedEnabled: [imageA, custom, textA, textB] });
+  f.send(ready);
+  await f.ack();
+  assertEnabled(f, { image: ['group-26', customId], text: ['text-group-31-key-3107', 'text-group-32-key-3207'] });
+  f.elements['#canvas-own-key'].onclick();
+  f.state.custom = 'available';
+  f.settings.at(-1).onSaved(false);
+  await flush();
+  f.send(ready);
+  assertEnabled(f, { image: ['group-26'], text: ['text-group-31-key-3107', 'text-group-32-key-3207'] });
+  assert.equal(payload(f).connections.some(c => c.id.startsWith('group-' + CUSTOM_ID)), false);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [imageA, textA, textB]);
+  assert.equal(connections(f).length, 4);
+});
+
+test('a lost create response is never replayed for another purpose or by recovery', async () => {
+  const shared = [{ id: 28, name: 'Shared', keys: [], bound_key_id: 0 }];
+  const f = await fixture({ saved: null, groups: shared, textGroups: shared,
+    connection: () => ({ ok: false, status: 503 }) });
+  const create = { group_id: 28, create_key: true };
+  await f.guide.choose([create, { ...create, media_type: 'text' }]);
+  assert.deepEqual(requests(f), [create]);
+  assert.equal(savedEnabled(f), null);
+  assert.equal(f.frame.frameSets, 0);
+  f.elements['#canvas-retry'].onclick();
+  await flush();
+  assert.deepEqual(requests(f), [create]);
+  assert.equal(f.guide.open, true);
+});
+
+test('a late text grant after child restart cannot overwrite previously confirmed images', async () => {
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  const f = await fixture({ textGroups, savedEnabled: [imageA, imageB], connection: ({ body }, config) =>
+    body.media_type === 'text' ? response.then(() => ({ ok: true, data: config(body.group_id, body.key_id, false, 'text') }))
+      : { ok: true, data: config(body.group_id, body.key_id) } });
+  f.send(ready);
+  await f.ack();
+  f.send(openText);
+  await flush();
+  const selecting = f.guide.choose([imageB, textA]);
+  await flush();
+  assert.deepEqual(requests(f).at(-1), textA);
+  f.send(ready);
+  finish();
+  await selecting;
+  await f.ack();
+  assertEnabled(f, { image: ['group-26', 'group-27'] });
+  assert.equal(payload(f).connections.some(c => c.id.startsWith('text-')), false);
+  assert.deepEqual(savedEnabled(f), [imageA, imageB]);
+  assert.equal(f.frame.hidden, false);
+});
+
+test('unchecking one group removes its models from the enabled list even when a previous task restores it', async () => {
+  const f = await fixture({ textGroups, savedEnabled: [imageA, imageB, textA] });
+  f.send(ready);
+  await f.ack();
+  f.send({ ...openText, mediaType: 'image' });
+  await flush();
+  await f.guide.choose([imageB, textA]);
+  assertEnabled(f, { image: ['group-27'], text: ['text-group-31-key-3107'] });
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [imageB, textA]);
+  assert.deepEqual(savedImage(f), { group: 27, key: boundKey(27) });
+  f.send({ type: 'sub2api:canvas-restore-connection', connectionId: 'group-26', requestId: crypto.randomUUID() });
+  await flush();
+  assert.deepEqual(requests(f).at(-1), { group_id: 26, restore_only: true });
+  assert.equal(payload(f).selectActive, false);
+  f.send(ready);
+  assertEnabled(f, { image: ['group-27'], text: ['text-group-31-key-3107'] });
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [imageB, textA]);
+});
+
+test('a temporary text catalog outage cannot replace or forget a previously acknowledged text key', async () => {
+  const previous = [imageA, textA];
+  const f = await fixture({ savedEnabled: previous, groupsResponse: () => ({ ok: true, data: {
+    user_id: 9, canvas_url: 'https://canvas.example/infinite/canvas', main_origin: 'https://main.example',
+    groups: [{ id: 26, name: 'Images' }], text_groups: [], text_groups_unavailable: true,
+  } }) });
+  f.send(ready);
+  assertEnabled(f, { image: ['group-26'] });
+  await f.ack();
+  assert.deepEqual(requests(f), [imageA]);
+  assert.deepEqual(savedEnabled(f), previous);
+  const recovered = await fixture({ savedEnabled: savedEnabled(f), textGroups });
+  recovered.send(ready);
+  assertEnabled(recovered, { image: ['group-26'], text: ['text-group-31-key-3107'] });
+  assert.deepEqual(requests(recovered), previous);
+});
+
+test('one purpose cannot enable conflicting keys or smuggle a key creation alongside an existing key', async () => {
+  for (const invalid of [
+    [textA, { ...textA, key_id: 3108 }],
+    [textA, { ...textB, create_key: true }],
+    [textA, { ...textB, restore_only: true }],
+    [textA, { ...textB, media_type: 'audio' }],
+  ]) {
+    const f = await fixture({ saved: null, textGroups });
+    await f.guide.choose(invalid);
+    assert.deepEqual(requests(f), []);
+    assert.equal(f.frame.frameSets, 0);
+    assert.equal(savedEnabled(f), null);
+  }
+});
+
+test('a response for another key cannot partially publish a changed pool', async () => {
+  const f = await fixture({ textGroups, connection: ({ body }, config) =>
+    ({ ok: true, data: config(body.group_id, body.media_type === 'text' ? 3108 : body.key_id, false, body.media_type) }) });
+  f.send(ready);
+  await f.ack();
+  const original = payload(f);
+  f.send(openText);
+  await flush();
+  await f.guide.choose([imageB, textA]);
+  assert.deepEqual(requests(f).at(-1), textA);
+  assert.equal(payload(f), original);
+  assert.deepEqual(savedEnabled(f), [imageA]);
+  f.send(ready);
+  assertEnabled(f, { image: ['group-26'] });
+  assert.equal(payload(f).connections.length, 1);
+  await f.ack();
+  assert.equal(f.frame.hidden, false);
+});
+
+test('catalog failure during text authorization preserves the saved choice and connected image', async () => {
+  const f = await fixture({ savedEnabled: [imageA, textA], textGroups, connection: ({ body }, config) =>
+    body.media_type === 'text' ? { ok: false, status: 503, data: { error: 'canvas_text_catalog_unavailable' } }
+      : { ok: true, data: config(body.group_id, body.key_id) } });
+  f.send(ready);
+  await f.ack();
+  assertEnabled(f, { image: ['group-26'] });
+  assert.deepEqual(savedEnabled(f), [imageA, textA]);
+  assert.deepEqual(requests(f), [imageA, textA]);
+});
+
+test('a partial multi-group create reopens the guide without replaying a write', async () => {
+  const empty = [26, 27].map(id => ({ id, name: 'Group ' + id, keys: [], bound_key_id: 0 }));
+  const f = await fixture({ saved: null, groups: empty, connection: ({ body }, config) =>
+    body.group_id === 27 ? { ok: false, status: 503 } : { ok: true, data: config(body.group_id) } });
+  const choices = empty.map(group => ({ group_id: group.id, create_key: true }));
+  await f.guide.choose(choices);
+  await flush();
+  assert.deepEqual(requests(f), choices);
+  assert.equal(f.guide.open, true);
+  assert.match(f.guide.view.reason, /已创建 1 把密钥/);
+  assert.equal(f.frame.frameSets, 0);
+  assert.equal(savedEnabled(f), null);
 });

@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	errCanvasTextCatalogUnavailable        = errors.New("canvas_text_catalog_unavailable")
 	errStudioKeyListUnavailable            = errors.New("studio_key_list_unavailable")
 	errStudioExistingKeyAvailable          = errors.New("studio_existing_key_available")
 	errStudioKeyCreationBlocked            = errors.New("studio_key_creation_blocked")
@@ -125,17 +126,22 @@ func (s *Server) studioVisitKeys(r *http.Request, groupID int64, visit func(stud
 func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 	user := r.Context().Value(identityKey{}).(Identity)
 	canvas := r.URL.Path == "/api/canvas/guide"
-	images, videos, ordered, err := s.studioCatalogs(r, canvas)
+	scope := "image"
+	if canvas {
+		scope = "canvas"
+	}
+	catalogs, err := s.studioCatalogs(r, scope)
 	if err != nil {
 		apiError(w, err)
 		return
 	}
-	// Read keys once even if a group is on both lists. The combined slice
+	images, videos, texts := catalogs.images, catalogs.videos, catalogs.texts
+	// Read keys once even if a group is on several lists. The combined slice
 	// is fully built before we collect pointers to its entries.
 	st := s.Studio
-	guide := make([]studioGuideGroup, 0, len(images.Groups)+len(videos.Groups))
+	guide := make([]studioGuideGroup, 0, len(images.Groups)+len(videos.Groups)+len(texts.Groups))
 	st.mu.Lock()
-	for _, catalog := range []studioCatalog{images, videos} {
+	for _, catalog := range []studioCatalog{images, videos, texts} {
 		for _, group := range catalog.Groups {
 			binding := st.bindings[studioBindingIndex(user.ID, group.ID)]
 			guide = append(guide, studioGuideGroup{
@@ -201,12 +207,17 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	out := map[string]any{
-		"user_id": user.ID, "groups": guide[:len(images.Groups)], "custom": custom, "display_ordered": ordered,
+		"user_id": user.ID, "groups": guide[:len(images.Groups)], "custom": custom, "display_ordered": catalogs.ordered,
 		"studio_url": s.StudioURL, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin,
 		"viewer": studioViewer(user), "can_manage": user.Role == "admin", "manage_id": studioManageID,
 	}
 	if canvas {
-		out["video_groups"] = guide[len(images.Groups):]
+		end := len(images.Groups) + len(videos.Groups)
+		out["video_groups"] = guide[len(images.Groups):end]
+		out["text_groups"] = guide[end:]
+		if catalogs.textUnavailable {
+			out["text_groups_unavailable"] = true
+		}
 	}
 	jsonResponse(w, 200, out)
 }
@@ -214,10 +225,10 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 func (s *Server) studioPersonalConnection(r *http.Request, in studioConnectionRequest) (studioKey, string, error) {
 	user := r.Context().Value(identityKey{}).(Identity)
 	var key studioKey
-	if err := s.mainAPI(r, http.MethodGet, "/api/v1/keys/"+strconv.FormatInt(in.KeyID, 10), nil, "", &key); err != nil {
+	if err := s.mainAPI(r, http.MethodGet, "/api/v1/keys/"+strconv.FormatInt(int64(in.KeyID), 10), nil, "", &key); err != nil {
 		return studioKey{}, "", err
 	}
-	if key.ID != in.KeyID || !key.studioDirect(user.ID, in.GroupID, time.Now(), in.RestoreOnly) {
+	if key.ID != int64(in.KeyID) || !key.studioDirect(user.ID, in.GroupID, time.Now(), in.RestoreOnly) {
 		return studioKey{}, "", ErrCredential
 	}
 
@@ -239,6 +250,9 @@ func studioConnectionError(w http.ResponseWriter, err error, in studioConnection
 	code := "studio_authorization_unavailable"
 	message := "连接暂时无法确认。请稍后重试，或在主站 API 密钥页面核对授权。"
 	switch {
+	case errors.Is(err, errCanvasTextCatalogUnavailable):
+		code = errCanvasTextCatalogUnavailable.Error()
+		message = "暂时读不到主站的文本模型，请刷新列表后再试。"
 	case errors.Is(err, errStudioKeyListUnavailable):
 		code = errStudioKeyListUnavailable.Error()
 		message = "暂时读不到你的 API 密钥，请重试。"

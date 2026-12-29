@@ -17,13 +17,14 @@ import (
 )
 
 type StudioGroup struct {
-	IsExclusive bool   `json:"is_exclusive"`
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Platform    string `json:"platform"`
-	Status      string `json:"status"`
-	AllowImages bool   `json:"allow_image_generation"`
+	IsExclusive    bool   `json:"is_exclusive"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	Platform       string `json:"platform"`
+	Status         string `json:"status"`
+	AllowImages    bool   `json:"allow_image_generation"`
+	ClaudeCodeOnly bool   `json:"claude_code_only,omitempty"`
 }
 type StudioCapability struct {
 	DisplayName string   `json:"-"`
@@ -175,16 +176,24 @@ func OpenStudio(dir, origin string, capabilities []StudioCapability, mediaEngine
 }
 
 // Each list has its own capability for a group. A single ordinary key may
-// be eligible in both lists, but each protocol has its own connection ID.
+// be eligible in several lists, but each protocol has its own connection ID.
 type studioCatalog struct {
 	Groups []StudioGroup
 	ByID   map[int64]StudioCapability
 }
 
-func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, studioCatalog, bool, error) {
+type studioCatalogSet struct {
+	images, videos, texts    studioCatalog
+	ordered, textUnavailable bool
+}
+
+// A connection only looks up its requested media type. Studio never needs
+// the per-user text catalog, nor do the Canvas session heartbeat or video calls.
+func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet, error) {
+	canvas := scope == "canvas"
 	var available []StudioGroup
 	if err := s.mainAPI(r, http.MethodGet, "/api/v1/groups/available", nil, "", &available); err != nil {
-		return studioCatalog{}, studioCatalog{}, false, err
+		return studioCatalogSet{}, err
 	}
 	st := s.Studio
 	st.mu.Lock()
@@ -196,7 +205,7 @@ func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, st
 		if g.Status != "active" {
 			continue
 		}
-		if g.AllowImages {
+		if (canvas || scope == "image") && g.AllowImages {
 			for _, c := range capabilities {
 				if c.GroupID != g.ID {
 					continue
@@ -218,7 +227,7 @@ func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, st
 				break
 			}
 		}
-		if canvas && st.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages) {
+		if (canvas || scope == "video") && st.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages) {
 			for _, v := range state.VideoGroups {
 				if v.GroupID == g.ID {
 					videos.Groups = append(videos.Groups, g)
@@ -229,29 +238,52 @@ func (s *Server) studioCatalogs(r *http.Request, canvas bool) (studioCatalog, st
 		}
 	}
 	state.applyDisplay(images.Groups)
-	if canvas {
-		state.applyDisplay(videos.Groups)
+	state.applyDisplay(videos.Groups)
+	result := studioCatalogSet{images: images, videos: videos, ordered: len(state.DisplayOrder) > 0}
+	heartbeat := r.URL.Path == "/api/canvas/groups" && r.URL.Query().Get("session_check") == "1"
+	if scope == "text" || canvas && !heartbeat {
+		texts, err := s.canvasTextCatalog(r, available, canvas)
+		if err != nil && !canvas {
+			return studioCatalogSet{}, errCanvasTextCatalogUnavailable
+		}
+		state.applyDisplay(texts.Groups)
+		result.texts, result.textUnavailable = texts, err != nil
 	}
-	return images, videos, len(state.DisplayOrder) > 0, nil
+	return result, nil
+}
+
+// An omitted key is the legacy group binding. An explicitly invalid key
+// must not silently pick the current binding or trigger legacy creation.
+type studioRequestKeyID int64
+
+func (id *studioRequestKeyID) UnmarshalJSON(data []byte) error {
+	value, err := strconv.ParseInt(string(data), 10, 64)
+	if err != nil || value <= 0 || value > 1<<53-1 {
+		return ErrCredential
+	}
+	*id = studioRequestKeyID(value)
+	return nil
 }
 
 type studioConnectionRequest struct {
-	GroupID     int64  `json:"group_id"`
-	KeyID       int64  `json:"key_id"`
-	CreateKey   bool   `json:"create_key"`
-	RestoreOnly bool   `json:"restore_only"`
-	MediaType   string `json:"media_type"`
+	GroupID     int64              `json:"group_id"`
+	KeyID       studioRequestKeyID `json:"key_id"`
+	CreateKey   bool               `json:"create_key"`
+	RestoreOnly bool               `json:"restore_only"`
+	MediaType   string             `json:"media_type"`
 }
 
 func (s *Server) studioRegisteredCapability(r *http.Request, in studioConnectionRequest) (StudioCapability, error) {
-	video := in.MediaType == "video"
-	images, videos, _, err := s.studioCatalogs(r, video)
+	catalogs, err := s.studioCatalogs(r, in.MediaType)
 	if err != nil {
 		return StudioCapability{}, err
 	}
-	media := images
-	if video {
-		media = videos
+	media := catalogs.images
+	switch in.MediaType {
+	case "video":
+		media = catalogs.videos
+	case "text":
+		media = catalogs.texts
 	}
 	if capability, ok := media.ByID[in.GroupID]; ok {
 		return capability, nil
@@ -372,8 +404,11 @@ func (s *Server) studioConnection(r *http.Request, capability StudioCapability, 
 			Name string `json:"name"`
 		}
 		name := studioKeyDisplayName(capability.DisplayName)
-		if in.MediaType == "video" {
+		switch in.MediaType {
+		case "video":
 			name = studioNamedKey("视频 · ", capability.DisplayName)
+		case "text":
+			name = studioNamedKey("文本 · ", capability.DisplayName)
 		}
 		err := s.mainAPI(r, http.MethodPatch, "/api/v1/keys/"+strconv.FormatInt(key.ID, 10)+"/name", map[string]any{"name": name, "expected_name": key.Name, "expected_group_id": groupID}, "", &renamed)
 		if err == nil && renamed.ID == key.ID && renamed.Name == html.EscapeString(name) {
@@ -409,13 +444,13 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /api/studio/groups", func(w http.ResponseWriter, r *http.Request) {
-		images, _, _, e := s.studioCatalogs(r, false)
+		catalogs, e := s.studioCatalogs(r, "image")
 		if e != nil {
 			apiError(w, e)
 			return
 		}
 		user := r.Context().Value(identityKey{}).(Identity)
-		jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": images.Groups, "studio_url": s.StudioURL, "main_origin": s.SubOrigin, "viewer": studioViewer(user), "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin", "manage_id": studioManageID})
+		jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": catalogs.images.Groups, "studio_url": s.StudioURL, "main_origin": s.SubOrigin, "viewer": studioViewer(user), "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin", "manage_id": studioManageID})
 	})
 	mux.HandleFunc("GET /api/studio/guide", s.studioGuide)
 	connection := func(w http.ResponseWriter, r *http.Request) {
@@ -427,12 +462,13 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		if in.MediaType == "" {
 			in.MediaType = "image"
 		}
-		video := in.MediaType == "video"
-		// Only legacy image requests can omit both fields. A Canvas video
-		// always needs the selected key or an explicit creation action.
-		if (in.MediaType != "image" && !video) || video && (r.URL.Path != "/api/canvas/connection" || in.GroupID >= studioReservedGroupID || in.KeyID == 0 && !in.CreateKey) ||
-			in.GroupID < 1 || in.KeyID < 0 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
-			in.GroupID == studioCustomGroupID && (in.KeyID > 0 || in.CreateKey) {
+		canvas := r.URL.Path == "/api/canvas/connection"
+		canvasOnly := in.MediaType == "video" || in.MediaType == "text"
+		// Only legacy image requests can omit both fields. A Canvas text or
+		// video request always needs a chosen key or explicit creation action.
+		if (in.MediaType != "image" && !canvasOnly) || canvasOnly && (!canvas || in.GroupID >= studioReservedGroupID || in.KeyID == 0 && !in.CreateKey) ||
+			in.GroupID < 1 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
+			in.GroupID == studioCustomGroupID && (in.CreateKey || !canvas && in.KeyID > 0) {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_studio_connection"})
 			return
 		}
@@ -448,7 +484,10 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		if in.GroupID == studioCustomGroupID {
 			// The user's own key: nothing is created here, so a restore and a
 			// first connection read the same saved binding.
-			key, c, apiOrigin, basePath, task, e = s.studioCustomConnection(r, r.URL.Path == "/api/canvas/connection")
+			key, c, apiOrigin, basePath, task, e = s.studioCustomConnection(r, canvas, int64(in.KeyID))
+			if e == nil && in.KeyID > 0 {
+				connectionID = fmt.Sprintf("group-%d-key-%d", in.GroupID, key.ID)
+			}
 			if errors.Is(e, errStudioCustomNone) {
 				jsonResponse(w, 403, map[string]string{"error": "existing_authorization_required"})
 				return
@@ -472,8 +511,8 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 			studioConnectionError(w, e, in)
 			return
 		}
-		if video {
-			connectionID = fmt.Sprintf("video-group-%d-key-%d", in.GroupID, key.ID)
+		if canvasOnly {
+			connectionID = fmt.Sprintf("%s-group-%d-key-%d", in.MediaType, in.GroupID, key.ID)
 		}
 		models := []map[string]any{}
 		for i, m := range c.Models {
@@ -488,7 +527,7 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		payload["selectActive"] = !in.RestoreOnly
 		payload["authorizationName"] = key.displayName()
 		payload["authorizationKeyId"] = key.ID
-		if r.URL.Path == "/api/canvas/connection" {
+		if canvas {
 			payload["surface"] = "media"
 			payload["user_id"] = r.Context().Value(identityKey{}).(Identity).ID
 			payload["main_origin"] = s.SubOrigin
@@ -503,13 +542,20 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("PUT /api/studio/admin/video-groups", s.saveCanvasVideoGroups)
 		mux.HandleFunc("POST /api/canvas/connection", connection)
 		mux.HandleFunc("GET /api/canvas/groups", func(w http.ResponseWriter, r *http.Request) {
-			images, videos, _, e := s.studioCatalogs(r, true)
+			catalogs, e := s.studioCatalogs(r, "canvas")
 			if e != nil {
 				apiError(w, e)
 				return
 			}
 			user := r.Context().Value(identityKey{}).(Identity)
-			jsonResponse(w, 200, map[string]any{"user_id": user.ID, "groups": images.Groups, "video_groups": videos.Groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"})
+			out := map[string]any{"user_id": user.ID, "groups": catalogs.images.Groups, "video_groups": catalogs.videos.Groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"}
+			if catalogs.texts.Groups != nil {
+				out["text_groups"] = catalogs.texts.Groups
+			}
+			if catalogs.textUnavailable {
+				out["text_groups_unavailable"] = true
+			}
+			jsonResponse(w, 200, out)
 		})
 		mux.HandleFunc("GET /canvas", func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, webFiles, "web/canvas.html") })
 	}
@@ -552,9 +598,11 @@ func (s *StudioService) save(index string, binding StudioBinding) error {
 	return e
 }
 
-// studioTask is the request contract of a registered group: native Gemini
-// answers in the same request, every other protocol submits a task and polls.
+// studioTask declares the native endpoint and result contract for each protocol.
 func studioTask(engine, protocol string) map[string]any {
+	if protocol == "openai_text" {
+		return map[string]any{"engine": engine, "modes": []string{"stream"}, "createPath": "/v1/responses", "streamPath": "/v1/responses", "resultKind": "text"}
+	}
 	if protocol == "grok_video" {
 		return map[string]any{"engine": engine, "modes": []string{"async"}, "createPath": "/v1/videos", "statusPathTemplate": "/v1/videos/{id}", "resultKind": "video"}
 	}

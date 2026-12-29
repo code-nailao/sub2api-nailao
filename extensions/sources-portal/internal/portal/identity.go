@@ -53,7 +53,7 @@ func (s *Server) leaseMainAPI() (string, *http.Client, func()) {
 // never follow redirects, and forwarded client IP is accepted only from configured proxy peers.
 func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempotency string, target any) error {
 	u, parseErr := url.Parse(path)
-	allowed := parseErr == nil && !u.IsAbs() && u.Host == "" && u.Fragment == "" && ((method == http.MethodPost && path == walletSourceDeletionPath) || managedWalletPath(method, path) || (method == "GET" && (balanceIdentityPath(u) || studioRegistryReadPath(u) || u.Path == "/api/v1/auth/me" || u.Path == "/api/v1/groups/available" || u.Path == "/api/v1/keys" || mainKeyPath.MatchString(u.Path))) || (method == "POST" && u.Path == "/api/v1/keys") || (method == "PUT" && mainKeyPath.MatchString(u.Path)) || (method == http.MethodPatch && u.RawPath == "" && u.RawQuery == "" && mainKeyNamePath.MatchString(u.Path)))
+	allowed := parseErr == nil && !u.IsAbs() && u.Host == "" && u.Fragment == "" && ((method == http.MethodPost && path == walletSourceDeletionPath) || managedWalletPath(method, path) || (method == "GET" && (balanceIdentityPath(u) || studioRegistryReadPath(u) || u.Path == "/api/v1/auth/me" || u.Path == "/api/v1/groups/available" || path == mainCanvasModelsPath || u.Path == "/api/v1/keys" || mainKeyPath.MatchString(u.Path))) || (method == "POST" && u.Path == "/api/v1/keys") || (method == "PUT" && mainKeyPath.MatchString(u.Path)) || (method == http.MethodPatch && u.RawPath == "" && u.RawQuery == "" && mainKeyNamePath.MatchString(u.Path)))
 	if !allowed {
 		return ErrCredential
 	}
