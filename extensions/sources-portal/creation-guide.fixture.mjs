@@ -56,8 +56,10 @@ export function guideFixture(context) {
   let actions;
   const guide = {
     open: false,
-    show(data, options, view) { Object.assign(this, { open: true, data, options, view }); },
-    close() { this.open = false; },
+    prepare() { this.open = this.pending = true; },
+    cancel() { actions.cancel?.(); this.close(); },
+    show(data, options, view) { Object.assign(this, { open: true, pending: false, data, options, view }); },
+    close() { this.open = this.pending = false; },
     choose(body) {
       assert.ok(this.open, 'The picker must be open to confirm a connection');
       this.close();

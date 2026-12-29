@@ -601,3 +601,33 @@ test('unknown platforms use a safe local fallback and cannot add markup or contr
     window.close();
   }
 });
+
+test('one Canvas modal hosts the pending and ready states, while a stale exit cannot close its replacement', async () => {
+  const { window, picker, get, selected } = await openGuide([group(1)], { surface: 'canvas' });
+  picker.close();
+  picker.prepare();
+  const first = get('dialog');
+  assert.equal(first.querySelector('.guide-wait').hidden, true);
+  assert.equal(first.hasAttribute('data-pending'), true);
+  const show = () => picker.show({}, { groups: [group(2)] }, { switching: true });
+  show();
+  assert.equal(get('dialog'), first);
+  assert.equal(first.hasAttribute('data-pending'), false);
+  assert.equal(get('.guide-wait'), null);
+  let finish;
+  const finished = new Promise(resolve => { finish = resolve; });
+  first.getAnimations = () => [{ transitionProperty: 'opacity', finished }];
+  get('.guide-close').click();
+  assert.equal(first.inert, true);
+  assert.equal(first.hasAttribute('data-closing'), true);
+  show();
+  const second = get('dialog');
+  assert.notEqual(second, first);
+  finish();
+  await finished;
+  assert.equal(get('dialog'), second);
+  window.dispatchEvent(new window.Event('sources:locked'));
+  assert.equal(get('dialog'), null);
+  assert.deepEqual(selected, []);
+  window.close();
+});

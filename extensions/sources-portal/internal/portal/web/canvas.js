@@ -79,6 +79,7 @@ function rememberEnabled(config) {
 
 const guide = creationGuide("canvas", {
   choose: chooseConnection,
+  cancel: () => { pickerRead = null; },
   custom: openCustomConnectionSettings,
   manage: openManagement,
   lock: () => document.querySelector("#lock").onclick(),
@@ -101,7 +102,11 @@ async function openPicker(reason = "", preferredId, mediaType) {
   const isCurrent = () => !locked && read === pickerRead && read();
   try {
     const [data, picks] = await Promise.all([api("/api/canvas/guide", undefined, isCurrent), recommendedGroups()]);
-    if (!isCurrent() || data.user_id !== catalog.user_id) return;
+    if (!isCurrent()) return;
+    if (data.user_id !== catalog.user_id) {
+      lock("主站账号已变更，请重新进入画布。");
+      return;
+    }
     catalog = data;
     renderGroups(data, select.value);
     showPicker(data, picks, reason, preferredId, mediaType);
@@ -109,6 +114,8 @@ async function openPicker(reason = "", preferredId, mediaType) {
     if (!isCurrent()) return;
     guide.close();
     recover(error.message);
+  } finally {
+    if (read === pickerRead) pickerRead = null;
   }
 }
 async function chooseConnection(body, restoring = false) {
@@ -262,6 +269,7 @@ function canvasReady() {
     return;
   }
   rounds.restart();
+  if (pickerRead) guide.close();
   clearInterval(sendTimer);
   restores.clear();
   const pending = confirmedConfiguration ?? (ack ? null : configuration);
@@ -316,6 +324,7 @@ window.addEventListener("message", async (event) => {
   if (locked || event.source !== frame.contentWindow || event.origin !== studioURL?.origin || !configuration) return;
   if (data?.type === "sub2api:open-creation-guide" && data.version === 1 && ack && !connecting && !guide.open) {
     if (data.mediaType !== undefined && !kinds.includes(data.mediaType)) return;
+    guide.prepare();
     void openPicker("", undefined, data.mediaType || "image");
     return;
   }

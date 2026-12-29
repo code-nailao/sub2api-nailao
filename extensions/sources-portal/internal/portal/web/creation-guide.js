@@ -367,18 +367,56 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
 export function creationGuide(surface, actions) {
   const canvas = surface === "canvas";
   const title = canvas ? "无限画布" : "图片工作台";
-  let dialog;
+  let dialog, waitTimer;
   function close() {
+    clearTimeout(waitTimer);
     if (!dialog) return;
     dialog.close();
     dialog.remove();
     dialog = null;
   }
-  window.addEventListener("sources:locked", close);
-  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, textOptions, selectedChoices = [] } = {}) {
-    close();
+  // Keep the native modal in the top layer until the exit finishes. Account
+  // changes, replacement and errors still tear down the old view immediately.
+  function dismiss() {
+    const current = dialog;
+    if (!current || current.hasAttribute("data-closing")) return;
+    clearTimeout(waitTimer);
+    actions.cancel?.();
+    current.setAttribute("data-closing", "");
+    current.inert = true;
+    const exit = current.getAnimations?.().find(animation => animation.transitionProperty === "opacity");
+    if (!exit) return close();
+    const finish = () => { if (dialog === current) close(); };
+    exit.finished.then(finish, finish);
+  }
+  // Show the backdrop as soon as a trusted menu opens. The small loading
+  // indicator only becomes visible if fetching the catalog takes a while.
+  function prepare() {
+    if (dialog) return;
     dialog = document.createElement("dialog");
     dialog.className = "creation-guide";
+    dialog.dataset.mode = "switch";
+    dialog.setAttribute("data-pending", "");
+    dialog.setAttribute("aria-label", "正在读取画布分组");
+    dialog.innerHTML = `<div class="guide-wait" hidden><span role="status">正在读取分组…</span><button type="button" class="guide-link">取消</button></div>`;
+    const wait = dialog.querySelector(".guide-wait");
+    waitTimer = setTimeout(() => { wait.hidden = false; }, 240);
+    dialog.querySelector("button").onclick = dismiss;
+    dialog.oncancel = event => { event.preventDefault(); dismiss(); };
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  window.addEventListener("sources:locked", close);
+  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, textOptions, selectedChoices = [] } = {}) {
+    clearTimeout(waitTimer);
+    const reuse = canvas && switching && dialog?.open && !dialog.hasAttribute("data-closing");
+    if (!reuse) {
+      close();
+      dialog = document.createElement("dialog");
+    }
+    dialog.className = "creation-guide";
+    dialog.removeAttribute("data-pending");
+    dialog.removeAttribute("aria-label");
     dialog.setAttribute("aria-labelledby", "guide-title");
     dialog.dataset.mode = switching ? "switch" : "start";
     const compact = canvas || options.groups.length >= 4;
@@ -434,12 +472,12 @@ export function creationGuide(surface, actions) {
     if (switching) find(".guide-intro").textContent = "切换分组或密钥不会影响已经提交的任务。";
     if (compact && !switching) find(".guide-intro").textContent = `进入${title}后选模型，分组可随时切换。`;
     const note = find(".guide-note");
-    const dismiss = find(".guide-close");
-    dismiss.hidden = !switching;
-    dismiss.onclick = close;
+    const cancel = find(".guide-close");
+    cancel.hidden = !switching;
+    cancel.onclick = canvas ? dismiss : close;
     dialog.oncancel = event => {
       event.preventDefault();
-      if (switching) close();
+      if (switching) cancel.onclick();
     };
     const list = find(".guide-options"), select = find("#guide-key"), next = find(".guide-go");
     const count = document.createElement("span");
@@ -543,11 +581,14 @@ export function creationGuide(surface, actions) {
       label.querySelector(".guide-description").textContent = group.description?.trim() || "";
       list.append(label);
     }
-    document.body.append(dialog);
-    dialog.showModal();
+    if (reuse) find("#guide-title").focus({ preventScroll: true });
+    else {
+      document.body.append(dialog);
+      dialog.showModal();
+    }
     list.querySelector("input:checked")?.closest("label").scrollIntoView({ block: "nearest" });
   }
-  return { show, close, get open() { return !!dialog; },
+  return { show, prepare, close, get open() { return !!dialog; },
     get mediaType() { return dialog?.querySelector('[data-media][aria-pressed="true"]')?.dataset.media || "image"; } };
 }
 

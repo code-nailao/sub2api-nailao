@@ -956,3 +956,40 @@ test('a partial multi-group create reopens the guide without replaying a write',
   assert.equal(f.frame.frameSets, 0);
   assert.equal(savedEnabled(f), null);
 });
+
+test('an immediate group dialog can be dismissed before the live catalog arrives', async () => {
+  const f = await fixture();
+  f.send(ready);
+  await f.ack();
+  const initial = requests(f);
+  const message = { type: 'sub2api:open-creation-guide', version: 1, mediaType: 'image' };
+  f.send(message);
+  assert.equal(f.guide.pending, true);
+  const reads = f.calls.length;
+  f.send(message);
+  assert.equal(f.calls.length, reads);
+  f.guide.cancel();
+  await flush();
+  assert.equal(f.guide.open, false);
+  assert.equal(f.frame.hidden, false);
+  assert.equal(f.document.body.dataset.state, 'ready');
+  f.send(message);
+  await flush();
+  assert.equal(f.guide.pending, false);
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.view.mediaType, 'image');
+  assert.deepEqual(requests(f), initial);
+});
+
+test('a child restart dismisses a pending dialog and ignores its late metadata', async () => {
+  const f = await fixture();
+  f.send(ready);
+  await f.ack();
+  f.send(openText);
+  assert.equal(f.guide.pending, true);
+  f.send(ready);
+  await f.ack();
+  assert.equal(f.guide.open, false);
+  assert.equal(f.frame.hidden, false);
+  assert.equal(requests(f).length, 1);
+});
