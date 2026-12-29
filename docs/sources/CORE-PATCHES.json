@@ -21323,8 +21323,8 @@
         "usdt_recharge_reference",
         "usdt_transfer_notice"
       ],
-      "sha256": "1cff8f66eb1c3b148d7b96e4925e4a93490161c9f378e8fba59d39b8c7e4a01f",
-      "reason": "Checks active, unambiguous reference pricing and exposes only the public sample and checkout timeout. Coalesces reads with bounded lifetime and failure backoff. Validate the text template and include it with the latest configured timeout independently of the cached rate."
+      "sha256": "b79a529fee96228d70ae4c507a0b9a93d83e17d1a8096418095b1388ab851f81",
+      "reason": "Checks active, unambiguous reference pricing and exposes only the public sample and checkout timeout. Coalesces reads with bounded lifetime and failure backoff. Validate the text template and include it with the latest configured timeout independently of the cached rate. Check the coalesced response type before use."
     },
     {
       "path": "backend/internal/service/sources_payment_usdt_reference_test.go",

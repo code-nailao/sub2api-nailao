@@ -75,7 +75,14 @@ func (c *usdtReferenceCache) read(ctx context.Context, fetch usdtReferenceFetch)
 	case <-ctx.Done():
 		return usdtObservation{}, ctx.Err()
 	case r := <-result:
-		return r.Val.(usdtObservation), nil
+		if r.Err != nil {
+			return usdtObservation{}, r.Err
+		}
+		observation, ok := r.Val.(usdtObservation)
+		if !ok {
+			return usdtObservation{}, infraerrors.ServiceUnavailable("USDT_REFERENCE_UNAVAILABLE", "reference rate unavailable")
+		}
+		return observation, nil
 	}
 }
 
