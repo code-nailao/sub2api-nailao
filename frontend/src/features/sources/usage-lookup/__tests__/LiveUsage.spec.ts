@@ -97,12 +97,22 @@ describe('history and live identity', () => {
     expect(outstandingRows([personal], [usage], false, 8, false)).toEqual([personal])
   })
 
-  it('does not collapse ambiguous, partial, diagnostic, or differently namespaced IDs', () => {
+  it.each(['client', 'billing', 'diagnostic', 'upstream', 'message', 'attempt'] as const)(
+    'does not use the search source %s to decide whether a full billing identity has posted', request_match => {
+      const row = { ...usage, request_match }
+      expect(outstandingRows([settling], [row], true, 4, false)).toEqual([])
+      expect(outstandingRows([event, settling], [row], true, 4, false)).toHaveLength(2)
+      const other = { ...row, request_id: 'fixture-A', upstream_request_id: event.request_id }
+      expect(outstandingRows([settling], [other], true, 4, false)).toEqual([settling])
+    },
+  )
+
+  it('does not collapse ambiguous, partial, or differently namespaced IDs', () => {
     const twins = [settling, { ...settling, live_id: 'second' }]
     expect(outstandingRows(twins, [usage], true, 4, false)).toEqual(twins)
     for (const history of [
       [usage, { ...usage, id: 2 }], [{ ...usage, account_id: 6 }], [{ ...usage, request_id: 'fixture-A' }],
-      [{ ...usage, created_at: '2001-02-03T11:59:00Z' }], [{ ...usage, request_match: 'diagnostic' as const }],
+      [{ ...usage, created_at: '2001-02-03T11:59:00Z' }],
       [{ ...usage, request_id: 'other', upstream_request_id: event.request_id }],
     ]) {
       expect(outstandingRows([settling], history, true, 4, false)).toEqual([settling])
@@ -243,6 +253,29 @@ describe('live panel', () => {
     await vi.advanceTimersByTimeAsync(60000)
     expect(read).toHaveBeenCalledTimes(4)
     expect(view.find(liveRow).exists()).toBe(false)
+  })
+
+  it.each(['zh', 'en'])('distinguishes a truncated empty search, an unavailable cache and a confirmed empty snapshot in %s', async locale => {
+    read.mockResolvedValueOnce({ ...snapshot, items: [], truncated: true })
+      .mockResolvedValueOnce({ ...snapshot, available: false, items: [], truncated: true })
+      .mockResolvedValueOnce({ ...snapshot, items: [] })
+    const view = render()
+    view.vm.$i18n.locale = locale
+    await view.setProps({ params: { ...query, request_id: 'fixture-A' } })
+    await show()
+    const empty = locale === 'zh' ? '暂无进行中的请求' : 'No requests in progress'
+    const limited = locale === 'zh' ? '实时请求覆盖不完整' : 'Live coverage is limited'
+    expect(view.text()).toContain(limited)
+    expect(view.text()).not.toContain(empty)
+    await view.get(pause).trigger('click')
+    expect(view.text()).toContain(limited)
+    await view.get(pause).trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(view.text()).toContain(locale === 'zh' ? '实时请求暂不可用' : 'Live requests unavailable')
+    expect(view.text()).not.toContain(empty)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(view.text()).toContain(empty)
   })
 
   it('keeps failures local, backs off and never treats missing cache data as completed usage', async () => {

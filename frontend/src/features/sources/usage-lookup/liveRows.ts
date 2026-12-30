@@ -44,17 +44,23 @@ export function outstandingRows(
       ? JSON.stringify([user, apiKey, id]) : undefined
   const pending = new Map<string, number>()
   const posted = new Map<string, UsageLog | null>()
+  const uncertain = new Set<string>()
   const keys = items.map(item => key(admin ? item.user_id : viewer, item.api_key_id, item.request_id))
-  for (const k of keys) if (k) pending.set(k, (pending.get(k) ?? 0) + 1)
+  keys.forEach((k, i) => {
+    const id = items[i].request_id
+    if (k) pending.set(k, (pending.get(k) ?? 0) + 1)
+    else if (id) uncertain.add(id)
+  })
   for (const row of history) {
     const k = key(row.user_id, row.api_key_id, row.request_id)
     if (k) posted.set(k, posted.has(k) ? null : row)
+    else if (row.request_id) uncertain.add(row.request_id)
   }
   return items.filter((item, index) => {
     const k = keys[index]
     if (item.stage !== 'settling' || !k || pending.get(k) !== 1) return true
     const row = posted.get(k)
-    if (!row || (row.request_match && row.request_match !== 'billing' && row.request_match !== 'row')) return true
+    if (!row || uncertain.has(row.request_id)) return true
     if (item.account_id != null && row.account_id != null && item.account_id !== row.account_id) return true
     // A reused ID from an older call must never hide a new one.
     return !(Date.parse(row.created_at) >= Date.parse(item.started_at))

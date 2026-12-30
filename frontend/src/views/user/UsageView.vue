@@ -187,7 +187,7 @@
                 </button>
               </div>
             </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting || rangeInvalid || loading || !!listError" :aria-busy="exporting" class="btn btn-primary col-span-full">
+            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting || rangeInvalid || loading || !!listError || matchBlocked" :aria-busy="exporting" class="btn btn-primary col-span-full">
               <Icon name="download" size="sm" aria-hidden="true" />
               {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
             </button>
@@ -195,6 +195,10 @@
         </div>
         <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 break-all text-xs text-muted">
           {{ lookupText('filtered', { mode: lookupText(applied.startsWith('^') ? 'prefix' : 'exact'), id: applied.replace(/^\^/, '') }) }}
+        </p>
+        <p v-if="activeTab === 'usage' && exactLookup && matchWarning" role="alert" class="mt-2 text-sm text-amber-700 dark:text-amber-300">
+          {{ lookupText(matchWarning) }}
+          <button type="button" class="ml-1 rounded text-primary hover:underline" :disabled="loading || exporting" @click="reloadDetails">{{ lookupText('retry') }}</button>
         </p>
       </div>
 
@@ -212,7 +216,7 @@
           v-if="!rangeInvalid"
           v-model:paused="livePaused"
           :params="liveParams"
-          :history="usageLogs"
+          :history="matchBlocked || (exactLookup && pagination.total > usageLogs.length) ? [] : usageLogs"
           :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
           :read="(params, options) => usageAPI.inflight(params, options)"
           :read-page="signal => usageAPI.query(liveParams, { signal })"
@@ -220,7 +224,7 @@
         />
         <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
         <div v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length" role="status" class="card p-6 text-center text-sm text-muted">
-          {{ lookupText('noPersonalMatch') }}
+          {{ lookupText(matchBlocked ? 'matchEmpty' : 'noPersonalMatch') }}
         </div>
         <UsageTable
           v-else-if="!rangeInvalid"
@@ -270,6 +274,8 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
+import { guardUsageExport } from '@/features/sources/usage-lookup/usageExport'
+import { UnconfirmedUsageExport, useRequestMatch } from '@/features/sources/usage-lookup/useRequestMatch'
 import { isBroadRequestSearch, usageRequestLookupId } from '@/features/sources/usage-lookup/query'
 import UsageLivePanel from '@/features/sources/usage-lookup/UsageLivePanel.vue'
 import { reconcileHistory } from '@/features/sources/usage-lookup/liveRows'
@@ -293,7 +299,7 @@ import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
-import { formatReasoningEffort } from '@/utils/format'
+import { formatReasoningEffort, getBrowserTimeZone } from '@/utils/format'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import type {
@@ -302,7 +308,7 @@ import type {
   Group,
   GroupStat,
   ModelStat,
-  PaginatedResponse,
+  UsagePage,
   TrendDataPoint,
   UsageLog,
   UsageQueryParams,
@@ -332,6 +338,7 @@ const chartsLoading = ref(false)
 const modelStatsLoading = ref(false)
 const endpointStatsLoading = ref(true)
 const exporting = ref(false)
+let exportController: AbortController | undefined
 const errorRows = ref<UserErrorRequest[]>([])
 const errorLoading = ref(false)
 const errorPage = ref(1)
@@ -414,6 +421,10 @@ const endDate = ref(defaultRange.end)
 const { t: lookupText } = useUsageLookupText()
 const requestFilter = useRequestFilter(startDate, endDate)
 const { draft, applied, error, rangeInvalid } = requestFilter
+const match = useRequestMatch()
+const { warning: matchWarning } = match
+const exactLookup = computed(() => !!requestFilter.params.value.request_id)
+const matchBlocked = computed(() => exactLookup.value && !match.confirmed.value)
 const listError = ref('')
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
@@ -514,7 +525,8 @@ const buildUsageListParams = (page: number, pageSize: number): UsageQueryParams 
 const livePaused = ref(false)
 const inspecting = ref(false)
 const liveParams = computed(() => buildUsageListParams(pagination.page, pagination.page_size))
-function applyLivePage(page: PaginatedResponse<UsageLog>) {
+function applyLivePage(page: UsagePage) {
+  if (exactLookup.value) match.observe(page, 1)
   usageLogs.value = reconcileHistory(usageLogs.value, page.items)
   pagination.total = page.total
 }
@@ -532,6 +544,7 @@ function clearSearch() {
 }
 
 function reloadDetails() {
+  match.reset()
   pagination.page = 1
   pagination.total = 0
   usageLogs.value = []
@@ -553,6 +566,7 @@ const loadLogs = async () => {
       signal: controller.signal,
     })
     if (!controller.signal.aborted) {
+      if (exactLookup.value) match.observe(res, pagination.page)
       usageLogs.value = res.items
       pagination.total = res.total
     }
@@ -560,7 +574,8 @@ const loadLogs = async () => {
     if (!controller.signal.aborted && error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
       usageLogs.value = []
       pagination.total = 0
-      listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad') : t('usage.failedToLoad')
+      listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad')
+        : exactLookup.value && error?.status === 503 ? lookupText('exactUnavailable') : t('usage.failedToLoad')
       appStore.showError(listError.value)
     }
   } finally {
@@ -749,43 +764,58 @@ const EXPORT_RATE_LIMIT_MAX_RETRIES = 3
 const EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS = 60
 
 // 导出逐页请求计入按用户的重查询限流；429 时按 Retry-After 等待后重试同一页。
-const queryExportPage = async (params: UsageQueryParams) => {
+const queryExportPage = async (params: UsageQueryParams, guard: ReturnType<typeof guardUsageExport>) => {
   for (let attempt = 0; ; attempt++) {
+    guard.check()
     try {
-      return await usageAPI.query(params)
+      const page = await usageAPI.query(params, { signal: guard.signal })
+      guard.check(page.items)
+      return page
     } catch (error: any) {
+      guard.check()
       if (error?.status !== 429 || attempt >= EXPORT_RATE_LIMIT_MAX_RETRIES) throw error
       const waitSeconds = Math.min(
         Math.max(error.retry_after_seconds ?? EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS, 1),
         EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS
       )
       appStore.showInfo(t('usage.exportRateLimited', { seconds: waitSeconds }))
-      await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000))
+      await guard.delay(waitSeconds * 1000)
+      guard.check()
     }
   }
 }
 
 const exportToCSV = async () => {
-  if (rangeInvalid.value || listError.value || exporting.value) return
+  if (rangeInvalid.value || listError.value || exporting.value || loading.value || matchBlocked.value) return
   if (pagination.total === 0) {
     appStore.showWarning(t('usage.noDataToExport'))
     return
   }
+  const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
+  exportParams.timezone ||= getBrowserTimeZone()
+  const verify = exportParams.request_id ? match.captureExport(pagination.total) : undefined
+  const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
+  const controller = new AbortController()
+  const guard = guardUsageExport(controller, false)
+  exportController = controller
   exporting.value = true
-  appStore.showInfo(t('usage.preparingExport'))
   try {
+    guard.check()
+    appStore.showInfo(t('usage.preparingExport'))
     const allLogs: UsageLog[] = []
-    const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
-    const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
-    for (let page = 1; page <= totalPages; page++) {
-      const response = await queryExportPage({ ...exportParams, page })
+    for (let page = 1; ; page++) {
+      const response = await queryExportPage({ ...exportParams, page }, guard)
+      guard.check(response.items)
+      verify?.(response, page, EXPORT_PAGE_SIZE)
       allLogs.push(...response.items)
+      if (verify ? allLogs.length === response.total : page >= totalPages) break
     }
     if (allLogs.length === 0) {
       appStore.showWarning(t('usage.noDataToExport'))
       return
     }
     const includeRequestId = exportParams.request_id || exportParams.request_prefix
+    guard.check()
     const headers = [
       ...(includeRequestId ? ['Request ID'] : []),
       'Time',
@@ -830,18 +860,26 @@ const exportToCSV = async () => {
       headers.map(escapeCSVValue).join(','),
       ...rows.map((row) => row.join(',')),
     ].join('\n')
+    guard.check()
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
     const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
-    link.click()
-    window.URL.revokeObjectURL(url)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
+      guard.check()
+      link.click()
+    } finally {
+      window.URL.revokeObjectURL(url)
+    }
     appStore.showSuccess(t('usage.exportSuccess'))
   } catch (error) {
-    console.error('CSV Export failed:', error)
-    appStore.showError(t('usage.exportFailed'))
+    if (guard.changed(error)) appStore.showError(lookupText('exportIdentityChanged'))
+    else if (!guard.signal.aborted) appStore.showError(error instanceof UnconfirmedUsageExport
+      ? lookupText('exportIncomplete') : t('usage.exportFailed'))
   } finally {
+    guard.dispose()
+    exportController = undefined
     exporting.value = false
   }
 }
@@ -1061,6 +1099,7 @@ onUnmounted(() => {
   ++modelStatsReqSeq
   ++errorReqSeq
   abortController?.abort()
+  exportController?.abort()
 })
 
 watch(endpointDistributionSource, () => {

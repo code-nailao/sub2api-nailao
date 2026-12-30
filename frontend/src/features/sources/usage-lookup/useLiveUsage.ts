@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { useDocumentVisibility, useEventListener, useIntersectionObserver } from '@vueuse/core'
 import { getStoredUserID } from '@/api/tokenRefresh'
-import type { PaginatedResponse, UsageLog } from '@/types'
+import type { UsagePage, UsageLog } from '@/types'
 import type { AdminInflightQuery, AdminInflightUsage, InflightSnapshot } from './inflight'
 import { liveKey, liveScope, localDay, outstandingRows, type LiveListParams } from './liveRows'
 
@@ -11,7 +11,7 @@ export interface LiveUsageProps {
   busy: boolean
   history: UsageLog[]
   read: (query: AdminInflightQuery, options: { signal: AbortSignal }) => Promise<InflightSnapshot<AdminInflightUsage>>
-  readPage: (signal: AbortSignal) => Promise<PaginatedResponse<UsageLog>>
+  readPage: (signal: AbortSignal) => Promise<UsagePage>
 }
 
 const pollMs = 4000
@@ -21,7 +21,7 @@ const hasModal = () => !!document.querySelector('[aria-modal="true"],dialog[open
 
 export function useLiveUsage(
   props: LiveUsageProps, panel: Ref<HTMLElement | undefined>, paused: Ref<boolean>,
-  apply: (page: PaginatedResponse<UsageLog>) => void,
+  apply: (page: UsagePage) => void,
 ) {
   const viewer = getStoredUserID()
   const accountChanged = ref(false)

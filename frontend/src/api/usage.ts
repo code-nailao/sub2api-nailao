@@ -7,6 +7,7 @@ import { apiClient } from './client'
 import { readInflight, type InflightQuery, type InflightSnapshot } from '@/features/sources/usage-lookup/inflight'
 import type {
   UsageLog,
+  UsagePage,
   UsageQueryParams,
   UsageStatsResponse,
   PaginatedResponse,
@@ -154,8 +155,8 @@ export async function list(
 export async function query(
   params: UsageQueryParams & { sort_by?: string; sort_order?: 'asc' | 'desc' },
   config: { signal?: AbortSignal } = {}
-): Promise<PaginatedResponse<UsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<UsageLog>>('/usage', {
+): Promise<UsagePage> {
+  const { data } = await apiClient.get<UsagePage>('/usage', {
     ...config,
     params
   })

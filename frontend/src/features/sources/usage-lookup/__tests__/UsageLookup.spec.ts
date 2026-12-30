@@ -108,7 +108,8 @@ async function render(query = '', locale = 'en') {
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
-  list.mockReset().mockResolvedValue(page())
+  list.mockReset().mockImplementation(async params => params.request_lookup
+    ? { ...page(), request_match_revision: 'fixture-stable' } : page())
   inflight.mockReset().mockResolvedValue({ available: true, items: [], as_of: new Date().toISOString(), truncated: false })
   getStats.mockReset().mockResolvedValue({})
   getModelStats.mockReset().mockResolvedValue({ models: [{ model: record.model }] })
@@ -125,6 +126,57 @@ afterEach(() => {
 })
 
 describe('admin usage request lookup', () => {
+  it.each([
+    [{ request_match_revision: 'fixture-private', request_match_incomplete: true }, '部分来源暂不可用'],
+    [{}, '无法确认精确查找结果是否完整'],
+    [{ request_match_revision: '  ' }, '无法确认精确查找结果是否完整'],
+  ])('preserves direct hits without inferring a unique match on a partial response %j', async (meta, warning) => {
+    list.mockResolvedValueOnce({ ...page([record]), ...meta })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    expect(view.get('[role="alert"]').text()).toContain(warning)
+    expect(view.html()).not.toContain('fixture-private')
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(false)
+    expect(view.get('tbody').text()).toContain(record.request_id)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    list.mockResolvedValueOnce({ ...page([record]), request_match_revision: 'fixture-complete' })
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.get('[data-testid="usage-record-details"]').text()).toContain(record.request_id)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+  })
+
+  it('checks the revision across list pages and keeps the warning until a fresh search', async () => {
+    list.mockResolvedValueOnce({ ...page([record], 41), request_match_revision: 'first-private' })
+      .mockResolvedValueOnce({ ...page([record], 41), request_match_revision: 'next-private' })
+      .mockResolvedValueOnce({ ...page([record]), request_match_revision: 'next-private' })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    view.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('匹配结果已变化')
+    expect(view.html()).not.toContain('next-private')
+    view.getComponent(Pagination).vm.$emit('update:page', 1)
+    await flushPromises()
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(false)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeDefined()
+  })
+
+  it('distinguishes unverified empty results from a confirmed miss and keeps the diagnostic link', async () => {
+    list.mockResolvedValueOnce({ ...page(), request_match_incomplete: true })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    expect(view.text()).toContain('当前可核实的记录中没有匹配项')
+    expect(view.text()).not.toContain('没有匹配的用量记录')
+    expect(view.find('a[href="/admin/connections?request_id=client:fixture-A"]').exists()).toBe(true)
+  })
+
+  it('does not expose diagnostic failure details or claim an empty result on an unavailable lookup', async () => {
+    list.mockRejectedValueOnce({ status: 503, message: 'private-fixture-message' })
+    const { view } = await render('?request_lookup=fixture-A', 'zh')
+    expect(view.text()).toContain('暂时无法核实请求匹配结果')
+    expect(view.html()).not.toContain('private-fixture-message')
+    expect(view.find('button.btn-primary').exists()).toBe(false)
+  })
+
   it('polls the committed scope and applies a background page without reloading charts or losing the lower bound', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2001, 0, 2, 14))
@@ -374,7 +426,7 @@ describe('admin usage request lookup', () => {
     let finishLegacy!: (response: ReturnType<typeof page>) => void
     list.mockReturnValueOnce(new Promise(resolve => { finishBrowse = resolve }))
       .mockReturnValueOnce(new Promise(resolve => { finishLegacy = resolve }))
-      .mockResolvedValueOnce(page([record]))
+      .mockResolvedValueOnce({ ...page([record]), request_match_revision: 'fixture-linked' })
     const { view, router } = await render()
 
     await router.push({ query: { request_id: 'legacy:Test' } })

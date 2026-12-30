@@ -1963,6 +1963,11 @@ export interface UsageBillingSnapshot {
 export type UsageRequestMatch =
   | 'billing' | 'upstream' | 'diagnostic' | 'client' | 'gateway' | 'message' | 'response' | 'attempt' | 'row'
 
+export interface UsagePage<T extends UsageLog = UsageLog> extends PaginatedResponse<T> {
+  request_match_incomplete?: boolean
+  request_match_revision?: string
+}
+
 export interface UsageLog {
   id: number
   user_id: number

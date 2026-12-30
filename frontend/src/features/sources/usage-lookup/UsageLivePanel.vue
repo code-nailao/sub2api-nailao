@@ -3,7 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import UsageGroupBadge from '@/components/admin/usage/UsageGroupBadge.vue'
-import type { PaginatedResponse, UsageLog } from '@/types'
+import type { UsagePage } from '@/types'
 import UsageIdentifier from './UsageIdentifier.vue'
 import { liveKey } from './liveRows'
 import { useUsageLookupText } from './messages'
@@ -11,7 +11,7 @@ import { useLiveUsage, type LiveUsageProps } from './useLiveUsage'
 
 const props = defineProps<LiveUsageProps>()
 const paused = defineModel<boolean>('paused', { default: false })
-const emit = defineEmits<{ refresh: [page: PaginatedResponse<UsageLog>] }>()
+const emit = defineEmits<{ refresh: [page: UsagePage] }>()
 const { t } = useI18n()
 const { t: text } = useUsageLookupText()
 const heading = useId()
@@ -24,9 +24,10 @@ const displayed = computed(() => expanded.value ? rows.value : rows.value.slice(
 const status = computed(() => {
   if (accountChanged.value) return 'accountChanged'
   if (scope.value.reason) return scope.value.reason
+  if (unavailable.value) return 'unavailable'
+  if (snapshot.value?.truncated && !rows.value.length) return 'partialEmpty'
   if (paused.value) return 'paused'
   if (props.busy) return 'busy'
-  if (unavailable.value) return 'unavailable'
   if (!snapshot.value) return 'reading'
   if (historyStale.value) return 'historyStale'
   if (snapshot.value.truncated) return 'partial'

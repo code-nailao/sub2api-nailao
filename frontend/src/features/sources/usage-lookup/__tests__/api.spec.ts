@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '@/api/client'
 import { inflight as adminInflight, list } from '@/api/admin/usage'
-import { inflight } from '@/api/usage'
+import { inflight, query } from '@/api/usage'
 
 vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
 
@@ -34,6 +34,19 @@ const extra = { prompt: 'omitted', api_key: 'omitted', headers: 'omitted', upstr
 const snapshot = { available: true, as_of: asOf, items: [{ ...item, ...privileged, ...extra }], truncated: false }
 
 describe('live usage transport', () => {
+  it('keeps truncated coverage even when a scoped search finds no rows and supports nanosecond timestamps', async () => {
+    const time = '2001-02-03T12:00:00.123456789Z'
+    const waiting = {
+      live_id: '00000000-0000-4000-8000-000000000001', api_key_id: 3, model: 'fixture',
+      started_at: time, updated_at: time, stage: 'waiting', stream: false,
+    }
+    const result = { available: true, as_of: time, truncated: true, items: [waiting] }
+    payload = result
+    expect(await inflight({})).toEqual(result)
+    expect(await inflight({ request_id: 'other' })).toEqual({ ...result, items: [] })
+    expect(await adminInflight({ account_id: 8 })).toEqual({ ...result, items: [] })
+  })
+
   it('unwraps the personal snapshot and only returns the user projection', async () => {
     payload = snapshot
     const result = await inflight({ request_prefix: 'lookup_A', api_key_id: 3, model: 'fixture' })
@@ -83,6 +96,17 @@ describe('live usage transport', () => {
 })
 
 describe('admin usage lookup transport', () => {
+  it('reads match state on the unwrapped data page for both roles without attaching it to a row', async () => {
+    const result = { items: [{ request_id: 'client:fixture-A', request_match: 'client' }], total: 1,
+      request_match_revision: 'opaque-fixture', request_match_incomplete: false }
+    payload = result
+    expect(await list({ request_lookup: 'fixture-A' })).toEqual(result)
+    expect(await query({ request_id: 'fixture-A' })).toEqual(result)
+    payload = { items: result.items, total: 1, request_match_incomplete: true }
+    expect(await list({ request_lookup: 'fixture-A' })).toEqual(payload)
+    expect(await query({ request_id: 'fixture-A' })).toEqual(payload)
+  })
+
   it('serializes only exact lookup parameters and pagination/sort on the wire', async () => {
     await list({
       request_lookup: 'upstream:Test-A',

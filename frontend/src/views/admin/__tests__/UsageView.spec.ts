@@ -90,9 +90,12 @@ vi.mock('@/api/admin/ops', () => ({
   listErrorLogs,
 }))
 
+const auth = reactive({ user: { id: 4, role: 'admin', status: 'active' }, token: 'fixture-session', isAuthenticated: true, isAdmin: true })
+const showExportError = vi.fn()
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
-    showError: vi.fn(),
+    showError: showExportError,
     showWarning: vi.fn(),
     showSuccess: vi.fn(),
     showInfo: vi.fn(),
@@ -100,6 +103,7 @@ vi.mock('@/stores/app', () => ({
 }))
 
 vi.mock('@/utils/format', () => ({
+  getBrowserTimeZone: () => 'UTC',
   formatReasoningEffort: (value: string | null | undefined) => value ?? '-',
 }))
 
@@ -1037,6 +1041,14 @@ describe('admin UsageView ranking tab', () => {
 describe('admin UsageView Excel export', () => {
 	beforeEach(() => {
 		vi.useFakeTimers()
+		auth.user = { id: 4, role: 'admin', status: 'active' }
+		auth.isAdmin = true
+		auth.isAuthenticated = true
+		auth.token = 'fixture-session'
+		showExportError.mockClear()
+		const stored = JSON.stringify(auth.user)
+		vi.mocked(localStorage.getItem).mockImplementation(key =>
+			key === 'auth_user' ? stored : key === 'auth_token' ? 'fixture-session' : null)
 		list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
 		exportList.mockReset().mockResolvedValue({
 			items: [{
@@ -1076,13 +1088,15 @@ describe('admin UsageView Excel export', () => {
 	it('exports every exact match when fast pagination reports only one extra row', async () => {
 		const previous = currentRoute
 		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'msg_fixture', user_id: '7' }, hash: '' })
+		const revision = { request_match_revision: 'fixture-stable' }
+		list.mockResolvedValueOnce({ ...revision, items: [], total: 21, total_is_lower_bound: true })
 		const wrapper = mountRouteFilteredUsageView()
 		try {
 			await flushPromises()
 			const full = Array.from({ length: 100 }, () => ({ request_id: 'msg_fixture', model: 'demo' }))
-			exportList.mockResolvedValueOnce({ items: full, total: 101 })
-				.mockResolvedValueOnce({ items: full, total: 201 })
-				.mockResolvedValueOnce({ items: full.slice(0, 1), total: 201 })
+			exportList.mockResolvedValueOnce({ ...revision, items: full, total: 101, total_is_lower_bound: true })
+				.mockResolvedValueOnce({ ...revision, items: full, total: 201, total_is_lower_bound: true })
+				.mockResolvedValueOnce({ ...revision, items: full.slice(0, 1), total: 201 })
 			await (wrapper.vm as any).exportToExcel()
 			expect(exportList.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 3])
 			for (const [params] of exportList.mock.calls) {
@@ -1094,6 +1108,82 @@ describe('admin UsageView Excel export', () => {
 		} finally {
 			wrapper.unmount()
 			currentRoute = previous
+		}
+	})
+
+	it.each([
+		[{ request_match_revision: 'fixture-changed' }, 'matchChanged'],
+		[{ request_match_revision: 'fixture-stable', request_match_incomplete: true }, 'matchIncomplete'],
+		[{ request_match_revision: 'fixture-stable', items: [], total: 100 }, 'matchIncomplete'],
+		[{}, 'matchUnverified'],
+	])('aborts an unverified exact export on a later page %j', async (meta, expected) => {
+		const previous = currentRoute
+		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'fixture' }, hash: '' })
+		const stable = { request_match_revision: 'fixture-stable' }
+		const full = Array.from({ length: 100 }, () => ({ model: 'demo' }))
+		list.mockResolvedValueOnce({ ...stable, items: full.slice(0, 20), total: 21, total_is_lower_bound: true })
+		exportList.mockResolvedValueOnce({ ...stable, items: full, total: 101, total_is_lower_bound: true })
+			.mockResolvedValueOnce({ items: [full[0]], total: 101, ...meta })
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			await (wrapper.vm as any).exportToExcel()
+			expect(exportList).toHaveBeenCalledTimes(2)
+			expect(sheetAddAoa).toHaveBeenCalledTimes(1)
+			expect(xlsxWrite).not.toHaveBeenCalled()
+			expect(saveAs).not.toHaveBeenCalled()
+			expect(showExportError).toHaveBeenCalledWith('exportIncomplete')
+			expect(wrapper.get('[role="alert"]').text()).toContain(expected)
+			expect(wrapper.html()).not.toContain('fixture-changed')
+		} finally {
+			wrapper.unmount()
+			currentRoute = previous
+		}
+	})
+
+	it.each(['role', 'storage', 'logout'])('invalidates an admin export immediately on %s change', async change => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			let finish!: (page: unknown) => void
+			exportList.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+			const downloading = (wrapper.vm as any).exportToExcel()
+			await flushPromises()
+			const signal = exportList.mock.calls[0][1].signal
+			expect(signal.aborted).toBe(false)
+			if (change === 'role') auth.isAdmin = false
+			else if (change === 'logout') auth.isAuthenticated = false
+			else window.dispatchEvent(new StorageEvent('storage', {
+				key: 'auth_user', newValue: JSON.stringify({ ...auth.user, role: 'user' }),
+			}))
+			expect(signal.aborted).toBe(true)
+			auth.isAdmin = true
+			auth.isAuthenticated = true
+			finish({ items: [{ model: 'fixture' }], total: 1 })
+			await downloading
+			expect(showExportError).toHaveBeenCalledWith('exportIdentityChanged')
+			expect(sheetAddAoa).not.toHaveBeenCalled()
+			expect(saveAs).not.toHaveBeenCalled()
+			expect((wrapper.vm as any).exporting).toBe(false)
+		} finally {
+			wrapper.unmount()
+		}
+	})
+
+	it('rechecks permissions immediately before saving the generated workbook', async () => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			xlsxWrite.mockImplementationOnce(() => {
+				auth.user.role = 'user'
+				return new Uint8Array([1])
+			})
+			await (wrapper.vm as any).exportToExcel()
+			expect(xlsxWrite).toHaveBeenCalledOnce()
+			expect(showExportError).toHaveBeenCalledWith('exportIdentityChanged')
+			expect(saveAs).not.toHaveBeenCalled()
+		} finally {
+			wrapper.unmount()
 		}
 	})
 
