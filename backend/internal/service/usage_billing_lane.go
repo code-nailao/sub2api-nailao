@@ -29,6 +29,7 @@ var (
 
 var (
 	_ DeepSeekUsageJournal               = (*UsageBillingLaneCombiner)(nil)
+	_ DeepSeekUsageRecoverySource        = (*UsageBillingLaneCombiner)(nil)
 	_ UpstreamRejectionBillingRepository = (*UsageBillingLaneCombiner)(nil)
 	_ SourcesImageLedger                 = (*UsageBillingLaneCombiner)(nil)
 	_ UserPendingUpstreamRejectionReader = (*UsageBillingLaneCombiner)(nil)
@@ -180,6 +181,15 @@ func (c *UsageBillingLaneCombiner) ListPendingDeepSeekUsage(ctx context.Context,
 		return nil, err
 	}
 	return repo.ListPendingDeepSeekUsage(ctx, limit)
+}
+
+func (c *UsageBillingLaneCombiner) ListDeepSeekUsageRecoveryPage(ctx context.Context, q DeepSeekUsageRecoveryQuery) ([]DeepSeekUsageCursor, error) {
+	if c != nil {
+		if repo, ok := c.repo.(DeepSeekUsageRecoverySource); ok {
+			return repo.ListDeepSeekUsageRecoveryPage(ctx, q)
+		}
+	}
+	return nil, errUsageBillingLaneDeepSeekJournalUnavailable
 }
 
 func (c *UsageBillingLaneCombiner) rejectionRepository() (UpstreamRejectionBillingRepository, error) {

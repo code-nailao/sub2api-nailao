@@ -2097,11 +2097,12 @@
       "features": [
         "deepseek_builtin_tools",
         "deepseek_group_tool_pricing",
+        "deepseek_usage_recovery",
         "team_funds_recovery",
         "usage_pricing_evidence"
       ],
-      "sha256": "21ebeee1e71fd94d7389849f575cdea56e21d95da0e4a8f7d626ef6cf74b6415",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks."
+      "sha256": "dd59c9eafcbf22f65618281e577e3ea133072ac2d793300d8375c08e7dd9d21e",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks. Pages checkpoints and expired placeholders separately by database eligibility time and the full journal key. Under the existing settlement lock only an expired original placeholder with both payloads absent can close without a bill."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_integration_test.go",
@@ -2111,6 +2112,22 @@
       ],
       "sha256": "796877a04248c706838c8f69c015b6c06963ffe96b27bf566f1cedbc893e4d71",
       "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Tests for this behaviour. Verifies PostgreSQL persistence, rated bills, zero-charge dispatch completion, concurrent replay, rollback, refund gates and unknown outcomes."
+    },
+    {
+      "path": "backend/internal/repository/deepseek_tools_recovery_index_test.go",
+      "features": [
+        "deepseek_usage_recovery"
+      ],
+      "sha256": "97413ec57b33b2fe8fa7fda837e07ee828675ebb283b3acfb8c4a9a628af6de7",
+      "reason": "Checks concurrent journal index creation and the migration retry path for invalid and valid indexes."
+    },
+    {
+      "path": "backend/internal/repository/deepseek_tools_recovery_queue_integration_test.go",
+      "features": [
+        "deepseek_usage_recovery"
+      ],
+      "sha256": "905e8e5c30ac07549d821cb732737e1020bf328299b8151bcf4df465585787ce",
+      "reason": "Exercises PostgreSQL queue separation during sustained arrivals, stable paging and index eligibility, missing payloads, interrupted row locks and idempotent competing settlements."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_recovery_integration_test.go",
@@ -2231,11 +2248,12 @@
     {
       "path": "backend/internal/repository/migrations_runner.go",
       "features": [
+        "deepseek_usage_recovery",
         "grok_content_rejection_billing",
         "usage_request_filter"
       ],
-      "sha256": "eaaab6ef372a8d145768195c6106b2b997c66184496c20415287835096e41944",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file drops an invalid copy of the due-release index before a retried concurrent build. Checks the usage request prefix index before retry, before recording and on an existing ledger entry. Preserves the public schema qualifier for the retry drop. Extends only a verified deployment batch containing the pending request prefix index and scopes the session timeout to its CREATE."
+      "sha256": "838a293e2bbc26dfb24c09d919931d6487c11cb2c592d521f67b3f70b65d5db4",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file drops an invalid copy of the due-release index before a retried concurrent build. Checks the usage request prefix index before retry, before recording and on an existing ledger entry. Preserves the public schema qualifier for the retry drop. Extends only a verified deployment batch containing the pending request prefix index and scopes the session timeout to its CREATE. Reuses the invalid-index check when retrying an interrupted concurrent journal recovery index build."
     },
     {
       "path": "backend/internal/repository/migrations_runner_prebuilt_cost_index_integration_test.go",
@@ -3799,10 +3817,19 @@
       "path": "backend/internal/service/deepseek_tools_recovery.go",
       "features": [
         "balance_forecast",
-        "deepseek_builtin_tools"
+        "deepseek_builtin_tools",
+        "deepseek_usage_recovery"
       ],
-      "sha256": "58d0010195e7e4fe3b14496d443dd5bf943b62761d51bd868d5568d9605ef74f",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Preserves the deduction identity for confirmed tool settlements and recovery notifications."
+      "sha256": "f9e6ac82180dfc447206ae188bb0f4898f2582dd420961b426d7c9d589f7ed60",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Preserves the deduction identity for confirmed tool settlements and recovery notifications. Gives checkpoints and expired empty placeholders separate scan budgets and cursors on the single background owner. Bounds each settlement and advances through failed rows without skipping unattempted work."
+    },
+    {
+      "path": "backend/internal/service/deepseek_tools_recovery_test.go",
+      "features": [
+        "deepseek_usage_recovery"
+      ],
+      "sha256": "c18d84c19b4dded78dee4d637e046d5a78d93978446507958103b15efe364b5b",
+      "reason": "Checks independent progress with full pages and read failures, per-item and page deadlines, wraparound, single-owner startup and cancellation with an active transaction."
     },
     {
       "path": "backend/internal/service/deepseek_tools_response.go",
@@ -5639,13 +5666,14 @@
     {
       "path": "backend/internal/service/usage_billing_lane.go",
       "features": [
+        "deepseek_usage_recovery",
         "media_engine_native_boundary",
         "team_collaboration",
         "team_funds_recovery",
         "upstream_022_request_speed_billing"
       ],
-      "sha256": "f8a1a25ecad5999e8fd2033e50d0755c13685342967cb1c70049f3e5d996e63d",
-      "reason": "Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Copies the personal admission marker to asynchronous billing commands before enqueueing. Captures the exact personal dispatch sequence before queued or batched settlement."
+      "sha256": "d86a7170694877e3923933003844e25c90a7fff89a6164a7b859fc898577b39d",
+      "reason": "Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Copies the personal admission marker to asynchronous billing commands before enqueueing. Captures the exact personal dispatch sequence before queued or batched settlement. Forwards the paged journal scan directly to the repository without entering a billing batch."
     },
     {
       "path": "backend/internal/service/usage_billing_lane_media_engine_startup_test.go",
@@ -21753,6 +21781,14 @@
       ],
       "sha256": "d37059bce2fff9bdb1021a0492866885c64f0505d79886ad840597b9dcf6e9d2",
       "reason": "Adds preference, alert and manual retest receipt tables and indexes without modifying existing billing or scheduling data."
+    },
+    {
+      "path": "backend/migrations/320_sources_deepseek_usage_recovery_notx.sql",
+      "features": [
+        "deepseek_usage_recovery"
+      ],
+      "sha256": "c8cadf400f5813aee422e93147dd724f163ff80a853413563f6d99dafb9403b1",
+      "reason": "Adds a concurrent partial index on unsettled journal rows for ordered seeks by queue, eligibility time, request ID and API key ID."
     },
     {
       "path": "frontend/src/features/sources/balances/HealthRetest.vue",

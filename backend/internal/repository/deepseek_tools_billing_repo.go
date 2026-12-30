@@ -11,6 +11,7 @@ import (
 )
 
 var _ service.DeepSeekUsageJournal = (*usageBillingRepository)(nil)
+var _ service.DeepSeekUsageRecoverySource = (*usageBillingRepository)(nil)
 
 func (r *usageBillingRepository) BeginDeepSeekUsage(ctx context.Context, requestID string, keyID, userID, accountID int64, deadline time.Time) error {
 	if !strings.HasPrefix(requestID, "deepseek-tools:") || keyID <= 0 || userID <= 0 || accountID <= 0 {
@@ -180,20 +181,33 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 	}
 	defer func() { _ = tx.Rollback() }()
 	var state string
-	var deadline time.Time
+	var due bool
+	var revision int
 	var command, row []byte
 	var userID, accountID int64
-	err = tx.QueryRowContext(ctx, `SELECT state, deadline, command, usage_log, user_id, account_id
+	err = tx.QueryRowContext(ctx, `SELECT state, deadline <= NOW(), revision, command, usage_log, user_id, account_id
 		FROM deepseek_usage_journal WHERE request_id=$1 AND api_key_id=$2 FOR UPDATE`, requestID, keyID).
-		Scan(&state, &deadline, &command, &row, &userID, &accountID)
+		Scan(&state, &due, &revision, &command, &row, &userID, &accountID)
 	if err != nil {
 		return nil, err
 	}
-	if state == "pending" && time.Now().Before(deadline) {
+	if state == "pending" && !due {
 		return nil, nil
 	}
 	out := &service.DeepSeekUsageSettlement{Result: &service.UsageBillingApplyResult{}}
-	if len(command) > 0 {
+	if command == nil || row == nil {
+		// A listing is only a hint. Recheck both SQL NULLs and the original
+		// revision under the same row lock used by SaveDeepSeekUsage.
+		if command != nil || row != nil || revision != 0 || !due {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+		if state == "settled" {
+			return out, nil
+		}
+		if state != "pending" {
+			return nil, service.ErrUsageBillingRequestConflict
+		}
+	} else {
 		out.Command, out.Usage = &service.UsageBillingCommand{}, &service.UsageLog{}
 		stored := deepSeekJournalCommand{UsageBillingCommand: out.Command}
 		if err = json.Unmarshal(command, &stored); err != nil {
@@ -234,6 +248,55 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 		return nil, err
 	}
 	return out, nil
+}
+
+// Ready rows are due on save. Intermediate checkpoints become due at the
+// request deadline, even if no final checkpoint was written. Damaged rows
+// must go through the normal evidence checks, never placeholder cleanup.
+func (r *usageBillingRepository) ListDeepSeekUsageRecoveryPage(ctx context.Context, q service.DeepSeekUsageRecoveryQuery) ([]service.DeepSeekUsageCursor, error) {
+	if q.Limit <= 0 || q.Limit > 512 {
+		return nil, service.ErrUsageBillingRequestConflict
+	}
+	query, args := deepSeekUsageRecoveryPageSQL(q)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []service.DeepSeekUsageCursor
+	for rows.Next() {
+		var item service.DeepSeekUsageCursor
+		if err = rows.Scan(&item.RequestID, &item.APIKeyID, &item.DueAt, &item.Through); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func deepSeekUsageRecoveryPageSQL(q service.DeepSeekUsageRecoveryQuery) (string, []any) {
+	kind := "checkpoint"
+	if q.Placeholders {
+		kind = "placeholder"
+	}
+	// PostgreSQL LEAST ignores NULL, so the first page sets the cutoff and
+	// no continuation can include a deadline beyond the database clock.
+	query := `SELECT request_id, api_key_id, due_at, LEAST($3::timestamptz, NOW())
+		FROM (
+			SELECT request_id, api_key_id,
+				CASE WHEN state='ready' THEN updated_at ELSE deadline END AS due_at,
+				CASE WHEN state='pending' AND revision=0 AND command IS NULL AND usage_log IS NULL
+					THEN 'placeholder' ELSE 'checkpoint' END AS kind
+			FROM deepseek_usage_journal WHERE state <> 'settled'
+		) AS recovery
+		WHERE kind=$1 AND due_at <= LEAST($3::timestamptz, NOW())`
+	args := []any{kind, q.Limit, nil}
+	if after := q.After; after != nil {
+		query += ` AND (due_at, request_id, api_key_id) > ($4, $5, $6)`
+		args[2] = after.Through
+		args = append(args, after.DueAt, after.RequestID, after.APIKeyID)
+	}
+	return query + ` ORDER BY due_at, request_id, api_key_id LIMIT $2`, args
 }
 
 func (r *usageBillingRepository) ListPendingDeepSeekUsage(ctx context.Context, limit int) ([]service.DeepSeekUsageIdentity, error) {
