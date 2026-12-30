@@ -397,10 +397,56 @@ func (s *AccountQualityService) finish(ctx context.Context, c *probeClaim, obs A
 	return r, nil
 }
 
-// A row-level meter error cannot invalidate a finished answer or change the
-// isolation decision. A broken transaction still follows the usual error path.
+const probeUsageStatementTimeout = 500 * time.Millisecond
+
+// A meter error cannot invalidate a finished answer or change the isolation
+// decision. A broken transaction still follows the usual error path.
 func saveProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun, receiptDigest []byte) error {
+	// Earlier locks may have consumed most of the finalization deadline.
+	// Leave at least another statement budget for cleanup and commit.
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= 2*probeUsageStatementTimeout {
+		run.Usage = nil
+		slog.WarnContext(ctx, "probe.usage_write_skipped")
+		return nil
+	}
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT store_probe_usage"); err != nil {
+		return err
+	}
+	if err := insertProbeUsage(ctx, tx, run, receiptDigest); err != nil {
+		// Rolling back also restores both settings as of the savepoint.
+		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT store_probe_usage"); rollbackErr != nil {
+			return rollbackErr
+		}
+		run.Usage = nil
+		slog.WarnContext(ctx, "probe.usage_write_failed")
+	}
+	_, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT store_probe_usage")
+	return err
+}
+
+func insertProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun, receiptDigest []byte) error {
+	// Let PostgreSQL cancel just the INSERT. Canceling the Go context can
+	// discard the connection before the savepoint can be rolled back.
+	var lockMS, statementMS int64
+	if err := tx.QueryRowContext(ctx, `SELECT
+		max(setting::bigint) FILTER (WHERE name='lock_timeout'),
+		max(setting::bigint) FILTER (WHERE name='statement_timeout')
+		FROM pg_catalog.pg_settings WHERE name IN ('lock_timeout','statement_timeout')`).Scan(&lockMS, &statementMS); err != nil {
+		return err
+	}
+	// pg_settings reports both in milliseconds. Preserve stricter limits.
+	bound := func(current int64, budget time.Duration) int64 {
+		if current == 0 {
+			return budget.Milliseconds()
+		}
+		return min(current, budget.Milliseconds())
+	}
+	setTimeouts := func(lock, statement int64) error {
+		_, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout',$1,true),
+			set_config('statement_timeout',$2,true)`, lock, statement)
+		return err
+	}
+	if err := setTimeouts(bound(lockMS, 150*time.Millisecond), bound(statementMS, probeUsageStatementTimeout)); err != nil {
 		return err
 	}
 	u := run.Usage
@@ -417,14 +463,10 @@ func saveProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun, receiptDiges
         FROM sources_account_probe_runs WHERE id=$1`,
 		run.ID, u.InputTokens, u.OutputTokens, u.TotalTokens, u.CacheReadTokens, u.CacheWriteTokens, digest)
 	if err != nil {
-		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT store_probe_usage"); rollbackErr != nil {
-			return rollbackErr
-		}
-		run.Usage = nil
-		slog.WarnContext(ctx, "probe.usage_write_failed")
+		return err
 	}
-	_, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT store_probe_usage")
-	return err
+	// RELEASE alone would retain SET LOCAL for the history cleanup.
+	return setTimeouts(lockMS, statementMS)
 }
 
 func pauseUncertainProbe(ctx context.Context, tx *sql.Tx, id int64) error {

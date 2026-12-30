@@ -191,6 +191,18 @@ func TestAccountQualityPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("probe meter drops contradictory prediction counts without changing the answer", func(t *testing.T) {
+		f := fresh(t)
+		f.usage = `,"usage":{"input_tokens":2,"output_tokens":2,"total_tokens":4,` +
+			`"output_tokens_details":{"accepted_prediction_tokens":2,"rejected_prediction_tokens":1}}`
+		f.answer = f.bank.Questions[0].Answer
+		r := f.run(t, 1)
+		require.Equal(t, "passed", r.Status)
+		require.Nil(t, r.Usage)
+		require.Nil(t, f.details(t, 1).History[0].Usage)
+		require.EqualValues(t, 1, f.calls.Load())
+	})
+
 	t.Run("private receipt digest is optional and never enters the probe response", func(t *testing.T) {
 		f := fresh(t)
 		f.usage = `,"usage":{"input_tokens":9,"output_tokens":4,"total_tokens":13}`
@@ -235,6 +247,81 @@ func TestAccountQualityPostgres(t *testing.T) {
 		require.True(t, details.Plan.Enabled)
 		require.Equal(t, 1, details.Plan.CorrectStreak)
 		require.Nil(t, details.History[0].Usage)
+	})
+
+	t.Run("optional usage lock cannot roll back the grade or isolation", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		require.Equal(t, "incorrect", f.run(t, 1).Status)
+		f.usage = `,"usage":{"input_tokens":2,"output_tokens":2,"total_tokens":4}`
+
+		// SHARE permits the history read but blocks the optional INSERT.
+		blocker, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = blocker.Rollback() }()
+		_, err = blocker.ExecContext(ctx, "LOCK TABLE sources_account_probe_usage IN SHARE MODE")
+		require.NoError(t, err)
+
+		start := time.Now()
+		r := f.run(t, 2)
+		require.Less(t, time.Since(start), 3*time.Second)
+		require.Equal(t, "incorrect", r.Status)
+		require.Equal(t, "isolated", r.GuardAction)
+		require.Nil(t, r.Usage)
+		details := f.details(t, 1)
+		require.Len(t, details.History, 2)
+		require.Equal(t, *r, details.History[0])
+		require.True(t, details.Plan.Enabled)
+		require.True(t, details.Plan.Isolated)
+		require.Equal(t, 2, details.Plan.WrongStreak)
+		require.Equal(t, *r, *f.run(t, 2))
+		require.EqualValues(t, 2, f.calls.Load())
+	})
+
+	t.Run("optional usage restores transaction timeouts on success and statement timeout", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		first, second := f.run(t, 1), f.run(t, 2)
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		// Check the settings during the INSERT as well as after it returns.
+		_, err = tx.ExecContext(ctx, `SET LOCAL lock_timeout='1234ms'; SET LOCAL statement_timeout='3456ms';
+			ALTER TABLE sources_account_probe_usage ADD CONSTRAINT fixture_meter_budget
+			CHECK (current_setting('lock_timeout')='150ms' AND current_setting('statement_timeout')='500ms')`)
+		require.NoError(t, err)
+		checkTimeouts := func() {
+			t.Helper()
+			var lock, statement string
+			require.NoError(t, tx.QueryRowContext(ctx, `SELECT current_setting('lock_timeout'),
+				current_setting('statement_timeout')`).Scan(&lock, &statement))
+			require.Equal(t, "1234ms", lock)
+			require.Equal(t, "3456ms", statement)
+		}
+		first.Usage = &ProbeUsage{InputTokens: 2, OutputTokens: 1, TotalTokens: 3}
+		require.NoError(t, saveProbeUsage(ctx, tx, first, nil))
+		require.NotNil(t, first.Usage)
+		checkTimeouts()
+
+		// The mandatory work may already have used most of its deadline.
+		short, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+		defer cancel()
+		second.Usage = first.Usage
+		require.NoError(t, saveProbeUsage(short, tx, second, nil))
+		require.Nil(t, second.Usage)
+		checkTimeouts()
+
+		// Slow execution without lock contention needs a separate statement budget.
+		_, err = tx.ExecContext(ctx, `CREATE FUNCTION pg_temp.slow_probe_meter() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$;
+			CREATE TRIGGER slow_probe_meter BEFORE INSERT ON sources_account_probe_usage
+			FOR EACH ROW EXECUTE FUNCTION pg_temp.slow_probe_meter()`)
+		require.NoError(t, err)
+		second.Usage = first.Usage
+		require.NoError(t, saveProbeUsage(ctx, tx, second, nil))
+		require.Nil(t, second.Usage)
+		checkTimeouts()
+		var onlyRun int64
+		require.NoError(t, tx.QueryRowContext(ctx, "SELECT (SELECT run_id FROM sources_account_probe_usage)").Scan(&onlyRun))
+		require.Equal(t, first.ID, onlyRun)
 	})
 
 	t.Run("concurrent bank edits, deletion protection and immutable history", func(t *testing.T) {

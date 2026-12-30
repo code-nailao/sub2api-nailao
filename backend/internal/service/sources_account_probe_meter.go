@@ -64,8 +64,13 @@ func (u *ProbeUsage) valid() bool {
 		u.TotalTokens < u.InputTokens || u.TotalTokens-u.InputTokens != u.OutputTokens {
 		return false
 	}
-	remaining := u.InputTokens
-	for _, n := range []*int64{u.CacheReadTokens, u.CacheWriteTokens} {
+	return probeTokenSplitFits(u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens)
+}
+
+// Disjoint counters may be partial. Subtract each from the remaining total
+// instead of adding counts that could overflow int64.
+func probeTokenSplitFits(remaining int64, counts ...*int64) bool {
+	for _, n := range counts {
 		if n != nil {
 			if *n < 0 || *n > remaining {
 				return false
@@ -174,10 +179,11 @@ func parseProbeUsage(raw gjson.Result, chat bool) *ProbeUsage {
 		(u.CacheWriteTokens != nil && *u.CacheWriteTokens > *miss)) {
 		return nil
 	}
-	for _, n := range []*int64{reasoning, accepted, rejected} {
-		if n != nil && *n > *output {
-			return nil
-		}
+	if reasoning != nil && *reasoning > u.OutputTokens {
+		return nil
+	}
+	if !probeTokenSplitFits(u.OutputTokens, accepted, rejected) {
+		return nil
 	}
 	return &u
 }
