@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -36,12 +37,16 @@ type qualityPGFixture struct {
 	status       int
 	cutStream    bool
 	usage        string
+	requestID    string
 	transportErr error
 	onFirst      func(*http.Request)
 }
 
 func (f *qualityPGFixture) GetByID(ctx context.Context, id int64) (*Account, error) {
 	a := &Account{Credentials: map[string]any{"api_key": "placeholder", "base_url": "https://fixture.invalid/v1"}}
+	if f.requestID != "" {
+		a.Extra = map[string]any{AccountExtraUpstreamRequestIDHeader: "X-Oneapi-Request-Id"}
+	}
 	err := f.db.QueryRowContext(ctx, `SELECT id, platform, type, status, schedulable, updated_at, rate_limit_reset_at, overload_until, temp_unschedulable_until FROM accounts
 		WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&a.ID, &a.Platform, &a.Type, &a.Status, &a.Schedulable, &a.UpdatedAt, &a.RateLimitResetAt, &a.OverloadUntil, &a.TempUnschedulableUntil)
 	return a, err
@@ -78,7 +83,11 @@ func (f *qualityPGFixture) DoWithTLS(req *http.Request, _ string, _ int64, _ int
 	}
 	wire := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", f.answer) +
 		"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"" + f.usage + "}}\n\n"
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(wire))}, nil
+	header := http.Header{}
+	if f.requestID != "" {
+		header.Set("X-Oneapi-Request-Id", f.requestID)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(wire))}, nil
 }
 
 func (f *qualityPGFixture) service() *AccountQualityService {
@@ -179,6 +188,31 @@ func TestAccountQualityPostgres(t *testing.T) {
 			} else {
 				require.Equal(t, 1, count)
 			}
+		}
+	})
+
+	t.Run("private receipt digest is optional and never enters the probe response", func(t *testing.T) {
+		f := fresh(t)
+		f.usage = `,"usage":{"input_tokens":9,"output_tokens":4,"total_tokens":13}`
+		for i, value := range []string{"", "fixture.receipt:one", "invalid,duplicate"} {
+			f.requestID = value
+			run := f.run(t, i+1)
+			require.NotNil(t, run.Usage)
+			var digest []byte
+			require.NoError(t, db.QueryRowContext(t.Context(),
+				"SELECT upstream_request_digest FROM sources_account_probe_usage WHERE run_id=$1", run.ID).Scan(&digest))
+			if i == 1 {
+				want := sha256.Sum256([]byte(value))
+				require.Equal(t, want[:], digest)
+				history, err := json.Marshal(f.details(t, 1))
+				require.NoError(t, err)
+				require.NotContains(t, string(history), value)
+				require.NotContains(t, string(history), "upstream_request_digest")
+			} else {
+				require.Nil(t, digest)
+			}
+			require.Equal(t, run.Usage, f.run(t, i+1).Usage)
+			require.Equal(t, int32(i+1), f.calls.Load())
 		}
 	})
 

@@ -26,6 +26,8 @@ type AccountProbeObservation struct {
 	ErrorCode    string
 	// A fixed diagnostic code, never provider-controlled text or IDs.
 	detail string
+	// Internal to the meter transaction. Never part of the administration API.
+	receiptDigest []byte
 }
 
 const (
@@ -166,6 +168,9 @@ func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *
 		return
 	}
 	obs.readProbeResponse(ctx, started, target, req, resp)
+	if obs.ErrorCode == "" && obs.Usage.valid() && obs.Output != "" {
+		obs.receiptDigest = probeReceiptDigest(account, resp.Header, target.authToken)
+	}
 	return
 }
 

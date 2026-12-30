@@ -3,10 +3,77 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestProbeReceiptDigestRequiresOneExplicitTrustedHeader(t *testing.T) {
+	const name = "X-Oneapi-Request-Id"
+	const marker = "fixture-reference:one_2.3"
+	_, a, _ := newProbeScript("responses", "")
+	h := http.Header{name: {marker}}
+	require.Nil(t, probeReceiptDigest(a, h, ""))
+	a.Extra[AccountExtraUpstreamRequestIDHeader] = "Authorization"
+	require.Nil(t, probeReceiptDigest(a, http.Header{"Authorization": {marker}}, ""))
+	a.Extra[AccountExtraUpstreamRequestIDHeader] = strings.ToLower(name)
+	want := sha256.Sum256([]byte(marker))
+	require.Equal(t, want[:], probeReceiptDigest(a, h, ""))
+	require.Len(t, probeReceiptDigest(a, http.Header{name: {strings.Repeat("z", 64)}}, ""), sha256.Size)
+	for _, bad := range []http.Header{
+		nil, {name: nil}, {name: {""}}, {name: {marker, marker}},
+		{name: {marker}, strings.ToLower(name): {marker}}, {"X-Request-ID": {marker}},
+		{name: {" " + marker}}, {name: {"a,b"}}, {name: {"literal/value"}},
+		{name: {"中文"}}, {name: {strings.Repeat("z", 65)}},
+		{name: {"Sk-example"}}, {name: {"BEARER"}}, {name: {"EyJdata"}},
+	} {
+		require.Nil(t, probeReceiptDigest(a, bad, ""))
+	}
+	require.Nil(t, probeReceiptDigest(a, h, marker))
+	require.Nil(t, probeReceiptDigest(nil, h, ""))
+	_, oauth, _ := newProbeScript("codex", "")
+	oauth.Extra[AccountExtraUpstreamRequestIDHeader] = name
+	require.Nil(t, probeReceiptDigest(oauth, h, ""))
+}
+
+func TestObserveOpenAIAccountReceiptIsPrivateAndTerminalOnly(t *testing.T) {
+	const marker = "fixture-reference:one_2.3"
+	end := probeSSE(`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":6,"output_tokens":1,"total_tokens":7}}}`)
+	for _, tc := range []struct {
+		wire  string
+		valid bool
+	}{
+		{probeTextDelta + end, true},
+		{probeTextDelta + probeResponseEnd, false},
+		{probeTextDelta, false},
+		{end, false},
+	} {
+		s, a, up := newProbeScript("responses", tc.wire)
+		a.Extra[AccountExtraUpstreamRequestIDHeader] = "X-Oneapi-Request-Id"
+		up.handle = func(*http.Request, string, int64, int) (*http.Response, error) {
+			response := newJSONResponse(http.StatusOK, tc.wire)
+			response.Header = http.Header{"X-Oneapi-Request-Id": {marker}}
+			return response, nil
+		}
+		got := s.ObserveOpenAIAccount(t.Context(), a, "text", "question")
+		require.Equal(t, 1, up.count)
+		if tc.valid {
+			want := sha256.Sum256([]byte(marker))
+			require.Equal(t, want[:], got.receiptDigest)
+			encoded, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.NotContains(t, string(encoded), marker)
+			require.NotContains(t, string(encoded), base64.StdEncoding.EncodeToString(want[:]))
+		} else {
+			require.Nil(t, got.receiptDigest)
+		}
+	}
+}
 
 func TestAccountProbeOnlyFinalUsage(t *testing.T) {
 	const usage = `"usage":{"input_tokens":7,"output_tokens":5,"total_tokens":12,"input_tokens_details":{"cached_tokens":0}}`

@@ -371,7 +371,7 @@ func (s *AccountQualityService) finish(ctx context.Context, c *probeClaim, obs A
 	// meter survives question history rotation, without storing answers,
 	// upstream response IDs or charging the user.
 	if r.Usage != nil {
-		if err = saveProbeUsage(ctx, tx, r); err != nil {
+		if err = saveProbeUsage(ctx, tx, r, obs.receiptDigest); err != nil {
 			return nil, err
 		}
 	}
@@ -399,17 +399,23 @@ func (s *AccountQualityService) finish(ctx context.Context, c *probeClaim, obs A
 
 // A row-level meter error cannot invalidate a finished answer or change the
 // isolation decision. A broken transaction still follows the usual error path.
-func saveProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun) error {
+func saveProbeUsage(ctx context.Context, tx *sql.Tx, run *ProbeRun, receiptDigest []byte) error {
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT store_probe_usage"); err != nil {
 		return err
 	}
 	u := run.Usage
+	// A typed nil byte slice can be encoded as an empty BYTEA. Bind an
+	// actual SQL NULL when this account has no independently usable ID.
+	var digest any
+	if len(receiptDigest) > 0 {
+		digest = receiptDigest
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sources_account_probe_usage
         (run_id,account_id,started_at,model,format,input_tokens,output_tokens,total_tokens,
-         cache_read_tokens,cache_write_tokens)
-        SELECT id,account_id,started_at,actual_model,format,$2,$3,$4,$5,$6
+         cache_read_tokens,cache_write_tokens,upstream_request_digest)
+        SELECT id,account_id,started_at,actual_model,format,$2,$3,$4,$5,$6,$7
         FROM sources_account_probe_runs WHERE id=$1`,
-		run.ID, u.InputTokens, u.OutputTokens, u.TotalTokens, u.CacheReadTokens, u.CacheWriteTokens)
+		run.ID, u.InputTokens, u.OutputTokens, u.TotalTokens, u.CacheReadTokens, u.CacheWriteTokens, digest)
 	if err != nil {
 		if _, rollbackErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT store_probe_usage"); rollbackErr != nil {
 			return rollbackErr

@@ -19214,8 +19214,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "c79c1b67a54b7004757c4ab419c7255312498e7950a84d170b13b1957f73d050",
-      "reason": "Reads bounded final usage counts without retaining raw payloads or inferring missing cache fields."
+      "sha256": "54c4b4722352c56765cdc2853f3b80c5c1b6f304eb31c4a25fce49a5433cf15c",
+      "reason": "Reads bounded final usage counts without retaining raw payloads or inferring missing cache fields. Derives an optional private token-log digest from one explicitly configured, validated request-ID header on eligible accounts."
     },
     {
       "path": "backend/internal/service/sources_account_probe_meter_test.go",
@@ -19230,8 +19230,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "f93f3c41489506c7b171ce3237cedb4d7c95c720706c28c280eb2975d1126a48",
-      "reason": "Exercises terminal-only extraction across supported synthetic probe streams, including conflicting and interrupted completions."
+      "sha256": "2527065008c6afa46d6aa88ef2c2c7ab0cb08655128b5e4abaa3c8c6778e27f2",
+      "reason": "Exercises terminal-only extraction across supported synthetic probe streams, including conflicting and interrupted completions. Covers explicit opt-in, absent and conflicting headers, untrusted values and isolation of the private digest."
     },
     {
       "path": "backend/internal/service/sources_account_probe_plans.go",
@@ -19272,8 +19272,8 @@
         "account_operations",
         "account_quality_probes"
       ],
-      "sha256": "ecff44383bad9bcabc4f4bbeb891fe0fa521396d5da0a94eb56bcc7cbb649cf1",
-      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay. Fences scheduled probe claims against concurrent routing stops and preserves the result of a previously accepted request. Counts dispatched timeouts as failures for matching routing guards while leaving subsequent draws eligible. Includes HTTP 408 and 504 in the same failure streak as local timeouts. Rechecks hard stops and temporary windows under lock and defers eligible plans without consuming a draw. Associates eligible admission evidence with a native probe claim before dispatch. Saves validated counts once on the final grade and isolates optional metering errors from scheduling."
+      "sha256": "b7d7edb80b07b77833644c72a3422f35e45d9eb3b2675c92a1c864346d224768",
+      "reason": "Persists one draw per receipt and grades validated output; distinguishes explicit errors from unconfirmed delivery without replay. Fences scheduled probe claims against concurrent routing stops and preserves the result of a previously accepted request. Counts dispatched timeouts as failures for matching routing guards while leaving subsequent draws eligible. Includes HTTP 408 and 504 in the same failure streak as local timeouts. Rechecks hard stops and temporary windows under lock and defers eligible plans without consuming a draw. Associates eligible admission evidence with a native probe claim before dispatch. Saves validated counts once on the final grade and isolates optional metering errors from scheduling. Persists an optional digest in the same metering savepoint, binding SQL NULL when absent."
     },
     {
       "path": "backend/internal/service/sources_account_probe_scheduling.go",
@@ -19296,8 +19296,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "8b51f0fb23176b95785edb47dd245e6c9023be5e41d6299e76cc65f3b4fe2257",
-      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers. Uses delivery evidence to avoid freezing probes known not to have been sent. Publishes the optional usage snapshot only for a completed safe answer."
+      "sha256": "2d8ae4b73ec3d6d488663e6f45d5873c9bcfc2aa1a99885983b0d1aec33b5ebc",
+      "reason": "Keeps probe credentials and upstream details private, distinguishes pre-dispatch cancellation from uncertain transport and preserves explicit refusals. Prioritizes active cancellation over coincident timeout errors. Emits a fixed conflict stage and bounded frame number in debug diagnostics without upstream content or identifiers. Uses delivery evidence to avoid freezing probes known not to have been sent. Publishes the optional usage snapshot only for a completed safe answer. Carries only a private optional receipt digest alongside a valid terminal meter."
     },
     {
       "path": "backend/internal/service/sources_account_probe_transport_stream.go",
@@ -19353,8 +19353,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "6da87cc444bb33dfe46efaab55af5261eaf2becf19cfe5804fce2dc9c7af1725",
-      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery. Checks the next scheduled draw after a proven unsent attempt and prevents duplicate dispatch. Checks independent probe metering, write failures, replay, rotation and unchanged customer usage."
+      "sha256": "f036aec2d384ebf6da1763b39814ee3626c75f68ac0786be3391970cfe58e480",
+      "reason": "Verifies non-replay receipts, independent future draws after explicit errors, and isolation protection on unconfirmed outcomes. Exercises timeout streaks, recovery, bounded receipts, stop fences and independent review. Tests mixed HTTP timeout pairs, blocked charge review and recovery. Covers overlapping restrictions, renewal, stale scans, hard stops, manual receipts and one draw after recovery. Checks the next scheduled draw after a proven unsent attempt and prevents duplicate dispatch. Checks independent probe metering, write failures, replay, rotation and unchanged customer usage. Verifies optional digest storage, SQL NULL, serialization isolation and idempotent rotations."
     },
     {
       "path": "backend/internal/service/sources_account_quality_visibility.go",
@@ -19409,8 +19409,8 @@
       "features": [
         "account_quality_probes"
       ],
-      "sha256": "a7566aa386b11afff1ffdff6f830e0d802e283b09bfb60811518acb8aa14769c",
-      "reason": "Adds separate numeric probe metering retained independently of short-lived question snapshots."
+      "sha256": "b71e924aa718b0249f1c48c93b89933ce17bace7a4e8a5d5ee9bedfafdbd740e",
+      "reason": "Adds separate numeric probe metering retained independently of short-lived question snapshots. Includes a nullable, length-checked digest for independent receipt matching."
     },
     {
       "path": "backend/migrations/306_sources_account_probes.sql",

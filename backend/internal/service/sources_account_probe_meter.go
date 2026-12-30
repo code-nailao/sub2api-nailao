@@ -1,13 +1,52 @@
 package service
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/tidwall/gjson"
 )
+
+// probeReceiptDigest only supports the explicitly configured request-ID
+// protocol. Do not keep a response header, a client ID, or an arbitrary
+// configured response value. A duplicate or malformed header cannot be used
+// as a join key, even when the numeric meter is otherwise complete.
+func probeReceiptDigest(a *Account, headers http.Header, authToken string) []byte {
+	const header = "X-Oneapi-Request-Id"
+	if a == nil || !a.IsOpenAIApiKey() || a.IsShadow() ||
+		!strings.EqualFold(UpstreamRequestIDHeaderName(a), header) {
+		return nil
+	}
+	var id string
+	for name, values := range headers {
+		if !strings.EqualFold(name, header) {
+			continue
+		}
+		if id != "" || len(values) != 1 || len(values[0]) == 0 || len(values[0]) > 64 {
+			return nil
+		}
+		id = values[0]
+	}
+	if id == "" || (authToken != "" && strings.Contains(id, authToken)) {
+		return nil
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '_' || ch == ':' || ch == '-') {
+			return nil
+		}
+	}
+	lower := strings.ToLower(id)
+	if strings.HasPrefix(lower, "sk-") || strings.HasPrefix(lower, "bearer") || strings.HasPrefix(lower, "eyj") {
+		return nil
+	}
+	digest := sha256.Sum256([]byte(id))
+	return digest[:]
+}
 
 // ProbeUsage keeps the reported input inclusive of cache reads and writes.
 // Missing cache counters are independent of an explicitly reported zero.

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS sources_account_probe_usage (
     total_tokens BIGINT NOT NULL CHECK (total_tokens = input_tokens + output_tokens),
     cache_read_tokens BIGINT CHECK (cache_read_tokens BETWEEN 0 AND input_tokens),
     cache_write_tokens BIGINT CHECK (cache_write_tokens BETWEEN 0 AND input_tokens),
+    upstream_request_digest BYTEA CHECK (octet_length(upstream_request_digest) = 32),
     CHECK (coalesce(cache_read_tokens,0) + coalesce(cache_write_tokens,0) <= input_tokens)
 );
 
