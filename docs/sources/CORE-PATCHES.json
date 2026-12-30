@@ -21903,8 +21903,8 @@
         "diagnostic_response_aliases",
         "diagnostic_result_digests"
       ],
-      "sha256": "4dd08578a4a9c016d4aefaaa1af4aac5875443b3e0ada2b4bdf5ac4e32bae818",
-      "reason": "Derives versioned, type-separated SHA-256 match digests for valid wire IDs and tracks only those digests in an authenticated attempt. Requires a consistent, complete, confirmed final result before publishing."
+      "sha256": "d44d76c9b61c73bbfe2a2bd40b97d69d9c26d5018f02d8ea7e267a1d54aede40",
+      "reason": "Derives versioned, type-separated SHA-256 match digests for valid wire IDs and tracks only those digests in an authenticated attempt. Requires a consistent, complete, confirmed final result before publishing. Validate the stored digest alphabet using explicit lowercase byte ranges."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/result_aliases_test.go",
