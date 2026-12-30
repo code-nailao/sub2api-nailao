@@ -196,15 +196,7 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		}
 		return false, code
 	}
-	// A type-only client heartbeat carries no response state. Consume it
-	// before tracking queue prefixes, response IDs or content sequences.
-	if kind == "codex.client.keepalive" {
-		if v.Get("type").Str != kind || !probeOnlyKeys(v, "type") {
-			return false, s.invalid("unexpected_payload")
-		}
-		return false, ""
-	}
-	if handled, valid := s.queueEvent(kind, v); !valid {
+	if handled, valid := s.controlEvent(kind, v); !valid {
 		return false, s.invalid("unexpected_payload")
 	} else if handled {
 		return false, ""
@@ -259,6 +251,24 @@ func probeQueuedLifecycle(v gjson.Result, seq string) bool {
 		(!r.Get("model").Exists() || r.Get("model").Type == gjson.String) &&
 		(!r.Get("created_at").Exists() || r.Get("created_at").Type == gjson.Number) &&
 		r.Get("status").Str == "queued" && r.Get("output").IsArray() && r.Get("output.#").Int() == 0
+}
+
+// Handle Responses control frames before tracking identity, output or TTFT.
+// A gateway status delta is only a prelude, never assistant text.
+func (s *probeTextStream) controlEvent(kind string, v gjson.Result) (handled, valid bool) {
+	switch kind {
+	case "codex.client.keepalive":
+		return true, v.Get("type").Str == kind && probeOnlyKeys(v, "type")
+	case "gateway.status.delta":
+		meta := v.Get("metadata")
+		delta, status := v.Get("delta").Str, meta.Get("gateway_status").Str
+		return true, s.queue == probeQueueInitial && v.Get("type").Str == kind &&
+			probeOnlyKeys(v, "type", "delta", "metadata") && probeOnlyKeys(meta, "gateway_status") &&
+			strings.TrimSpace(delta) != "" && strings.TrimSpace(status) != "" &&
+			probePlainText(delta) && probePlainText(status)
+	default:
+		return s.queueEvent(kind, v)
+	}
 }
 
 // Track only an uninterrupted prefix. Before the first marker, a mismatch

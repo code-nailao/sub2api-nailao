@@ -80,11 +80,19 @@ func TestAccountProbeOnlyFinalUsage(t *testing.T) {
 	const chat = `"usage":{"prompt_tokens":7,"completion_tokens":5,"total_tokens":12,"prompt_tokens_details":{"cached_tokens":0}}`
 	finish := probeSSE(`{"type":"response.completed","response":{"status":"completed",` + usage + `}}`)
 	trailer := probeSSE(`{"choices":[],` + chat + `}`)
+	prelude := probeSSE(`{"type":"gateway.status.delta","delta":"waiting","metadata":{"gateway_status":"waiting"}}`)
+	heartbeat := probeSSE(`{"type":"codex.client.keepalive"}`)
+	polluted := probeSSE(`{"type":"gateway.status.delta","delta":"wait","metadata":{"gateway_status":"wait"},` + usage + `}`)
 	for _, c := range []struct {
 		name, format, wire string
 		meter, success     bool
 	}{
 		{"responses", "responses", probeTextDelta + finish, true, true},
+		{"status then terminal usage", "responses", prelude + probeTextDelta + finish, true, true},
+		{"status and heartbeat", "codex", prelude + heartbeat + probeTextDelta + finish, true, true},
+		{"status without usage", "responses", prelude + probeTextDelta + probeResponseEnd, false, true},
+		{"usage on status is invalid", "responses", polluted + probeTextDelta + finish, false, false},
+		{"status after output", "codex", probeTextDelta + prelude + finish, false, false},
 		{"codex done", "codex", probeTextDelta + probeSSE(`{"type":"response.done","response":{`+usage+`}}`), true, true},
 		{"chat after stop", "chat", probeChatDelta + probeChatStop + trailer + probeChatEnd, true, true},
 		{"chat stop", "chat", probeChatDelta + probeSSE(`{"choices":[{"delta":{},"finish_reason":"stop"}],`+chat+`}`) + probeChatEnd, true, true},
