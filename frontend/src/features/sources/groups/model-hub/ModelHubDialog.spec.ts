@@ -1,0 +1,226 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { i18n, loadScopes } from '@/i18n/runtime'
+import type { HubCatalog, HubModel } from './api'
+import { paramFields, validCeiling, validParams } from './settings'
+import ModelHubDialog from './ModelHubDialog.vue'
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+vi.mock('@/api/client', () => ({ apiClient: api }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn() }) }))
+
+const endpoint = '/admin/model-hub/groups'
+const ceiling = '0.000000000001'
+const video: HubModel = {
+  capability: 'video', id: 'fixture', name: 'Clip',
+  available: true, verified: false, enabled: false, max_cost: '',
+  params: { durations: [3, 6], max_images: 3, generate_audio: true },
+  discovered_params: { durations: [3, 6], max_images: 3, generate_audio: true },
+  pricing: { _digest: 'not-a-price', per_second: 'synthetic' }
+}
+const text: HubModel = {
+  capability: 'text', id: 'fixture', name: 'Writer', available: true,
+  enabled: false, verified: false, max_cost: '', params: {}
+}
+const group: HubCatalog = {
+  group_id: 7, name: 'First', paused: true, revision: 2,
+  models: [video, text, { ...video, id: 'retired', name: 'Hidden', available: false }]
+}
+const other = { ...group, name: 'Other', group_id: 8, models: [text] }
+
+enableAutoUnmount(afterEach)
+afterEach(() => vi.resetAllMocks())
+
+async function open(data: HubCatalog[] = [group, other], locale: 'zh' | 'en' = 'zh') {
+  await loadScopes(locale, ['core', 'admin/groups'])
+  i18n.global.locale.value = locale
+  api.get.mockResolvedValueOnce({ data })
+  const panel = mount(ModelHubDialog, {
+    global: {
+      plugins: [i18n],
+      stubs: {
+        teleport: true, Icon: true,
+        Select: {
+          props: ['modelValue', 'options', 'disabled'],
+          template: `<select :disabled="disabled" :value="modelValue" @change="$emit('update:modelValue', $event.target.value)">
+            <option v-for="option in options" :value="option.value">{{ option.label }}</option>
+          </select>`
+        }
+      }
+    }
+  })
+  await flushPromises()
+  expect(api.get).toHaveBeenCalledWith(endpoint)
+  return panel
+}
+
+const cost = '[data-testid=hub-ceiling]'
+const verify = '[data-testid=hub-verified]'
+const save = '[data-testid=hub-save]'
+const sync = '[data-testid=hub-sync]'
+const first = '[data-index="0"] input'
+
+describe('model hub group administration', () => {
+  it('loads only the private binding list, without a sync or regular group edits', async () => {
+    const panel = await open([], 'en')
+    expect(panel.text()).toContain('No linked groups')
+    expect(panel.find(save).exists()).toBe(false)
+    expect(panel.find(sync).exists()).toBe(false)
+    expect(api.post).not.toHaveBeenCalled()
+    expect(api.put).not.toHaveBeenCalled()
+  })
+
+  it('loads a new snapshot on manual sync, filters by name and capability and keeps withdrawn offers disabled', async () => {
+    const panel = await open([{ ...group, revision: 0, models: [] }])
+    expect(panel.get('[role=switch]').attributes('disabled')).toBeDefined()
+    api.post.mockResolvedValueOnce({ data: { ...group, revision: 3 } })
+    await panel.get(sync).trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith(endpoint + '/7/sync', undefined, { timeout: 95000 })
+    expect(panel.get<HTMLInputElement>(first).element.checked).toBe(false)
+    expect(panel.get('[data-index="2"] input').attributes('disabled')).toBeDefined()
+    await panel.get('input[type=search]').setValue('wRit')
+    expect(panel.findAll('[data-index]')).toHaveLength(1)
+    await panel.findAll('select')[1].setValue('video')
+    expect(panel.findAll('[data-index]')).toHaveLength(0)
+    await panel.get('input[type=search]').setValue('FIX')
+    expect(panel.findAll('[data-index]')).toHaveLength(1)
+    expect(panel.text()).toContain('synthetic')
+    expect(panel.text()).not.toContain('not-a-price')
+    expect(api.put).not.toHaveBeenCalled()
+  })
+
+  it('saves only manually verified choices and rechecks after any parameter or cost change', async () => {
+    const panel = await open()
+    await panel.get(first).setValue(true)
+    expect(panel.get(sync).attributes('disabled')).toBeDefined()
+    expect(panel.get('select').attributes('disabled')).toBeDefined()
+    for (const invalid of ['0', '-1', '1e2', '0.0000000000001']) {
+      await panel.get(cost).setValue(invalid)
+      expect(panel.get(verify).attributes('disabled')).toBeDefined()
+      expect(panel.get(save).attributes('disabled')).toBeDefined()
+    }
+    await panel.get(cost).setValue('1')
+    await panel.get(verify).setValue(true)
+    await panel.get(cost).setValue(ceiling)
+    expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+    await panel.get(verify).setValue(true)
+    await panel.get('[name=max_images]').setValue('4')
+    expect(panel.get(verify).attributes('disabled')).toBeDefined()
+    await panel.get('[name=max_images]').setValue('2')
+    expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+    const option = panel.get('details').findAll('label').find(el => el.text() === '6')!
+    await option.get('input').setValue(false)
+    await panel.get(verify).setValue(true)
+    await panel.get('[role=switch]').trigger('click')
+    await panel.get('input[type=search]').setValue('Writer')
+    expect(panel.find(first).exists()).toBe(false)
+    const params = { durations: [3], max_images: 2, generate_audio: true }
+    const changes = { enabled: true, verified: true, max_cost: ceiling, params }
+    api.put.mockResolvedValueOnce({
+      data: { ...group, revision: 3, paused: false, models: [{ ...video, ...changes }, ...group.models.slice(1)] }
+    })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(endpoint + '/7', {
+      revision: 2, paused: false,
+      models: [
+        { id: video.id, capability: 'video', ...changes },
+        { id: text.id, capability: 'text', enabled: false, verified: false, max_cost: '', params: {} },
+        { id: 'retired', capability: 'video', enabled: false, verified: false, max_cost: '', params: video.params }
+      ]
+    })
+    expect(panel.emitted('saved')).toHaveLength(1)
+    expect(panel.get(save).attributes('disabled')).toBeDefined()
+    expect(group.models[0].enabled).toBe(false)
+  })
+
+  it('blocks save when a filtered-out selection is invalid and locates that item', async () => {
+    const panel = await open()
+    await panel.get(first).setValue(true)
+    await panel.get('input[type=search]').setValue('writer')
+    expect(panel.get(save).attributes('disabled')).toBeDefined()
+    await panel.findAll('button').find(b => b.text() === '查看待核对项')!.trigger('click')
+    expect(panel.get('[data-index="0"] button').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('preserves drafts after concurrent saves and requires explicit confirmation to reload', async () => {
+    const panel = await open()
+    await panel.get(first).setValue(true)
+    await panel.get(cost).setValue(ceiling)
+    await panel.get(verify).setValue(true)
+    api.put.mockRejectedValueOnce({ status: 409 })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(panel.get('[role=alert]').text()).toContain('草稿仍保留')
+    expect(panel.get<HTMLInputElement>(cost).element.value).toBe(ceiling)
+    expect(panel.get(save).attributes('disabled')).toBeDefined()
+    await panel.get('[role=alert] button').trigger('click')
+    expect(api.get).toHaveBeenCalledTimes(1)
+    api.get.mockResolvedValueOnce({ data: [{ ...group, revision: 8, models: [text] }] })
+    const dialogs = panel.findAll('[role=dialog]')
+    await dialogs[1].findAll('button').at(-1)!.trigger('click')
+    await flushPromises()
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(api.put).toHaveBeenCalledTimes(1)
+    expect(panel.text()).not.toContain('Clip')
+  })
+
+  it('requires a fresh read after an uncertain save and prevents duplicate requests', async () => {
+    const panel = await open()
+    await panel.get('[role=switch]').trigger('click')
+    let finish!: (response: unknown) => void
+    api.put.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await panel.get(save).trigger('click')
+    await panel.get(save).trigger('click')
+    expect(api.put).toHaveBeenCalledTimes(1)
+    finish({ data: group })
+    await flushPromises()
+    expect(panel.get('[role=alert]').text()).toContain('未确认保存结果')
+    expect(panel.get(save).attributes('disabled')).toBeDefined()
+    expect(panel.emitted('saved')).toBeUndefined()
+  })
+
+  it('rereads after a failed sync before switching groups without writing stale data', async () => {
+    const panel = await open()
+    api.post.mockRejectedValueOnce(new Error('offline'))
+    await panel.get(sync).trigger('click')
+    await flushPromises()
+    expect(panel.get(sync).attributes('disabled')).toBeDefined()
+    api.get.mockResolvedValueOnce({ data: [group, other] })
+    await panel.get('select').setValue('8')
+    await flushPromises()
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(panel.get(sync).attributes('disabled')).toBeUndefined()
+    expect(panel.text()).not.toContain('Clip')
+    expect(api.post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('model hub parameter review', () => {
+  it('limits decimal precision without rounding or scientific notation', () => {
+    expect(validCeiling(ceiling)).toBe(true)
+    for (const invalid of ['0', '1e3', '1000000.000000000001', '.1', '1.', '+1', '1'.repeat(25)]) {
+      expect(validCeiling(invalid)).toBe(false)
+    }
+  })
+
+  it('allows subsetting discovered options and restricts manual values to protocol limits', () => {
+    for (const params of [{ durations: [8] }, { durations: [3, 3] }, { durations: [] }, { max_images: 4 }]) {
+      expect(validParams({ ...video, params })).toBe(false)
+    }
+    expect(validParams({ ...video, params: { durations: [6] } })).toBe(true)
+    const frame = { ...video, discovered_params: { required_inputs: ['image'] } }
+    expect(validParams({ ...frame, params: { frames: ['last_frame'] } })).toBe(false)
+    expect(validParams({ ...frame, params: { frames: ['first_frame'] } })).toBe(true)
+    expect(validParams({ ...text, params: { max_tokens: 131073 } })).toBe(false)
+    expect(validParams({ ...text, params: { inputs: ['image'] } })).toBe(false)
+    expect(paramFields({ ...video, discovered_params: { inputs: ['text'] } }).some(field => field.key === 'frames')).toBe(false)
+    expect(paramFields(text).some(field => field.key === 'stream')).toBe(false)
+    const image = { ...text, capability: 'image', discovered_params: { allow_size: true } }
+    expect(validParams({ ...image, params: { sizes: ['010x10'] } })).toBe(false)
+    expect(validParams({ ...image, params: { sizes: ['10x10'] } })).toBe(true)
+    const speech = { ...text, capability: 'speech', discovered_params: { min_speed: 1, max_speed: 2 } }
+    expect(validParams({ ...speech, params: { min_speed: 2, max_speed: 1 } })).toBe(false)
+  })
+})

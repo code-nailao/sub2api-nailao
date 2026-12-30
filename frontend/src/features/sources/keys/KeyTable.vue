@@ -231,7 +231,7 @@
         <!-- Import to CC Switch Button -->
         <button
           type="button"
-          v-if="!hideCcsImport"
+          v-if="!hideCcsImport && !keyGroup(row, groups)?.model_hub"
           @click="emit('importCcs', row)"
           class="flex min-h-11 min-w-10 flex-col items-center justify-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
         >
@@ -300,7 +300,7 @@ import type { ApiKey, Group } from '@/types'
 import { formatDateTime } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import KeyGroupPicker from './KeyGroupPicker.vue'
-import { keyRequestSpeed } from './keyGroups'
+import { keyGroup, keyRequestSpeed } from './keyGroups'
 import { hasRateLimits, percentage, progressColor, rateWindows, usageColor } from './keyLimits'
 import { useKeyCopy } from './useKeyCopy'
 

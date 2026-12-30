@@ -22,8 +22,11 @@
           :class="provider.count > 0 && 'hover:border-primary-300 dark:hover:border-primary-700'"
         >
           <span class="flex h-8 items-center justify-center gap-1.5" aria-hidden="true">
+            <span v-if="provider.hub" class="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <ModelHubIcon :icon="provider.hub.icon" class="size-5" />
+            </span>
             <span
-              v-for="platform in KEY_GROUP_PROVIDER_ICONS[provider.value]"
+              v-for="platform in provider.icons"
               :key="platform"
               class="flex h-8 w-8 items-center justify-center rounded-lg"
               :class="platformBadgeLightClass(platform)"
@@ -44,7 +47,7 @@
     </div>
     <div class="mt-2 grid grid-cols-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
       <p class="col-start-1 row-start-1" aria-live="polite">
-        {{ createScopedGroups.length === 0 ? t('common.noGroupsAvailable') : routing.smart ? t('keys.routing.providerHint') : t(`keys.providerHints.${createProvider}`) }}
+        {{ providerHint }}
       </p>
       <!-- A scope change can switch providers. Reserve room for every hint at the current width. -->
       <template v-if="recommended.length">
@@ -87,7 +90,8 @@
           id="key-routing-switch"
           class="motion-reduce:[&_*]:transition-none"
           :model-value="routing.smart"
-          :aria-describedby="routing.smart ? 'key-routing-hint' : undefined"
+          :disabled="hubSelected"
+          :aria-describedby="hubSelected ? 'key-hub-hint' : routing.smart ? 'key-routing-hint' : undefined"
           data-test="key-smart-routing"
           @update:model-value="toggleRouting"
         />
@@ -171,6 +175,9 @@
         />
       </template>
     </Select>
+    <p v-if="hubSelected" id="key-hub-hint" role="status" class="mt-1.5 text-xs leading-5 text-muted">
+      {{ t('keys.modelHub.hint') }}
+    </p>
     <div
       v-if="routing.smart || routeError"
       id="key-routing-status"
@@ -189,6 +196,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ModelHubIcon from '../../../../../extensions/sources-ui/model-plaza/ModelHubIcon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import KeyGroupOption from './KeyGroupOption.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -219,6 +227,7 @@ const field = ref<HTMLElement>()
 const routing = defineModel<KeyRouting>({ required: true })
 const primaryId = computed(() => routing.value.ids[0] ?? null)
 const primaryGroup = computed(() => props.groups.find(group => group.id === primaryId.value))
+const hubSelected = computed(() => !routing.value.smart && !!primaryGroup.value?.model_hub)
 const eligible = computed(() => props.groups.filter(canRoute))
 const groupPool = computed(() => routing.value.smart ? eligible.value : props.groups)
 const { t } = useI18n()
@@ -239,18 +248,36 @@ function selectGroupScope(scope: KeyGroupScope) {
   storeGroupScope(scope)
 }
 
-const createProvider = ref<KeyGroupProvider>(primaryGroup.value ? getKeyGroupProvider(primaryGroup.value.platform) : 'anthropic')
-const providerHintKeys = [
+function providerOf(group: Group): KeyGroupProvider {
+  return group.model_hub ? 'other' : getKeyGroupProvider(group.platform)
+}
+
+const createProvider = ref<KeyGroupProvider>(primaryGroup.value ? providerOf(primaryGroup.value) : 'anthropic')
+const providerHintKeys = computed(() => [
   'keys.routing.providerHint',
+  ...(props.groups.some(group => group.model_hub) ? ['keys.modelHub.providerHint'] : []),
   ...KEY_GROUP_PROVIDERS.map(provider => `keys.providerHints.${provider}`)
-]
-const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map(value => ({
-  value,
-  label: t(`keys.providers.${value}`),
-  count: createScopedGroups.value.filter(group => getKeyGroupProvider(group.platform) === value).length
-})))
+])
+const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map(value => {
+  const groups = createScopedGroups.value.filter(group => providerOf(group) === value)
+  const hub = groups.find(group => group.model_hub)?.model_hub
+  // Keep the original two-icon layout. When a hub is the only option,
+  // avoid showing an unrelated provider next to it.
+  const icons = hub
+    ? groups.filter(group => !group.model_hub).slice(0, 1).map(group => group.platform)
+    : KEY_GROUP_PROVIDER_ICONS[value]
+  return { value, label: t(`keys.providers.${value}`), count: groups.length, hub, icons }
+}))
+const providerHint = computed(() => {
+  if (!createScopedGroups.value.length) return t('common.noGroupsAvailable')
+  if (routing.value.smart) return t('keys.routing.providerHint')
+  if (createProviderOptions.value.some(option => option.value === createProvider.value && option.hub)) {
+    return t('keys.modelHub.providerHint')
+  }
+  return t(`keys.providerHints.${createProvider.value}`)
+})
 const visibleGroups = computed(() => props.editing && !routing.value.smart ? props.groups : createScopedGroups.value.filter(
-  group => getKeyGroupProvider(group.platform) === createProvider.value &&
+  group => providerOf(group) === createProvider.value &&
     (!routing.value.smart || group.id !== primaryId.value)
 ))
 const formGroupOptions = computed(() => visibleGroups.value.map(group => ({
@@ -287,7 +314,8 @@ async function selectGroup(value: number | string | boolean | null) {
 function toggleRouting(smart: boolean) {
   const primary = primaryGroup.value
   if (primary) {
-    createProvider.value = getKeyGroupProvider(primary.platform)
+    if (smart && primary.model_hub) return
+    createProvider.value = providerOf(primary)
     // Returning to a single group must show the primary, even if the last
     // provider or recommendation filter was for a different candidate.
     if (!smart && !props.publicSettings?.key_recommended_group_ids?.includes(primary.id)) {

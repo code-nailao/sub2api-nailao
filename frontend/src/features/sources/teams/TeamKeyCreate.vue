@@ -44,9 +44,9 @@ onScopeDispose(() => {
 // Share the personal picker's scope preference, never its authorization list.
 const preferred = ref(readStoredGroupScope())
 const available = computed(() => (groups.value ?? []).filter(group =>
-  Number.isSafeInteger(group.id) && group.id > 0 && group.name?.trim() &&
+  !group.model_hub && Number.isSafeInteger(group.id) && group.id > 0 && group.name?.trim() &&
   group.platform?.trim() && Number.isFinite(group.rate_multiplier) && validGroupVersion(group.group_version)))
-const missingVersion = computed(() => groups.value?.some(group => !validGroupVersion(group.group_version)))
+const missingVersion = computed(() => groups.value?.some(group => !group.model_hub && !validGroupVersion(group.group_version)))
 const recommended = computed(() => pickRecommendedGroups(available.value, app.cachedPublicSettings?.key_recommended_group_ids))
 const scope = computed(() => resolveGroupScope(preferred.value, recommended.value.length))
 const scoped = computed(() => scope.value === 'recommended' ? recommended.value : available.value)
@@ -107,7 +107,7 @@ async function refresh(updateSettings = true) {
   const previous = selected.value
   if (updateSettings) void app.fetchPublicSettings(true)
   await groups.load()
-  const latest = groups.value?.find(group => group.id === previous?.id)
+  const latest = available.value.find(group => group.id === previous?.id)
   if (previous && (!sameGroup(previous, latest) || previous !== selected.value)) {
     selected.value = undefined
     changed.value = true

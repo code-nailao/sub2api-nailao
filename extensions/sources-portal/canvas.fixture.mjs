@@ -12,13 +12,13 @@ export { CUSTOM_ID };
 
 // custom: 'off' | 'available' | 'configured'; admin shows the group settings button.
 export async function createCanvasFixture({
-  groups = initialGroups, videoGroups = [], textGroups = [],
-  saved = { group: 26, key: boundKey(26) }, savedVideo, savedText, savedEnabled, otherSaved,
+  groups = initialGroups, videoGroups = [], audioGroups = [], textGroups = [], hubVideoHistoryGroups = [],
+  saved = { group: 26, key: boundKey(26) }, savedVideo, savedAudio, savedText, savedEnabled, otherSaved,
   connection, session, groupsResponse, standalone = false, custom = 'off', admin = false, browser,
 } = {}) {
   const origin = 'https://main.example', canvasOrigin = 'https://canvas.example';
   const parentMessages = [], canvasMessages = [], calls = [], frames = [];
-  const settings = [], state = { custom, admin, groups, videoGroups, textGroups };
+  const settings = [], state = { custom, admin, groups, videoGroups, audioGroups, textGroups, hubVideoHistoryGroups };
   const window = new EventTarget();
   const parent = standalone ? window : { postMessage: (data, target) => { assert.equal(target, origin); parentMessages.push(data); } };
   window.parent = parent;
@@ -43,7 +43,7 @@ export async function createCanvasFixture({
   const document = { body: { dataset: { surface: 'canvas', state: 'loading', shellMode: 'embedded' }, setAttribute(key, value) { this[key] = value; } }, documentElement: { dataset: {}, style: {} }, visibilityState: 'visible', querySelector: (selector) => elements[selector], createElement: (tag) => { if (tag === 'option') return {}; assert.equal(tag, 'iframe'); return makeFrame(); } };
   document.documentElement.style.getPropertyValue = () => '';
   const { localStorage, values } = storageFixture('canvas', { saved, otherSaved });
-  for (const [kind, value] of Object.entries({ video: savedVideo, text: savedText, enabled: savedEnabled })) {
+  for (const [kind, value] of Object.entries({ video: savedVideo, audio: savedAudio, text: savedText, enabled: savedEnabled })) {
     if (value !== undefined) values.set(`sources:creation:9:canvas-${kind}`, JSON.stringify(value));
   }
   const timers = new Map(); let timerID = 0, locked = false;
@@ -54,13 +54,26 @@ export async function createCanvasFixture({
   });
   const { guide, modules } = guideFixture(context);
   const config = (id, keyId, restore, mediaType = 'image') => {
-    const groups = { image: state.groups, video: state.videoGroups, text: state.textGroups }[mediaType];
+    const groups = { image: state.groups, video: state.videoGroups, audio: state.audioGroups, text: state.textGroups }[mediaType];
+    const group = groups.find(group => group.id === id);
     const key = keyId || boundKey(id);
     const connectionId = mediaType === 'image'
-      ? fixtureConnectionId(id, keyId, restore || id === CUSTOM_ID)
+      ? group?.model_hub ? `group-${id}-key-${key}` : fixtureConnectionId(id, keyId, restore || id === CUSTOM_ID)
       : `${mediaType}-group-${id}-key-${key}`;
-    const displayName = id === CUSTOM_ID ? 'Custom image group' : groups.find(group => group.id === id)?.name;
+    const displayName = id === CUSTOM_ID ? 'Custom image group' : group?.name;
     const model = 'fixture-' + mediaType;
+    if (restore && mediaType === 'video' && state.hubVideoHistoryGroups.includes(id)) {
+      const protocol = 'hub_video';
+      const models = group?.model_hub ? [{ id: model, label: model, isDefault: true, parameters: [] }] : [];
+      return { version: 2, surface: 'media', user_id: 9, main_origin: origin,
+        selectedConnectionId: connectionId, authorizationKeyId: key, selectActive: false, retainGrantedConnections: true,
+        connections: [{ id: connectionId, protocol, transport: { baseUrl: origin, credentialRef: 'fixture-key' } }],
+        defaults: models.length ? { video: connectionId + ':' + model } : {},
+        capabilities: [{ id: connectionId, connectionId, protocol, mediaType, displayName: displayName || 'History',
+          inputModes: ['text'], models, task: { engine: 'sub2api', modes: ['async'], createPath: '/v1/videos',
+            statusPathTemplate: '/v1/videos/{id}', resultKind: 'video' } }],
+      };
+    }
     return { version: 2, surface: 'media', user_id: 9, main_origin: origin,
       selectedConnectionId: connectionId, authorizationKeyId: key, selectActive: !restore, retainGrantedConnections: true,
       connections: [{ id: connectionId, apiKey: 'fixture-key' }],
@@ -68,7 +81,8 @@ export async function createCanvasFixture({
       capabilities: [{ id: connectionId, connectionId, groupId: id, mediaType, displayName, models: [{ id: model }] }],
     };
   };
-  const groupsData = () => ({ user_id: 9, canvas_url: canvasOrigin + '/infinite/canvas', main_origin: origin, groups: state.groups, video_groups: state.videoGroups, text_groups: state.textGroups,
+  const groupsData = () => ({ user_id: 9, canvas_url: canvasOrigin + '/infinite/canvas', main_origin: origin, groups: state.groups, video_groups: state.videoGroups, audio_groups: state.audioGroups, text_groups: state.textGroups,
+    hub_video_history_groups: state.hubVideoHistoryGroups,
     custom: { group_id: CUSTOM_ID, enabled: state.custom !== 'off', configured: state.custom === 'configured' }, can_manage: state.admin });
   const auth = new vm.SyntheticModule(['authorizedJSON', 'clearSession', 'currentToken'], function () {
     this.setExport('authorizedJSON', async (path, options) => {

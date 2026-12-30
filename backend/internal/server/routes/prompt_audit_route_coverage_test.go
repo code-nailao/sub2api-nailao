@@ -22,30 +22,36 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 	require.NoError(t, err)
 	pattern := regexp.MustCompile(`(?:gateway|gemini|r|codexDirect|antigravityV1|antigravityV1Beta)\.POST\("([^"]+)"`)
 	matches := pattern.FindAllStringSubmatch(string(routeSource), -1)
+	require.Len(t, matches, strings.Count(string(routeSource), ".POST("), "use literal gateway POST paths so each endpoint is classified")
 	actual := map[string]struct{}{}
 	for _, match := range matches {
 		actual[match[1]] = struct{}{}
 	}
 
+	const hubAdmission = "sources_model_hub_admission.go"
 	audited := map[string][]string{
 		"/messages":                 {"gateway_handler.go", "openai_gateway_handler.go"},
-		"/systemone":                {"gateway_systemone.go"},
+		"/systemone":                {"gateway_systemone.go", hubAdmission},
+		"/decisions":                {hubAdmission},
+		"/rerank":                   {hubAdmission},
+		"/audio/speech":             {hubAdmission},
+		"/audio/transcriptions":     {hubAdmission},
 		"/responses":                {"gateway_handler_responses.go", "openai_gateway_handler.go"},
 		"/responses/*subpath":       {"gateway_handler_responses.go", "openai_gateway_handler.go"},
-		"/chat/completions":         {"gateway_handler_chat_completions.go", "openai_chat_completions.go"},
-		"/embeddings":               {"openai_embeddings.go"},
+		"/chat/completions":         {"gateway_handler_chat_completions.go", "openai_chat_completions.go", hubAdmission},
+		"/embeddings":               {"openai_embeddings.go", hubAdmission},
 		"/alpha/search":             {"openai_alpha_search.go"},
 		"/tools/search":             {"openai_deepseek_tools.go"},
 		"/tools/fetch":              {"openai_deepseek_tools.go"},
 		"/tools/tts":                {"openai_deepseek_tools.go"},
 		"/live":                     {"openai_live.go"},
 		"/realtime/calls":           {"openai_live.go"},
-		"/images/generations":       {"openai_images.go", "grok_media.go"},
+		"/images/generations":       {"openai_images.go", "grok_media.go", hubAdmission},
 		"/images/edits":             {"openai_images.go", "grok_media.go"},
 		"/images/generations/async": {"image_task_handler.go"},
 		"/images/edits/async":       {"image_task_handler.go"},
 		"/images/batches":           {"batch_image_handler.go"},
-		"/videos":                   {"grok_media.go"},
+		"/videos":                   {"grok_media.go", hubAdmission},
 		"/videos/generations":       {"grok_media.go"},
 		"/videos/edits":             {"grok_media.go"},
 		"/videos/extensions":        {"grok_media.go"},
