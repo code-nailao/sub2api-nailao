@@ -130,6 +130,8 @@ curl -X POST "$YOUR_MAIN_ORIGIN/v1/tools/fetch" \
 
 其他 404（包括接口路径不存在、缺少错误字段、HTML）统一返回 `deepseek_tool_error`。正常的路由拒绝提示 `Fetch returned HTTP 404.`。读取中断、错误正文超限或出站检查无法确认结果时，固定消息会说明结果未知。客户端应停止自动重试。其他工具的 404 处理不变。
 
+管理端的请求错误记录在 `upstream_status_code` 中保留抓取服务实际返回的 HTTP 404，`upstream_error_message` 只写固定分类。明确的抓取失败标为 `fetch_target_failed`，仍归入请求错误。其他 404（含正文不完整）标为 `fetch_http_404`，只确认抓取服务返回了 404，无法据此判断目标网页的状态。上游错误字段不包含目标地址、原始响应或凭据。本地拒绝和未收到 HTTP 响应时，上游状态留空。
+
 OCR：替换为本地 PDF、Word、PowerPoint 或图片文件的路径。`curl -F` 会自动设置 multipart 的 `Content-Type` 和边界。
 
 ```sh
