@@ -16,6 +16,9 @@ import (
 // numbers for each index. No key names are derived from Redis values.
 var writeBatch = redis.NewScript(`
 local ttl, n = tonumber(ARGV[1]), tonumber(ARGV[2])
+-- A tick is one third of the lease. Only defer while more than half
+-- remains, leaving at least one sixth for repairs after the next tick.
+local threshold = ttl/2
 local clock = redis.call("TIME")
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
 local ids, renew, drop = {}, {}, {}
@@ -30,7 +33,7 @@ for i = 1, n do
   elseif mode == "end" then
     drop[#drop+1] = row
     drop[#drop+1] = detail
-  elseif mode == "renew" or redis.call("PTTL", row) <= ttl/3 or redis.call("PTTL", detail) <= ttl/3 then
+  elseif mode == "renew" or redis.call("PTTL", row) <= threshold or redis.call("PTTL", detail) <= threshold then
     redis.call("SET", row, value, "PX", ttl)
     redis.call("SET", detail, private, "PX", ttl)
     renew[i] = true
@@ -55,7 +58,7 @@ local function maintain(k, p)
     -- Content updates preserve an existing score. Heal a missing member
     -- immediately, even when another request still owns the same bucket.
     local score = not renew[i] and redis.call("ZSCORE", key, ids[i])
-    if not score or tonumber(score) <= now-ttl then
+    if not score or tonumber(score) <= now-threshold then
       adds[#adds+1] = now
       adds[#adds+1] = ids[i]
     end
@@ -84,7 +87,7 @@ local function maintain(k, p)
   end
   if active > 0 then
     local remaining = redis.call("PTTL", key)
-    if #adds == 0 and remaining <= ttl/3 then
+    if #adds == 0 and remaining <= threshold then
       redis.call("PEXPIRE", key, ttl*2)
     elseif #adds > 0 then
       -- A template is a new set containing exactly these batch positions.

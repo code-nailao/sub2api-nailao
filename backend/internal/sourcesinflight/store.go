@@ -193,7 +193,8 @@ func (s *Store) run() {
 		}
 		if renew && !s.closed {
 			for l := range s.active {
-				l.pub.renew = true
+				// The script checks the actual remaining lease on every
+				// tick. Forced renewals are reserved for uncertain writes.
 				s.pending[l] = struct{}{}
 			}
 		}

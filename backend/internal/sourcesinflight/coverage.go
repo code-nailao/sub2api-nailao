@@ -32,7 +32,12 @@ if not redis.call("ZSCORE", KEYS[1], ARGV[1]) and redis.call("ZCARD", KEYS[1]) >
   return 0
 end
 redis.call("ZADD", KEYS[1], now, ARGV[1])
-redis.call("PEXPIRE", KEYS[1], ARGV[2])
+-- Each generation still expires by score. Only the container can
+-- outlive the last score by one heartbeat lease, with no request data.
+local lifetime = tonumber(ARGV[2])
+if redis.call("PTTL", KEYS[1]) <= lifetime then
+  redis.call("PEXPIRE", KEYS[1], lifetime + tonumber(ARGV[4]))
+end
 if ARGV[3] == "1" then redis.call("SET", KEYS[2], "1", "PX", ARGV[4]) end
 return 1`)
 

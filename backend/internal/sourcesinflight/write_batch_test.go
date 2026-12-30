@@ -129,6 +129,69 @@ func TestInflightBatchOnlyWritesChangedPayload(t *testing.T) {
 	require.False(t, m.Exists(allIndex))
 }
 
+func TestInflightWriteFreshLeaseAndEarlyRepair(t *testing.T) {
+	s, m, calls := batchFixture(t)
+	now := time.Now().UTC()
+	advance := func(d time.Duration) {
+		m.FastForward(d)
+		now = now.Add(d)
+		m.SetTime(now)
+		s.heartbeat(false)
+		calls.take()
+	}
+	advance(0)
+	l := s.Begin(sample())
+	l.Attempt(1, "fixture")
+	writeRows(t, s, l)
+	keys := append(lookupKeys(l.row.UserID, l.row.RequestID), allIndex, userIndex(l.row.UserID))
+	key := rowPrefix + member(l.row)
+	detail := adminPrefix + member(l.row)
+	advance(leaseTTL / 3)
+	l.FirstToken(5)
+	writeRows(t, s, l)
+	require.Equal(t, map[string]int{"SET": 1}, calls.take())
+	require.Equal(t, 2*leaseTTL/3, m.TTL(detail))
+	// Simulate a stale lookup score independently of both healthy payloads.
+	// It must not disappear between this check and the next one.
+	_, err := m.ZAdd(keys[0], float64(now.Add(-leaseTTL+time.Second).UnixMilli()), member(l.row))
+	require.NoError(t, err)
+	writeRows(t, s, l)
+	require.Equal(t, 1, calls.take()["ZADD"])
+	advance(leaseTTL / 6)
+	require.Len(t, s.List(t.Context(), query(t, "request_id=same-identifier", false)).Items, 1)
+	// Half the lease is still left, but deferring another tick could leave
+	// too little time to recover from a transient cache failure.
+	writeRows(t, s, l)
+	mutations := calls.take()
+	require.Equal(t, 2, mutations["SET"])
+	require.Equal(t, len(keys), mutations["ZADD"])
+	require.Equal(t, leaseTTL, m.TTL(key))
+	require.Equal(t, leaseTTL, m.TTL(detail))
+	require.True(t, m.Del(detail))
+	writeRows(t, s, l)
+	require.Equal(t, leaseTTL, m.TTL(detail))
+	require.Equal(t, 2, calls.take()["SET"])
+}
+
+func TestInflightWriteHeartbeatMaintainsIndependentDeadlines(t *testing.T) {
+	s, m, calls := batchFixture(t)
+	now := time.Now().UTC()
+	for i := 1; i <= 12; i++ {
+		m.FastForward(heartbeatEvery)
+		m.SetTime(now.Add(time.Duration(i) * heartbeatEvery))
+		s.heartbeat(false)
+		require.GreaterOrEqual(t, m.TTL(writersKey), rosterTTL)
+		require.LessOrEqual(t, m.TTL(writersKey), rosterTTL+heartbeatLease)
+	}
+	mutations := calls.take()
+	require.Equal(t, 12, mutations["ZADD"])
+	require.LessOrEqual(t, mutations["PEXPIRE"], 4)
+	m.SetTime(now.Add(12*heartbeatEvery + heartbeatLease + time.Millisecond))
+	require.False(t, s.List(t.Context(), query(t, "", true)).Available)
+	m.FastForward(rosterTTL + heartbeatLease + time.Millisecond)
+	require.False(t, m.Exists(writersKey))
+}
+
 func TestInflightBatchPartialLossAndSharedRelease(t *testing.T) {
 	s, m, _ := batchFixture(t)
 	in := sample()

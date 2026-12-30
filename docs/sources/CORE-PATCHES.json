@@ -22409,8 +22409,8 @@
         "usage_inflight",
         "usage_inflight_writes"
       ],
-      "sha256": "48fd0019be63055fc7fd05b9760f124ad85741d8dec0e347b60c7246dd713c9a",
-      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications. Retires expired publisher generations during bounded heartbeat maintenance so active peers cannot keep abandoned slots alive."
+      "sha256": "b797a1eac328c2c8163da912239426a5450b5db1ef05e60881486e8bf11f14fa",
+      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications. Retires expired publisher generations during bounded heartbeat maintenance so active peers cannot keep abandoned slots alive. Limit roster expiry updates without changing individual heartbeat cutoffs."
     },
     {
       "path": "backend/internal/sourcesinflight/inflighttest/store.go",
@@ -22445,8 +22445,8 @@
         "usage_inflight_reads",
         "usage_inflight_writes"
       ],
-      "sha256": "e51377180c69d14c8efb730a30f284b6569baf1a64e67fcc6632ddeeda242fd8",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals. Accepts per-lease acknowledgements, reports partial coverage for isolated index failures and bounds expedited repairs."
+      "sha256": "5ade2fdb4b24d11985bfae4b0d47121094fd7cdb1c8bbe8c4b042c3a38eedbbc",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals. Accepts per-lease acknowledgements, reports partial coverage for isolated index failures and bounds expedited repairs. Schedule progress checks without forcing redundant refreshes of healthy caches."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",
@@ -22550,16 +22550,16 @@
       "features": [
         "usage_inflight_writes"
       ],
-      "sha256": "a893941e19963c2095c24f4f3d07c5c50aa97d43d02ef3fd782d50cd670f6896",
-      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal. Contains failures of superseded alias repairs and individual Lua index operations without blocking unrelated renewals or final deletions. Renew an acknowledged identity during failed retirement of an older lookup bucket, without allowing another rename."
+      "sha256": "2a2c9e79e958d1db9600d96ef5b83db094debb2ebf68515906e051e1b6365000",
+      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal. Contains failures of superseded alias repairs and individual Lua index operations without blocking unrelated renewals or final deletions. Renew an acknowledged identity during failed retirement of an older lookup bucket, without allowing another rename. Inspect payload and index leases separately and repair either before the next periodic check."
     },
     {
       "path": "backend/internal/sourcesinflight/write_batch_test.go",
       "features": [
         "usage_inflight_writes"
       ],
-      "sha256": "7626773a79cae437c63b1111002769ca92b8864d084bc364c830d4c53ddb09d3",
-      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data. Reproduces ambiguous renames followed by wrong-type indexes, validates peer renewal past expiry, independent cleanup, warning visibility and bounded recovery. Keep the current lease visible past its original expiration when the prior index remains malformed."
+      "sha256": "d7b45760cb7b7d86fbef2b3ee1032d216fd86fc25511a82853fefbfae8b9e872",
+      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data. Reproduces ambiguous renames followed by wrong-type indexes, validates peer renewal past expiry, independent cleanup, warning visibility and bounded recovery. Keep the current lease visible past its original expiration when the prior index remains malformed. Verify fresh-key write counts, aging lookup scores, paired renewal and writer liveness independently of the physical key expiration."
     }
   ],
   "scope": [
