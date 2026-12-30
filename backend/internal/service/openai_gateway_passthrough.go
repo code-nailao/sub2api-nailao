@@ -2683,6 +2683,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			}
 			observer.observeResponsesStream(data, rawEventType, plain)
 			upstreamData := dataBytes
+			mayHaveImage := false
 			if !plain {
 				if needModelReplace {
 					line = s.replaceModelInSSELine(line, mappedModel, originalModel)
@@ -2698,7 +2699,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					trimmedData = strings.TrimSpace(string(normalizedData))
 					line = "data: " + string(normalizedData)
 				}
-				if responsesStreamMayHaveImage(trimmedData) {
+				mayHaveImage = responsesStreamMayHaveImage(trimmedData)
+				if mayHaveImage {
 					if normalizedData, normalized := normalizeCompletedImageGenerationStatus(dataBytes); normalized {
 						dataBytes = normalizedData
 						trimmedData = string(normalizedData)
@@ -2717,6 +2719,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 						dataBytes = restoredData
 						trimmedData = strings.TrimSpace(string(restoredData))
 						line = "data: " + string(restoredData)
+						mayHaveImage = responsesStreamMayHaveImage(trimmedData)
 					}
 				}
 			}
@@ -2853,7 +2856,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			} else if responseID == "" {
 				responseID = extractOpenAIResponseIDFromJSONBytes(dataBytes)
 			}
-			if !plain && responsesStreamMayHaveImage(trimmedData) {
+			if mayHaveImage {
 				imageCounter.AddSSEData(dataBytes)
 			}
 			if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(
@@ -2908,7 +2911,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}
-			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			if !plain {
+				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			}
 		}
 		if line == "" {
 			streamID.header = ""

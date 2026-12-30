@@ -117,7 +117,7 @@ func responsesFrameFixture(n int, tool bool) string {
 
 // Exercise the same service boundary with and without the reader goroutine.
 // A long stream crosses both scanner and short-line storage boundaries.
-func runResponsesFrameFixture(tb testing.TB, mode, wire string) time.Duration {
+func runResponsesFrameFixture(tb testing.TB, mode, wire string) (time.Duration, time.Duration) {
 	tb.Helper()
 	svc := newOpenAIImageGenerationControlTestService(nil)
 	if mode == "async" {
@@ -135,26 +135,28 @@ func runResponsesFrameFixture(tb testing.TB, mode, wire string) time.Duration {
 	var usage *OpenAIUsage
 	var first *int
 	var id string
+	ctx := tb.Context()
 	w.start = time.Now()
 	if mode == "pass" {
-		r, err := svc.handleStreamingResponsePassthrough(tb.Context(), resp, c, account, w.start, "model", "model")
+		r, err := svc.handleStreamingResponsePassthrough(ctx, resp, c, account, w.start, "model", "model")
 		if err != nil || r == nil {
 			tb.Fatal("unexpected passthrough error")
 		}
 		usage, first, id = r.usage, r.firstTokenMs, r.responseID
 	} else {
-		r, err := svc.handleStreamingResponse(tb.Context(), resp, c, account, w.start, "model", "model")
+		r, err := svc.handleStreamingResponse(ctx, resp, c, account, w.start, "model", "model")
 		if err != nil || r == nil {
 			tb.Fatal("unexpected streaming error")
 		}
 		usage, first, id = r.usage, r.firstTokenMs, r.responseID
 	}
+	elapsed := time.Since(w.start)
 	if usage == nil || usage.InputTokens != 7 || usage.OutputTokens != 5 || id != "resp_a" ||
-		first == nil || w.cut == 0 || w.cut > strings.Index(wire, "response.completed") ||
+		first == nil || w.cut != strings.Index(wire, "\n\n")+2 || w.first > elapsed ||
 		w.Code != http.StatusOK || string(w.Body.Bytes()) != wire {
 		tb.Fatal("stream output, first flush, identity or token mismatch")
 	}
-	return w.first
+	return w.first, elapsed
 }
 
 func TestSourcesResponsesStreamFrameDelivery(t *testing.T) {
@@ -221,7 +223,12 @@ func TestSourcesResponsesStreamFrameExtensions(t *testing.T) {
 	}
 }
 
+// Standard ns/op and allocations include the HTTP fixture and verification.
+// first-ns/op and service-ns/op measure only the gateway invocation.
 func BenchmarkSourcesResponsesStreamFrame(b *testing.B) {
+	previous := gin.Mode()
+	gin.SetMode(gin.TestMode)
+	b.Cleanup(func() { gin.SetMode(previous) })
 	for _, mode := range []string{"sync", "async", "pass"} {
 		for _, tc := range []struct {
 			name string
@@ -230,15 +237,18 @@ func BenchmarkSourcesResponsesStreamFrame(b *testing.B) {
 		}{{"short", 8, false}, {"long", 256, false}, {"tool", 64, true}} {
 			b.Run(mode+"/"+tc.name, func(b *testing.B) {
 				wire := responsesFrameFixture(tc.n, tc.tool)
-				var first time.Duration
+				var first, elapsed time.Duration
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					first += runResponsesFrameFixture(b, mode, wire)
+					visible, total := runResponsesFrameFixture(b, mode, wire)
+					first += visible
+					elapsed += total
 				}
 				b.StopTimer()
 				b.ReportMetric(float64(first.Nanoseconds())/float64(b.N), "first-ns/op")
-				b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "responses/s")
+				b.ReportMetric(float64(elapsed.Nanoseconds())/float64(b.N), "service-ns/op")
+				b.ReportMetric(float64(b.N)/elapsed.Seconds(), "responses/s")
 			})
 		}
 	}

@@ -813,7 +813,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if plain {
 				streamOutputAccumulator.ProcessEvent(&apicompat.ResponsesStreamEvent{Type: eventType, Delta: delta})
 			} else {
-				if responsesStreamMayHaveImage(data) {
+				mayHaveImage := responsesStreamMayHaveImage(data)
+				if mayHaveImage {
 					if normalizedData, normalized := normalizeCompletedImageGenerationStatus(dataBytes); normalized {
 						dataBytes = normalizedData
 						data = string(normalizedData)
@@ -832,9 +833,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 					data = string(correctedData)
 					line = "data: " + data
 					eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
+					mayHaveImage = responsesStreamMayHaveImage(data)
 				}
 				if eventType == "response.output_item.done" {
-					if responsesStreamMayHaveImage(data) {
+					if mayHaveImage {
 						if imageOutput, ok := extractImageGenerationOutputFromSSEData(dataBytes, streamSeenImages); ok {
 							streamImageOutputs = append(streamImageOutputs, imageOutput)
 						}
@@ -984,7 +986,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				firstTokenMs = &ms
 				stopFirstOutputTimer()
 			}
-			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			if !plain {
+				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			}
 			return
 		}
 

@@ -84,14 +84,14 @@ func responsesStreamData(data, header string) (event, text string, plain bool) {
 // accepts URLs and inline image data. Escaped field names must take the
 // general path. A match only triggers inspection and is never itself evidence.
 func responsesStreamMayHaveImage(data string) bool {
-	return strings.Contains(data, `"result"`) || strings.Contains(data, `"url"`) ||
-		strings.Contains(data, `"b64_json"`) || strings.Contains(data, `\u`)
+	return strings.Contains(data, "result") || strings.Contains(data, "url") ||
+		strings.Contains(data, "b64_json") || strings.Contains(data, `\u`)
 }
 
 // Team metering also consumes model-free frames. Otherwise the observer
 // cannot change without a model key (including escaped spellings).
 func (o *upstreamResponseModelObserver) observeResponsesStream(data, event string, plain bool) {
-	if o.team != nil || (!plain && (strings.Contains(data, `"model"`) || strings.Contains(data, `\u`))) {
+	if o.team != nil || (!plain && (strings.Contains(data, "model") || strings.Contains(data, `\u`))) {
 		o.ObserveOpenAI(streamEventBytes(data), event)
 	}
 }
