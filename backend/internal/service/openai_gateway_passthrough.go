@@ -2642,6 +2642,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 
 	for documentScanner.Scan() {
 		line := documentScanner.Text()
+		if line == "" {
+			dispatchAliasEvent(requestTiming.ResultAliases(), documentScanner, resp.Body)
+		}
 		rejectionObserver.ObserveLine(line)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
@@ -2660,6 +2663,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			observeAliasEvent(requestTiming.ResultAliases(), rawEventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
 				rawEventType = "response.failed"

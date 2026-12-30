@@ -4436,10 +4436,11 @@
         "upstream_0231_responses",
         "upstream_0232_passthrough",
         "upstream_0232_tool_limit",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "418a0a2ecae05b3168ae71b46acc5d1acb440871c524b382dc9ac53cd41c2b3b",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt. Preserves Astra persistent fields supplied by the client and requires a complete rejection before considering another account. Checks passthrough Responses capability memory and inspects complete validation errors before legacy field retries, preserving chargeable rejection handling. Uses the client request policy when validating passthrough stream completions. Checks both the original and restored SSE items and records the transport status separately from the validation outcome. Scope passthrough checks to persistent Astra, preserving ordinary terminals and withholding ambiguous affinity. Keep the local streaming and usage contracts with upstream idle and terminal handling. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents passthrough pool retries and stream failover on ambiguous audio capability failures while retaining error sanitization. Derives Astra effort from the outgoing passthrough model and body, bounds waiting, and stops retries after uncertain transport loss. Keeps smart passthrough compaction on the admitted target across the initial attempt and error handling. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Records each attempt’s actual model and resets response observation without weakening smart routing or paid rejection safeguards. Prevents recovery or account switching on an ambiguous tool limit rejection and preserves the original HTTP error handling. Applies the same no-replay and partial metering rules to passthrough delivery, including transport failures and SSE buffered as JSON. Waits for complete events before passthrough tool translation, metering and terminal delivery. Authorizes stream retry only for explicit uncommitted rate rejection without usage or output evidence."
+      "sha256": "ed0b0dd90146237514def173ab6a87842acdf1bc41d4b6f570c56b823bacb9db",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt. Preserves Astra persistent fields supplied by the client and requires a complete rejection before considering another account. Checks passthrough Responses capability memory and inspects complete validation errors before legacy field retries, preserving chargeable rejection handling. Uses the client request policy when validating passthrough stream completions. Checks both the original and restored SSE items and records the transport status separately from the validation outcome. Scope passthrough checks to persistent Astra, preserving ordinary terminals and withholding ambiguous affinity. Keep the local streaming and usage contracts with upstream idle and terminal handling. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents passthrough pool retries and stream failover on ambiguous audio capability failures while retaining error sanitization. Derives Astra effort from the outgoing passthrough model and body, bounds waiting, and stops retries after uncertain transport loss. Keeps smart passthrough compaction on the admitted target across the initial attempt and error handling. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Records each attempt’s actual model and resets response observation without weakening smart routing or paid rejection safeguards. Prevents recovery or account switching on an ambiguous tool limit rejection and preserves the original HTTP error handling. Applies the same no-replay and partial metering rules to passthrough delivery, including transport failures and SSE buffered as JSON. Waits for complete events before passthrough tool translation, metering and terminal delivery. Authorizes stream retry only for explicit uncommitted rate rejection without usage or output evidence. Observes original passthrough response events and real SSE boundaries for diagnostic aliases without changing stream output or usage handling."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -4496,10 +4497,11 @@
         "responses_stream_terminal_id",
         "upstream_022_request_speed_gateway",
         "upstream_0231_responses",
-        "upstream_0232_tool_limit"
+        "upstream_0232_tool_limit",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "8b423033d91b351c39755daee7199d551c5d3cc4c0d6f1323d0499fa18d752d4",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Reads the current immutable SSE data line directly and preserves ownership of retained failover data without changing event delivery or usage processing. Checks response identity before committing the final native Responses SSE event and preserves upstream usage on failure. Handles successful empty prewarm acknowledgements separately from silent refusals and shares cache lifetime validation with typed Responses usage. Applies the same Codex stateless completion and protocol failure rules to both SSE readers. Enforces native HTTP Responses limits across complete events, protects keepalives and emits a single terminal error without replay on oversized responses. Verifies restored and original output separately so rebuilding a short terminal cannot mask conflicts. Records the gateway validation reason and transport status. Gate SSE terminal repair and diagnostic failures on the scoped attempt. Keep partial IDs for error frames separate from continuation. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents a failed audio stream with a generic capability code from triggering replay before visible output. Keeps ordinary first-output and inter-event timers off for persistent Astra SSE within the bounded attempt. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Collects usage across frames and preserves failed Responses events before compact fallback or account selection. Carries explicit text completion evidence from validated upstream usage envelopes."
+      "sha256": "475cea96edf19ad51d2fd691a8672cf5e4342a5d26e7a374642cd16cd12d5b18",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Reads the current immutable SSE data line directly and preserves ownership of retained failover data without changing event delivery or usage processing. Checks response identity before committing the final native Responses SSE event and preserves upstream usage on failure. Handles successful empty prewarm acknowledgements separately from silent refusals and shares cache lifetime validation with typed Responses usage. Applies the same Codex stateless completion and protocol failure rules to both SSE readers. Enforces native HTTP Responses limits across complete events, protects keepalives and emits a single terminal error without replay on oversized responses. Verifies restored and original output separately so rebuilding a short terminal cannot mask conflicts. Records the gateway validation reason and transport status. Gate SSE terminal repair and diagnostic failures on the scoped attempt. Keep partial IDs for error frames separate from continuation. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents a failed audio stream with a generic capability code from triggering replay before visible output. Keeps ordinary first-output and inter-event timers off for persistent Astra SSE within the bounded attempt. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Collects usage across frames and preserves failed Responses events before compact fallback or account selection. Carries explicit text completion evidence from validated upstream usage envelopes. Connects the ordinary Responses stream reader to the diagnostic event and dispatch checks without changing terminal validation or retry decisions."
     },
     {
       "path": "backend/internal/service/openai_gateway_responses_anthropic_native.go",
@@ -16855,10 +16857,11 @@
     {
       "path": "backend/internal/service/sources_responses_timing.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "a13305760f8e775f386ecc5bed328d1d7756533deee16dc79eb0476a5550c6e2",
-      "reason": "Observes semantic events independently of TTFT mode, uses the same clock for simultaneous milestones and separates pending tool items from useful output."
+      "sha256": "eb5e9bcea3e35f29b0879a50f1edfbdc8f002d29b6397782fb5fff364e825f40",
+      "reason": "Observes semantic events independently of TTFT mode, uses the same clock for simultaneous milestones and separates pending tool items from useful output. Binds result evidence to the authenticated HTTP response owner, checks the parsed forward result and shares terminal observations across JSON and SSE."
     },
     {
       "path": "backend/internal/service/sources_responses_timing_test.go",
@@ -16872,10 +16875,11 @@
       "path": "backend/internal/sourcesdiagnostics/timing/recorder.go",
       "features": [
         "request_diagnostics",
-        "admin_usage_diagnostic_lookup"
+        "admin_usage_diagnostic_lookup",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "b55a1f3d39c4c4b48972e4ffd4bcbbdd997544a2c16c2ea6c78378c06a03105b",
-      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets. Exposes existing safe identifier expressions for equivalent grouping at query time."
+      "sha256": "ff4a8b718c464450d9c2eb3f61b355befce5502c7f3a980b47441932cd0d113d",
+      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets. Exposes existing safe identifier expressions for equivalent grouping at query time. Resets provisional result IDs on each forwarding or transport attempt and attaches confirmed aliases only to the final snapshot."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder_test.go",
@@ -16888,10 +16892,11 @@
     {
       "path": "backend/internal/sourcesdiagnostics/timing/snapshot.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "fdfe94bd3e45d06b9d9442990679bdda8906381dfb3d183e0ec6bbf1bf439b4f",
-      "reason": "Defines optional semantic timing and monotonic attempt offsets with explicit timing origins."
+      "sha256": "a67e14570ba53af305ad94d225f7c3f10a9496e15f37ee0d3f201820cd102ced",
+      "reason": "Defines optional semantic timing and monotonic attempt offsets with explicit timing origins. Adds optional response_id and message_id fields solely to the existing nested diagnostic attempt representation."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/transport.go",
@@ -16941,10 +16946,11 @@
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "diagnostic_response_aliases"
       ],
-      "sha256": "c3b594d3311f5cc6c3511514d0688c30a4243de7baefe5325d3c300670fb7ce2",
-      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and aggregate drop accounting."
+      "sha256": "41781d3851cf79006f36a468da488b871731f3ff9ca080d7add3d41198dbf540",
+      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and aggregate drop accounting. Rechecks diagnostic alias safety and attempt ownership before dropping the user ID and serializing the existing attempt array."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/sampling_test.go",
@@ -21832,6 +21838,62 @@
       ],
       "sha256": "60e48c9090704dca72af7fd9ec06ded958d44e733d334cf3c7e3c0078a9c186b",
       "reason": "Checks match precedence, opt-in JSON fields, safe identifiers, key redaction and the absence of inferred protocol labels."
+    },
+    {
+      "path": "backend/internal/service/openai_sse_data.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "8416bb63349abb8f934eaa3a8f77512312edd355ddf932e22a786715a4fb26b0",
+      "reason": "Exposes actual blank-line completion and original event names to the buffered diagnostic observer while preserving legacy frame callbacks."
+    },
+    {
+      "path": "backend/internal/service/openai_sse_json_documents.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "cb7728c6683494b56cc63cd5f8dc69b7362815c9de918f1e8ed286d1d9e6f836",
+      "reason": "Marks repaired concatenated documents across synchronous and asynchronous readers so synthetic event boundaries cannot confirm diagnostic IDs."
+    },
+    {
+      "path": "backend/internal/service/sources_response_aliases.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "1c665182a158c8e800c42f9ef325bd27924d4e0cb1d3d2db55f03fdfc12749b4",
+      "reason": "Checks original HTTP Responses metadata, terminal identity and a single assistant message from current output. Rejects ambiguous, incomplete and rewritten evidence without retaining content."
+    },
+    {
+      "path": "backend/internal/service/sources_response_aliases_test.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "7e29ce304ae0b1fd9f0fe67f8d70ac91723732e3f1894918d2ea96f4082ab4ff",
+      "reason": "Tests bounded terminal parsing, duplicate and forged IDs, conflicting frames, prewarm, failed forwarding and detached scalar aliases."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/response_aliases_integration_test.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "414967e420d20a44a647aab07f975bf9514e0b661fa0439e5719c52774b7c57e",
+      "reason": "Drives a scripted gateway transport through normal, passthrough, buffered and retried requests, real PostgreSQL sampling and owner-scoped historical usage lookup."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/timing/result_aliases.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "4c0f69774a08b68709c4f8ee2f13dfeaffc13d025431b96f5762556f0990a7b5",
+      "reason": "Tracks detached scalar response and message evidence within one authenticated attempt and rejects unsafe, conflicting or unconfirmed results."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/timing/result_aliases_test.go",
+      "features": [
+        "diagnostic_response_aliases"
+      ],
+      "sha256": "50ac9a201b1a2c0c6b7bfbc623761bc1f9603baec052b3e290eed5da4b54bcdc",
+      "reason": "Verifies user, key and final account consistency, transport retries, cancellation, bounded attempt rollover and storage redaction."
     }
   ],
   "scope": [

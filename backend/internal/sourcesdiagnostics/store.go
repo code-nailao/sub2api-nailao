@@ -184,9 +184,10 @@ SELECT count(*) FROM incoming JOIN sources_timing_samples USING (reason,slot)`
 func sanitize(batch []sample) {
 	for i := range batch {
 		s := &batch[i]
-		s.UserID = 0
 		s.RequestID, s.ClientRequestID = timing.SafeID(s.RequestID), timing.SafeID(s.ClientRequestID)
 		s.UsageRequestID, s.UpstreamRequestID = timing.SafeID(s.UsageRequestID), timing.SafeID(s.UpstreamRequestID)
+		s.SanitizeResultAliases()
+		s.UserID = 0
 		s.Outcome = outcome(s.Outcome)
 		for j := range s.Attempts {
 			a := &s.Attempts[j]

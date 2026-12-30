@@ -63,6 +63,8 @@ type Attempt struct {
 	Index             int    `json:"index"`
 	AccountID         int64  `json:"account_id"`
 	UpstreamRequestID string `json:"upstream_request_id"`
+	ResponseID        string `json:"response_id,omitempty"`
+	MessageID         string `json:"message_id,omitempty"`
 	StatusCode        int    `json:"status_code"`
 	Outcome           string `json:"outcome"`
 	ForwardStartMs    *int64 `json:"forward_start_ms"`

@@ -28,6 +28,9 @@ func ObserveResponsesForward(ctx context.Context, r *timing.Recorder, result *Op
 		usageID = resolveUsageBillingRequestID(ctx, result.RequestID)
 	}
 	output := result.Usage.OutputTokens > 0 || result.Usage.ImageOutputTokens > 0 || result.ImageCount > 0 || result.SearchCount > 0
+	if err == nil && !result.OpenAIWSMode && result.UpstreamRejection == nil && !result.ClientDisconnect {
+		r.ResultAliases().Confirm(result.ResponseID)
+	}
 	r.EndForward(usageID, output, err != nil || result.UpstreamRejection != nil, result.ClientDisconnect)
 }
 
@@ -53,6 +56,12 @@ func (s *OpenAIGatewayService) doTimedResponsesUpstream(c *gin.Context, req *htt
 			}
 		}
 		r.EndHTTP(status, id, ms)
+		if err == nil && resp != nil && c != nil && account != nil {
+			raw, _ := c.Get(openAIHTTPResponseOwnerContextKey)
+			if owner, ok := raw.(openAIHTTPResponseOwner); ok {
+				r.BindResponseOwner(owner.userID, owner.apiKeyID, account.ID)
+			}
+		}
 	}
 	return resp, err
 }
@@ -121,6 +130,9 @@ func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, 
 	}
 	if status != "completed" && (event == "json" || status != "") {
 		return
+	}
+	if !prewarm {
+		observeTerminalAliases(r.ResultAliases(), event, root, reply)
 	}
 	if event != "json" && root.IsObject() {
 		r.SemanticAt(at)
@@ -233,9 +245,16 @@ func observeBufferedResponses(ctx context.Context, observer *upstreamResponseMod
 			return
 		}
 		prewarm := openAICachePrewarm(ctx)
-		forEachOpenAISSEFrame(string(body), func(event string, data []byte) {
+		forEachOpenAISSEFrameWithBoundary(string(body), func(event, header string, data []byte, closed bool) {
+			aliases := r.ResultAliases()
+			observeAliasEvent(aliases, event, header, data)
 			observer.ObserveOpenAI(data, event)
 			observeUnclassifiedResponsesEvent(r, event, data, prewarm)
+			if closed {
+				aliases.Dispatch()
+			} else if aliases != nil {
+				aliases.Reject()
+			}
 		})
 	} else {
 		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))

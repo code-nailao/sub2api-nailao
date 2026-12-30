@@ -624,6 +624,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		}
 	}
 	processSSELine := func(line string, queueDrained bool) {
+		if line == "" {
+			dispatchAliasEvent(requestTiming.ResultAliases(), documentScanner, resp.Body)
+		}
 		rejectionObserver.ObserveLine(line)
 		if streamEarlyErr != nil {
 			return
@@ -652,6 +655,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			observeAliasEvent(requestTiming.ResultAliases(), eventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				eventType = "response.failed"
