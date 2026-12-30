@@ -270,6 +270,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 	}()
 
 	var usage *ClaudeUsage
+	var streamUsage *StreamUsageEvidence
 	var firstTokenMs *int
 	var clientDisconnect bool
 	if input.RequestStream {
@@ -282,6 +283,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 			}
 			return nil, err
 		}
+		streamUsage = streamResult.streamUsage
 		usage = streamResult.usage
 		firstTokenMs = streamResult.firstTokenMs
 		clientDisconnect = streamResult.clientDisconnect
@@ -299,6 +301,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		RequestID:                     resp.Header.Get("x-request-id"),
 		UpstreamHeaders:               resp.Header,
 		Usage:                         *usage,
+		streamUsage:                   streamUsage,
 		Model:                         input.OriginalModel,
 		UpstreamModel:                 input.RequestModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
@@ -404,7 +407,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	account *Account,
 	startTime time.Time,
 	model string,
-) (*streamingResult, error) {
+) (streamOut *streamingResult, streamErr error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -455,6 +458,12 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	}()
 	var firstTokenMs *int
 	clientDisconnected := false
+	meter := StreamUsageEvidence{Protocol: "messages"}
+	defer func() {
+		if streamOut != nil {
+			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
+		}
+	}()
 	sawTerminalEvent := false
 	sawInBandError := false
 	sawNonPingData := false
@@ -588,6 +597,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	//   - 若响应尚未提交且语义状态码满足 failover 条件，返回 UpstreamFailoverError 供上层切号；
 	//   - 否则将原始错误事件透传刷出给客户端并标记 ResponseCommitted，防止上层再补写通用 502 帧。
 	finalizeInBandError := func(appendBlankLine bool) *UpstreamFailoverError {
+		meter.terminal("error")
 		sawInBandError = true
 		rawBody := []byte(strings.TrimSpace(currentEventErrorData))
 		safeguardHit := MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, rawBody, usage, model)
@@ -655,6 +665,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 					if clientDisconnected && streamInterval > 0 {
 						lastRead := time.Unix(0, atomic.LoadInt64(&lastReadAt))
 						if time.Since(lastRead) >= streamInterval {
+							meter.EndReason = "timeout"
 							return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, fmt.Errorf("stream usage incomplete after timeout")
 						}
 					}
@@ -675,6 +686,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 			}
 			if ev.err != nil {
+				meter.readError(ev.err)
 				if sawTerminalEvent {
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 				}
@@ -765,7 +777,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				}
 				payload := streamEventBytes(trimmed)
 				observer.ObserveAnthropic(payload)
-				parseSSEUsagePassthrough(data, usage)
+				parseObservedMessagesUsage(data, usage, &meter)
 				MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), payload, usage)
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
@@ -801,6 +813,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				currentEventIsPing = strings.EqualFold(currentEventName, "ping")
 				currentEventIsError = currentEventHasErrorData || strings.EqualFold(currentEventName, "error")
 				if anthropicStreamEventIsTerminal(currentEventName, "") {
+					meter.terminal("message_stop")
 					sawTerminalEvent = true
 				}
 				pendingEventLines = append(pendingEventLines, line)
@@ -822,6 +835,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			if time.Since(lastRead) < streamInterval {
 				continue
 			}
+			meter.EndReason = "timeout"
 			if clientDisconnected {
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, fmt.Errorf("stream usage incomplete after timeout")
 			}
@@ -1037,12 +1051,20 @@ func extractAnthropicSSEDataLine(line string) (string, bool) {
 // parseSSEUsagePassthrough 从 Anthropic SSE data 行提取 usage（包级函数：
 // Anthropic 平台 passthrough 与国产供应商原生 Anthropic 直通共用）。
 func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
+	parseObservedMessagesUsage(data, usage, nil)
+}
+
+func parseObservedMessagesUsage(data string, usage *ClaudeUsage, meter *StreamUsageEvidence) {
+	if meter != nil && strings.TrimSpace(data) == "[DONE]" {
+		meter.terminal("[DONE]")
+	}
 	if usage == nil || data == "" || data == "[DONE]" {
 		return
 	}
 
 	parsed := gjson.Parse(data)
-	switch parsed.Get("type").String() {
+	eventType := parsed.Get("type").String()
+	switch eventType {
 	case "message_start":
 		msgUsage := parsed.Get("message.usage")
 		if msgUsage.Exists() {
@@ -1062,6 +1084,9 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 			}
 			if v := deltaUsage.Get("output_tokens").Int(); v > 0 {
 				usage.OutputTokens = int(v)
+				if meter != nil {
+					meter.CumulativeUsage = true
+				}
 			}
 			mergeRawAnthropicCacheCreationUsage(deltaUsage, usage)
 		}
@@ -1079,7 +1104,7 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 	// to ClaudeUsage's mutually-exclusive buckets so downstream billing does not
 	// subtract cache tokens from an already-uncached value.
 	usageNode := parsed.Get("usage")
-	if parsed.Get("type").String() == "message_start" {
+	if eventType == "message_start" {
 		usageNode = parsed.Get("message.usage")
 	}
 	if !usageNode.Exists() || usageNode.Type == gjson.Null {
@@ -1094,6 +1119,14 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 		}
 	}
 	normalizeAnthropicCompatiblePromptUsage(usageNode, usage)
+	if meter != nil {
+		switch eventType {
+		case "message_start":
+			meter.InitialUsage = meter.InitialUsage || (usageNode.IsObject() && usage.hasObservedTokens())
+		case "message_stop", "error":
+			meter.terminal(eventType)
+		}
+	}
 }
 
 // normalizeAnthropicCompatiblePromptUsage converts provider-native OpenAI-style

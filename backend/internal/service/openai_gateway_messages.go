@@ -1259,6 +1259,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	responseID := ""
 	var firstTokenMs *int
 	firstChunk := true
+	streamFacts := StreamUsageEvidence{Protocol: "responses"}
+	// A policy response can suppress further writes without losing the client.
+	suppressed := false
 	clientDisconnected := false
 	clientOutputStarted := false
 	var streamFailoverErr error
@@ -1296,6 +1299,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			UpstreamHeaders:               resp.Header,
 			ResponseID:                    responseID,
 			Usage:                         usage,
+			streamUsage:                   streamFacts.snapshot(c, clientDisconnected && !suppressed),
 			Model:                         originalModel,
 			BillingModel:                  billingModel,
 			UpstreamModel:                 upstreamModel,
@@ -1366,7 +1370,8 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			return false
 		}
 		observer.ObserveOpenAI([]byte(payload), event.Type)
-		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
+		streamFacts.responsesEvent(strings.TrimSpace(event.Type), payload)
+		s.parseObservedSSEUsage([]byte(payload), event.Type, &usage, &streamFacts)
 
 		eventType := strings.TrimSpace(event.Type)
 		isBareErrorEvent := eventType == "error"
@@ -1406,6 +1411,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 							clientMsg = "Request blocked by upstream cyber-security policy"
 						}
 						if emit(buildAnthropicStreamErrorSSE("invalid_request_error", clientMsg), true) == nil {
+							suppressed = true
 							c.Writer.Flush()
 						}
 						clientDisconnected = true
@@ -1535,6 +1541,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 
 	// handleScanErr logs scanner errors if meaningful.
 	handleScanErr := func(err error) {
+		streamFacts.readError(err)
 		writeInterruptionError(err)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn("openai messages stream: read error",
@@ -1582,6 +1589,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		for scanner.Scan() {
 			line := scanner.Text()
 			if isOpenAICompatDoneSentinelLine(line) {
+				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
 			frame, ok := parser.AddLine(line)
@@ -1599,6 +1607,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		}
 		if frame, ok := parser.Finish(); ok {
 			if strings.TrimSpace(frame.Data) == "[DONE]" {
+				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
 			if processFrame(frame) {
@@ -1666,6 +1675,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 				// Upstream closed
 				if frame, ok := parser.Finish(); ok {
 					if strings.TrimSpace(frame.Data) == "[DONE]" {
+						streamFacts.terminal("[DONE]")
 						return missingTerminalErr()
 					}
 					if processFrame(frame) {
@@ -1682,6 +1692,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			lastDataAt = time.Now()
 			line := ev.line
 			if isOpenAICompatDoneSentinelLine(line) {
+				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
 			frame, ok := parser.AddLine(line)
@@ -1697,6 +1708,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if time.Since(lastRead) < streamInterval {
 				continue
 			}
+			streamFacts.EndReason = "timeout"
 			if clientDisconnected {
 				return resultWithUsage(), fmt.Errorf("stream usage incomplete after timeout")
 			}

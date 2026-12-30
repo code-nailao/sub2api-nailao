@@ -706,6 +706,7 @@ func writeGatewayErrorResponse(c *gin.Context, status int, errType, message stri
 
 // streamingResult 流式响应结果
 type streamingResult struct {
+	streamUsage      *StreamUsageEvidence
 	usage            *ClaudeUsage
 	firstTokenMs     *int
 	clientDisconnect bool // 客户端是否在流式传输过程中断开
@@ -741,6 +742,7 @@ func partialStreamUsageResult(c *gin.Context, resp *http.Response, streamResult 
 		RequestID:                     resp.Header.Get("x-request-id"),
 		UpstreamHeaders:               resp.Header,
 		Usage:                         *streamResult.usage,
+		streamUsage:                   streamResult.streamUsage,
 		Model:                         model,
 		UpstreamModel:                 upstreamModel,
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
@@ -783,7 +785,7 @@ func sseEventNeedsJSONParse(eventName string, data []byte, useNoopDeltaKeepalive
 	return bytes.Contains(data, sseUsageFieldBytes)
 }
 
-func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel string, mimicClaudeCode bool) (*streamingResult, error) {
+func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http.Response, c *gin.Context, account *Account, startTime time.Time, originalModel, mappedModel string, mimicClaudeCode bool) (streamOut *streamingResult, streamErr error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -935,6 +937,12 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	needModelReplace := originalModel != mappedModel
 	clientModel := compositeClientModel(ctx, "")
 	clientDisconnected := false // 客户端断开标志，断开后继续读取上游以获取完整usage
+	meter := StreamUsageEvidence{Protocol: "messages"}
+	defer func() {
+		if streamOut != nil {
+			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
+		}
+	}()
 	toolNameRestorer := newToolNameStreamRestorer(toolNameRewriteFromContext(c))
 	sawTerminalEvent := false
 	useNoopDeltaKeepalive := c != nil && c.Request != nil && shouldUseClaudeCodeNoopDeltaKeepalive(c.GetHeader("User-Agent"))
@@ -965,6 +973,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 
 		if strings.EqualFold(eventName, "error") ||
 			(strings.Contains(dataLine, `"error"`) && gjson.Get(dataLine, "type").String() == "error") {
+			meter.terminal("error")
 			sseErr := &sseStreamErrorEventError{RawData: dataLine}
 			if usage.hasObservedTokens() {
 				sseErr.ObservedUsage = usage
@@ -977,6 +986,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		if dataLine == "[DONE]" {
+			meter.terminal("[DONE]")
 			sawTerminalEvent = true
 			block := ""
 			if eventName != "" {
@@ -996,6 +1006,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), dataLineBytes, usage)
 			if strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
 				if anthropicStreamEventIsTerminal(eventName, dataLine) {
+					meter.terminal("message_stop")
 					sawTerminalEvent = true
 				}
 			}
@@ -1079,7 +1090,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		// rewriting the wire event. Later SSE deltas may omit some counters.
 		overrideTarget, explicit := s.resolveAnthropicKeyCacheTTLUsageTarget(ctx, cacheTTLMode, account, wireCacheTTL)
 		if explicit {
-			mergeSSEUsagePatch(usage, s.extractSSEUsagePatch(event))
+			patch := s.extractSSEUsagePatch(event)
+			meter.messagesPatch(eventType, patch)
+			mergeSSEUsagePatch(usage, patch)
 			eventChanged = rewriteExplicitAnthropicSSECacheCreation(event, overrideTarget, *usage) || eventChanged
 		} else if overrideTarget != "" {
 			if eventType == "message_start" {
@@ -1116,8 +1129,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		var usagePatch *sseUsagePatch
 		if !explicit {
 			usagePatch = s.extractSSEUsagePatch(event)
+			meter.messagesPatch(eventType, usagePatch)
 		}
 		if anthropicStreamEventIsTerminal(eventName, dataLine) {
+			meter.terminal("message_stop")
 			sawTerminalEvent = true
 		}
 		if !eventChanged {
@@ -1217,6 +1232,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
 			}
 			if ev.err != nil {
+				meter.readError(ev.err)
 				if sawTerminalEvent {
 					flushCarry()
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: clientDisconnected}, nil
@@ -1348,6 +1364,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if time.Since(lastRead) < streamInterval {
 				continue
 			}
+			meter.EndReason = "timeout"
 			if clientDisconnected {
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}, fmt.Errorf("stream usage incomplete after timeout")
 			}

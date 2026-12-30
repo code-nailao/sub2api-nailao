@@ -404,6 +404,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	var terminal openAIRawStreamTerminalState
+	meter := StreamUsageEvidence{Protocol: "chat"}
 	safetyHit := false
 	profileTerminal := ""
 	profileChoiceEnds := make(map[string]bool)
@@ -468,6 +469,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
+					meter.chatUsage(u, usageOnlyChunk || terminal.sawFinishReason)
 					usage = *u
 				}
 				if firstTokenMs == nil && !usageOnlyChunk {
@@ -558,6 +560,12 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	flushToClient()
 
+	if terminal.sawDone {
+		meter.terminal("[DONE]")
+	} else if terminal.sawFinishReason {
+		meter.terminal("finish_reason")
+	}
+	meter.readError(scanErr)
 	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
 		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。
 		_ = resp.Body.Close()
@@ -583,6 +591,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			UpstreamTerminalEvent:         profileTerminal,
 			UpstreamHeaders:               resp.Header,
 			Usage:                         usage,
+			streamUsage:                   meter.snapshot(c, clientDisconnected),
 			Model:                         originalModel,
 			BillingModel:                  billingModel,
 			UpstreamModel:                 upstreamModel,

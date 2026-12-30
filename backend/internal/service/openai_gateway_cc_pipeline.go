@@ -368,6 +368,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 
 // ccStreamScanState 是 scanCCStream 返回的读取状态快照。
 type ccStreamScanState struct {
+	meter StreamUsageEvidence
 	// Usage 为 include_usage chunk 中最近一次出现的用量（上游可能重复发送，
 	// 总是保留最新值）；终态事件中的用量由调用方在 finalize 阶段自行覆盖。
 	Usage OpenAIUsage
@@ -398,6 +399,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 	emit func(*apicompat.ChatCompletionsChunk),
 ) ccStreamScanState {
 	var st ccStreamScanState
+	st.meter.Protocol = "chat"
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 	// handleLine 处理一行上游 SSE；返回 true 表示读到 [DONE] 哨兵，停止读取。
@@ -414,6 +416,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 			return false
 		}
 		if payload == "[DONE]" {
+			st.meter.terminal("[DONE]")
 			st.SawDone = true
 			return true
 		}
@@ -425,7 +428,8 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 
-		if u := extractCCStreamUsage(payload); u != nil {
+		u := extractCCStreamUsage(payload)
+		if u != nil {
 			st.Usage = *u
 		}
 
@@ -436,6 +440,15 @@ func (s *OpenAIGatewayService) scanCCStream(
 				zap.String("request_id", requestID),
 			)
 			return false
+		}
+		for _, choice := range chunk.Choices {
+			if choice.FinishReason != nil && strings.TrimSpace(*choice.FinishReason) != "" {
+				st.meter.terminal("finish_reason")
+				break
+			}
+		}
+		if u != nil {
+			st.meter.chatUsage(u, st.meter.TerminalEvent != "" || (chunk.Choices != nil && len(chunk.Choices) == 0))
 		}
 		if st.FirstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) && chatChunkStartsResponsesOutput(&chunk) {
 			ms := int(time.Since(startTime).Milliseconds())
@@ -491,6 +504,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 			)
 		}
 	}
+	st.meter.readError(st.Err)
 	return st
 }
 

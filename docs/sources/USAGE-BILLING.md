@@ -73,6 +73,23 @@ ORDER BY recorded_at, event_id;
 | `total_cost`、`actual_cost`、`rate_multiplier`、分项费用 | 原用量的本地计价快照，含可用的长上下文和免费档位标记。分项可能不含附加费用，不能按分项或单一倍率重建账本。余额与配额仍以原结算为准。 |
 | `account_rate_multiplier`、`account_rate_source`、`account_stats_cost`、`fixed_upstream_cost` | 账号倍率来自默认值（`default`）或账号设置（`account`，可能由同步写回）。统计成本和拒绝费预留中的固定成本只表示本地口径。显式零保留，未知来源留空。 |
 | `probe_rate_at_pricing` | 单次 Token 用量可复用已启用探测的有效快照，按本地定价时刻沿用调度器的峰谷规则。过期、尚未收到、无适用快照时省略。此值只供参考，不参与扣费。上游实扣、版本和生效区间需要独立凭证。 |
+| `stream_usage` | 单次 HTTP 流的计量阶段和结束信号。缺少整个对象表示未知。字段说明见下节。 |
+
+### 流式计量完整性
+
+普通 HTTP 文本流在已有 `kind=usage` 的计价依据中可选保存 `stream_usage`。不增加迁移或单独写入。新增标记只包含布尔值和固定分类，不保存帧、正文、原始结束原因或错误信息。分类不合法或新增字段使凭证超过 4 KiB 时，先去掉流式字段，再按原规则保存其余依据。没有结算凭证的失败不新增凭证。历史数据、非流式请求、长连接、多轮合并、恢复回执和未接入的路径省略该对象。不得根据 Token 数、HTTP 200 或下游看到的结束帧推断完整性。
+
+| 字段 | 含义 |
+| --- | --- |
+| `protocol` | 实际读取的上游协议，取 `responses`、`messages` 或 `chat`。普通流、透传及已接入的协议转换都从原解析入口采集，转换时网关自行补发的结束帧不算上游终态。 |
+| `initial_usage` | Responses 的创建或排队事件、Messages 的 `message_start`，或 Chat 首次在非末尾块中报告了可用计量。 |
+| `cumulative_usage` | Responses 的其他非终态事件报告了计量，Messages 的 `message_delta` 报告了累计输出，或 Chat 再次在非末尾块中报告了计量。初始值和累计值不可相加。 |
+| `terminal_usage` | Responses 终态携带可用计量，或 Chat 在独立用量块或结束时报告计量。仅有空对象、无用量或全零占位不算有效报告。Messages 的累计输出看上一项。 |
+| `terminal_event` | 观测到的固定协议标记，如 `response.completed`、`response.incomplete`、`response.failed`、`message_stop`、`finish_reason` 或 `[DONE]`。兼容转换接受带停止原因的 `message_delta`。缺失表示未确认终态。 |
+| `end_reason` | 固定分类。正常完成为 `completed`，仅结束信号为 `done`，其他情况包括 `incomplete`、`failed`、`canceled`、`eof`、`read_error`、`timeout` 和 `limit`。不保存原始原因、错误或流内容。 |
+| `downstream_aborted` | 网关观察到下游写入失败或请求取消。网关仍可能读完上游并拿到终态用量，需与上游标记分开核对。 |
+
+例如，Messages 只有初始计量就断流，和收到累计输出后正常结束的短回答，可能有完全相同的输出 Token 数。Responses 收到成功终态也可能只保留此前的计量。各标记只用于核对，不改变原计量、价格、扣费、重试或恢复规则。
 
 在隔离环境运行 `TestSourcesUsageEvidence` 前缀的单元与 PostgreSQL 集成测试。核验缓存改写、时间归属、倍率来源、字段过滤、旧回执与票据、请求重试、并发与批量、冷归档、事务回滚、写入失败隔离、固定拒绝费及图片冻结与结算的区别。
 

@@ -29,6 +29,7 @@ var anthropicCompatDisconnectDrainInterval = 180 * time.Second
 // 继续读取上游以合并最终 usage。逐行读间隔受 gateway.stream_data_interval_timeout
 // 限制；该配置未启用时，客户端断开后以 anthropicCompatDisconnectDrainInterval 限制。
 type anthropicCompatStream struct {
+	meter       StreamUsageEvidence
 	pump        *anthropicNativeLinePump
 	body        io.Closer
 	maxLineSize int
@@ -67,6 +68,7 @@ func newAnthropicCompatStream(cfg *config.Config, c *gin.Context, resp *http.Res
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
 	scanner.Split(newBoundedSSESplit(cfg, maxLineSize, nil))
 	stream := &anthropicCompatStream{
+		meter:       StreamUsageEvidence{Protocol: "messages"},
 		pump:        newAnthropicNativeLinePump(scanner, anthropicNativeStreamInterval(cfg), cfg),
 		body:        resp.Body,
 		maxLineSize: maxLineSize,
@@ -105,6 +107,7 @@ func (st *anthropicCompatStream) nextLine() (string, bool) {
 		line, err := st.pump.nextOrClientGone(st.clientGone)
 		if err == nil {
 			if payload, ok := extractOpenAISSEDataLine(line); ok && strings.TrimSpace(payload) == "[DONE]" {
+				st.meter.terminal("[DONE]")
 				st.sawTerminal = true
 			}
 			return line, true
@@ -122,6 +125,7 @@ func (st *anthropicCompatStream) nextLine() (string, bool) {
 			}
 		}
 		st.readErr = err
+		st.meter.readError(err)
 		switch {
 		case errors.Is(err, errAnthropicNativeStreamIdle):
 			_ = st.body.Close()
@@ -149,12 +153,18 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 	case "message_start":
 		st.sawMessageStart = true
 	case "message_stop":
+		st.meter.terminal("message_stop")
 		st.sawTerminal = true
 	case "message_delta":
+		if event.Usage != nil && event.Usage.OutputTokens > 0 {
+			st.meter.CumulativeUsage = true
+		}
 		if event.Delta != nil && event.Delta.StopReason != "" {
+			st.meter.terminal("message_delta")
 			st.sawTerminal = true
 		}
 	case "error":
+		st.meter.terminal("error")
 		st.upstreamErrPayload = payload
 		st.upstreamErrType = firstNonEmpty(gjson.Get(payload, "error.type").String(), "upstream_error")
 		st.upstreamErrMessage = firstNonEmpty(sanitizeUpstreamErrorMessage(gjson.Get(payload, "error.message").String()), "upstream stream error")

@@ -725,6 +725,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
 			ClientDisconnect:              stream.clientDisconnected,
+			streamUsage:                   stream.meter.snapshot(c, stream.clientDisconnected),
 		}
 	}
 
@@ -743,6 +744,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		// Also capture usage from message_start
 		if event.Type == "message_start" && event.Message != nil {
 			mergeAnthropicUsage(&usage, event.Message.Usage)
+			stream.meter.InitialUsage = stream.meter.InitialUsage || usage.hasObservedTokens()
 		}
 		if stream.clientDisconnected {
 			return

@@ -34,6 +34,7 @@ var errOpenAISSEPanic = errors.New("openai SSE reader panicked")
 
 // openaiStreamingResult streaming response result
 type openaiStreamingResult struct {
+	streamUsage           *StreamUsageEvidence
 	upstreamTerminalEvent string
 	upstreamRejection     *UpstreamRejectionEvidence
 	usage                 *OpenAIUsage
@@ -197,6 +198,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 
 	usage := &OpenAIUsage{}
+	meter := StreamUsageEvidence{Protocol: "responses"}
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
 	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
@@ -322,6 +324,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	eventShouldFlush := false
 	var createdAtStamper responsesCreatedAtStamper
 	responseTooLarge := func(reason string) error {
+		meter.EndReason = "limit"
 		err := &OpenAIResponseTooLargeError{Reason: reason}
 		stopOpenAIUnknownUpstreamSubmission(c, err)
 		_ = resp.Body.Close()
@@ -440,6 +443,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	streamSearchSeen := make(map[string]struct{})
 	resultWithUsage := func() *openaiStreamingResult {
 		return &openaiStreamingResult{
+			streamUsage:           meter.snapshot(c, clientDisconnected),
 			upstreamTerminalEvent: rejectionObserver.CompletionEvent(),
 			usage:                 usage,
 			firstTokenMs:          firstTokenMs,
@@ -527,6 +531,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if scanErr == nil {
 			return nil, nil, false
 		}
+		meter.readError(scanErr)
 		if evidence := rejectionObserver.Evidence(); evidence != nil {
 			return resultWithUsage(), &UpstreamRejectionError{Evidence: evidence}, true
 		}
@@ -652,6 +657,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			meter.responsesEvent(eventType, data)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				eventType = "response.failed"
@@ -723,7 +729,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				// response.failed 自带上游已消耗的 usage（input token 通常已扣）；必须先解析
 				// 再打 cyber 标记，否则 mark 记到的是解析前的 0，导致流式 cyber 按 0 token 计费
 				// 而漏记真实用量。对齐 WS V2 / Chat 流式路径（均先解析 usage 再 Mark）。
-				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+				s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
 				if hit, code, msg := detectOpenAICyberPolicy(dataBytes); hit {
 					cyberHit = true
 					MarkOpsCyberPolicy(c, CyberPolicyMark{
@@ -879,7 +885,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
 				fixed, idErr := streamID.completeWire(dataBytes, upstreamData)
 				if idErr != nil {
-					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+					s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
 					responseID = ""
 					streamEarlyErr = idErr
 					streamID.recordFailure(c, account, false, upstreamRequestID, resp.StatusCode)
@@ -955,7 +961,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				firstTokenMs = &ms
 				stopFirstOutputTimer()
 			}
-			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
 			return
 		}
 
@@ -1197,6 +1203,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				_ = resp.Body.Close()
 				return finalizeStream()
 			}
+			meter.EndReason = "timeout"
 			if clientDisconnected {
 				return resultWithUsage(), fmt.Errorf("stream usage incomplete after timeout")
 			}
@@ -1245,6 +1252,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			for ev := range events {
 				markEventProcessed(ev)
 			}
+			meter.EndReason = "timeout"
 			return resultWithUsage(), s.newOpenAIFirstOutputTimeoutError(
 				ctx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),
 				startTime, originalModel, reasoningEffort,
@@ -1512,6 +1520,10 @@ func (s *OpenAIGatewayService) parseSSEUsageBytes(data []byte, usage *OpenAIUsag
 }
 
 func (s *OpenAIGatewayService) parseSSEUsageBytesWithType(data []byte, eventType string, usage *OpenAIUsage) {
+	s.parseObservedSSEUsage(data, eventType, usage, nil)
+}
+
+func (s *OpenAIGatewayService) parseObservedSSEUsage(data []byte, eventType string, usage *OpenAIUsage, meter *StreamUsageEvidence) {
 	if usage == nil || len(data) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) {
 		return
 	}
@@ -1525,7 +1537,11 @@ func (s *OpenAIGatewayService) parseSSEUsageBytesWithType(data []byte, eventType
 	if !ok {
 		return
 	}
-	if openAIStreamEventTypeIsTerminal(effectiveOpenAISSEEventType(data, eventType)) {
+	eventType = effectiveOpenAISSEEventType(data, eventType)
+	if meter != nil && openAIUsageHasTokens(&parsedUsage) {
+		meter.responsesUsage(eventType)
+	}
+	if openAIStreamEventTypeIsTerminal(eventType) {
 		if !openAIUsageHasTokens(&parsedUsage) && openAIUsageHasTokens(usage) {
 			return
 		}

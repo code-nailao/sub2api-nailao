@@ -277,6 +277,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
+			streamUsage:                   scan.meter.snapshot(c, clientDisconnected),
 			ClientDisconnect:              clientDisconnected,
 		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
 	}
@@ -316,6 +317,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 		Stream:                        true,
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  scan.FirstTokenMs,
+		streamUsage:                   scan.meter.snapshot(c, clientDisconnected),
 		ClientDisconnect:              clientDisconnected,
 	}, nil
 }
