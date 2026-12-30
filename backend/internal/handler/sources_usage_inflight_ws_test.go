@@ -1,0 +1,128 @@
+//go:build unit
+
+package handler
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	coderws "github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+)
+
+// Real local client and handler. Bridge reads synthetic SSE pipes, both
+// native modes connect only to the loopback fixture below.
+func TestInflightWebSocketModes(t *testing.T) {
+	for _, mode := range []string{service.OpenAIWSIngressModeCtxPool, service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeHTTPBridge} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			r, s := inflightTestRouter(t)
+			accounts := toolLimitAccounts(false)[:1]
+			accounts[0].Extra["openai_apikey_responses_websockets_v2_enabled"] = true
+			accounts[0].Extra["openai_apikey_responses_websockets_v2_mode"] = mode
+			frames := make(chan string)
+			stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				conn, err := coderws.Accept(w, req, nil)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				for range 2 {
+					if _, _, err := conn.Read(ctx); err != nil {
+						return
+					}
+					for range 2 {
+						select {
+						case frame := <-frames:
+							if conn.Write(ctx, coderws.MessageText, []byte(frame)) != nil {
+								return
+							}
+						case <-ctx.Done():
+							return
+						}
+					}
+				}
+			}))
+			defer stub.Close()
+			accounts[0].Credentials["base_url"] = stub.URL
+			up := &openAIPassthroughKeepaliveUpstream{}
+			var pipes []*io.PipeWriter
+			for range 2 {
+				in, out := io.Pipe()
+				defer out.Close()
+				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: in})
+				pipes = append(pipes, out)
+			}
+			h, usage := newResponsesPoolHandler(t, up, accounts)
+			h.concurrencyHelper = inflightSlots()
+			h.cfg.Default.RateMultiplier = 1
+			h.cfg.Security.URLAllowlist.AllowInsecureHTTP = true
+			ws := &h.cfg.Gateway.OpenAIWS
+			ws.Enabled, ws.APIKeyEnabled, ws.ResponsesWebsocketsV2, ws.ModeRouterV2Enabled = true, true, true, true
+			ws.DialTimeoutSeconds, ws.ReadTimeoutSeconds, ws.WriteTimeoutSeconds = 5, 5, 5
+			defer h.gatewayService.CloseOpenAIWSPool()
+			done := make(chan struct{})
+			r.GET("/v1/responses", func(c *gin.Context) { defer close(done); h.ResponsesWebSocket(c) })
+			server := httptest.NewServer(r)
+			defer server.Close()
+			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/v1/responses", nil)
+			require.NoError(t, err)
+			defer client.CloseNow()
+			var prior string
+			for i := range 2 {
+				err = client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","input":"fixture"}`))
+				require.NoError(t, err)
+				waiting := inflightWait(t, s, 1, "waiting", 1)[0]
+				require.Equal(t, i+1, waiting.Turn)
+				require.NotEqual(t, prior, waiting.LiveID)
+				require.Empty(t, waiting.RequestID)
+				prior = waiting.LiveID
+				write := func(frame string) {
+					if mode == service.OpenAIWSIngressModeHTTPBridge {
+						_, err := fmt.Fprint(pipes[i], "data: "+frame+"\n\n")
+						require.NoError(t, err)
+					} else {
+						select {
+						case frames <- frame:
+						case <-ctx.Done():
+							t.Fatal("local upstream unavailable")
+						}
+					}
+				}
+				write(inflightDelta)
+				active := inflightWait(t, s, 1, "streaming", 1)[0]
+				require.Equal(t, prior, active.LiveID)
+				write(strings.Replace(inflightCompleted, "resp_fixture", fmt.Sprintf("resp_fixture_%d", i), 1))
+				require.NoError(t, pipes[i].Close())
+				for _, kind := range []string{"response.output_text.delta", "response.completed"} {
+					_, msg, err := client.Read(ctx)
+					require.NoError(t, err)
+					require.Equal(t, kind, gjson.GetBytes(msg, "type").String())
+				}
+				inflightWait(t, s, 0, "", 0)
+			}
+			_ = client.CloseNow()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal("socket handler did not stop")
+			}
+			records := usage.snapshot()
+			require.Len(t, records, 2)
+			require.NotEqual(t, records[0].RequestID, records[1].RequestID)
+			for _, r := range records {
+				require.Equal(t, 3, r.OutputTokens)
+			}
+		})
+	}
+}

@@ -455,6 +455,12 @@ func provideCleanup(
 		}
 
 		infraSteps := []cleanupStep{
+			{"InflightUsage", func() error {
+				if handlers != nil {
+					return handlers.Inflight.Close()
+				}
+				return nil
+			}},
 			{"Redis", func() error {
 				if rdb == nil {
 					return nil

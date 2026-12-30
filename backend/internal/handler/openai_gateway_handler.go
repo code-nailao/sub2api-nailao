@@ -30,6 +30,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -307,7 +308,8 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 		service.AcquireTeamUsage(parent)
 		inflightDone := service.InflightReservationFromContext(parent).Acquire()
 		spendDone := service.AcquirePersonalSpend(parent)
-		done = func() { inflightDone(); spendDone() }
+		finishObservation := sourcesinflight.From(parent).Settle()
+		done = func() { inflightDone(); spendDone(); finishObservation() }
 	}
 	requestContext := usageRecordContext(parent, context.Background())
 	return func(ctx context.Context) {
@@ -3572,6 +3574,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	)
 	setOpsRequestContext(c, reqModel, true)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
+	liveSocket := beginInflightSocket(c, reqModel, firstTurnStartedAt)
+	defer liveSocket.finish()
 
 	if decision := h.checkSecurityAuditStage(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, firstMessage, "first_turn"); decision != nil && !decision.AllowNextStage {
 		writeSecurityAuditWSError(ctx, wsConn, decision)
@@ -4234,7 +4238,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
-			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+		}
+		afterTurn := func(live *inflightAttempt) func(int, *service.OpenAIForwardResult, error) {
+			return func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				usageCtx, finishObservation := live.after(ctx, turn, turnErr)
+				defer finishObservation()
 				turnStart := getTurnStart(turn)
 				// Capture key and pricing time together before releasing slots.
 				bill := turnBillingAPIKeys.snapshot(turn)
@@ -4331,7 +4339,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				nativeV2 := service.HasCompactionTriggerInInput(cyberBlockBody)
-				h.submitOpenAIUsageRecordTask(ctx, result, func(taskCtx context.Context) {
+				h.submitOpenAIUsageRecordTask(usageCtx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
 						Result:             result,
 						APIKey:             bill.key,
@@ -4358,7 +4366,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						)
 					}
 				})
-			},
+			}
 		}
 
 		wsFirstMessage := wsAttemptMessage
@@ -4392,7 +4400,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 			}
 			if err == nil {
-				err = h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+				attemptHooks := *hooks
+				proxyCtx, live := liveSocket.attempt(wsAttemptCtx, account.ID, &attemptHooks)
+				attemptHooks.AfterTurn = afterTurn(live)
+				err = h.gatewayService.ProxyResponsesWebSocketFromClient(proxyCtx, c, wsConn, account, token, wsFirstMessage, &attemptHooks)
+				live.finish(err)
 			}
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
@@ -4689,6 +4701,7 @@ func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, tas
 }
 
 func (h *OpenAIGatewayHandler) submitOpenAIUsageRecordTask(parent context.Context, result *service.OpenAIForwardResult, task service.UsageRecordTask) {
+	observeInflightResult(parent, result)
 	// Money-critical bills never drop on pool overflow: media, search surcharge, voice.
 	if result != nil && (result.ImageCount > 0 || result.VideoCount > 0 ||
 		result.DeepSeekTools != nil || result.SearchCount > 0 || result.WebSearchCalls > 0 || result.AudioUsage != nil ||
