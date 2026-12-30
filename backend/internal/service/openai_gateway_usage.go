@@ -257,25 +257,38 @@ func (usage OpenAIUsage) billingUsageTokens() UsageTokens {
 }
 
 func openAIUsageBillingID(ctx context.Context, a *Account, key *APIKey, result *OpenAIForwardResult) (string, error) {
-	if requestIDWasRedacted(a, result.UpstreamHeaders, result.RequestID) {
+	// These IDs were bound before dispatch or verified against the reservation
+	// by rejectionReservationForUsage. Never infer this authority from a prefix.
+	if state := result.deepSeekBilling; state != nil && result.DeepSeekTools != nil && state.journalID != "" {
+		return state.journalID, nil
+	}
+	if result.UpstreamRejectionReservationID != "" && result.RequestID == result.UpstreamRejectionReservationID {
+		return result.UpstreamRejectionReservationID, nil
+	}
+	origin := requestIDFromHTTP
+	if result.OpenAIWSMode || (result.VideoCount > 0 && result.ResponseID != "" &&
+		result.RequestID == StableGrokVideoBillingRequestID(result.ResponseID)) {
+		origin = requestIDFromTask
+	}
+	if requestIDMatchesEcho(a, result.UpstreamHeaders, result.RequestID, origin) {
 		switch {
 		case key.IsTeamKey():
-			return independentUsageID(ctx, a, key)
+			return independentUsageID(ctx, key)
 		case result.OpenAIWSMode:
 			// Multiple turns can share one connection context. Only an ID
 			// already assigned to this turn can replace a rejected one.
-			if turn := accountSafeRequestID(a, strings.TrimSpace(result.wsFallbackBillingID)); turn != "" {
+			if turn := strings.TrimSpace(result.wsFallbackBillingID); turn != "" && !requestIDIsCredential(a, turn) {
 				return turn, nil
 			}
 			return "", ErrUsageBillingRequestIDRequired
 		case result.VideoCount > 0 && result.UpstreamRejectionReservationID == "":
 			// A per-poll context ID would split the same video across bills.
-			if task := accountSafeRequestID(a, strings.TrimSpace(result.ResponseID)); task != "" {
+			if task := strings.TrimSpace(result.ResponseID); task != "" && !requestIDMatchesEcho(a, result.UpstreamHeaders, task, requestIDFromTask) {
 				return StableGrokVideoBillingRequestID(task), nil
 			}
 			return "", ErrUsageBillingRequestIDRequired
 		default:
-			return independentUsageID(ctx, a, key)
+			return independentUsageID(ctx, key)
 		}
 	}
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
@@ -343,6 +356,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if err != nil {
 		return err
 	}
+	ctx = usageBillingContext(ctx, billingAccount, result.UpstreamHeaders)
 	requestID, err := openAIUsageBillingID(ctx, billingAccount, apiKey, result)
 	if err != nil {
 		return err
@@ -769,7 +783,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKey:                         apiKey,
 		Account:                        account,
 		Subscription:                   subscription,
-		RequestPayloadHash:             resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash, billingAccount),
+		RequestPayloadHash:             resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash),
 		IsSubscriptionBill:             isSubscriptionBilling && !simpleModeKeyRateLimitOnly,
 		AccountRateMultiplier:          accountRateMultiplier,
 		APIKeyService:                  input.APIKeyService,

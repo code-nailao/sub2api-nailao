@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
@@ -303,19 +304,30 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 	// by the caller after recording the usage log.
 }
 
-// Use the same context precedence for correlation and the payload fallback.
-// Reject an echoed credential even if it was also supplied in the context.
-func usageBillingContextID(ctx context.Context, account *Account) string {
+// Request context IDs have their own origin. Filter an observed echo from
+// both correlation and the payload fallback, never an incidental substring.
+func usageBillingContext(ctx context.Context, account *Account, h http.Header) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	for _, key := range []ctxkey.Key{ctxkey.ClientRequestID, ctxkey.RequestID} {
+		value, _ := ctx.Value(key).(string)
+		if id := strings.TrimSpace(value); id != "" && requestIDMatchesEcho(account, h, id, requestIDFromContext) {
+			ctx = context.WithValue(ctx, key, "")
+		}
+	}
+	return ctx
+}
+
+func usageBillingContextID(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	client, _ := ctx.Value(ctxkey.ClientRequestID).(string)
-	if id := accountSafeRequestID(account, strings.TrimSpace(client)); id != "" {
-		return "client:" + id
+	if client, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(client) != "" {
+		return "client:" + strings.TrimSpace(client)
 	}
-	local, _ := ctx.Value(ctxkey.RequestID).(string)
-	if id := accountSafeRequestID(account, strings.TrimSpace(local)); id != "" {
-		return "local:" + id
+	if local, _ := ctx.Value(ctxkey.RequestID).(string); strings.TrimSpace(local) != "" {
+		return "local:" + strings.TrimSpace(local)
 	}
 	return ""
 }
@@ -327,7 +339,7 @@ func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string)
 	if isForcedUsageBillingRequestID(requestID) {
 		return requestID
 	}
-	if id := usageBillingContextID(ctx, nil); id != "" {
+	if id := usageBillingContextID(ctx); id != "" {
 		return id
 	}
 	if requestID != "" {
@@ -338,7 +350,7 @@ func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string)
 
 // A rejected supplier ID cannot identify a bill. Do not enter the ordinary
 // missing-ID fallback or the legacy write path without an independent ID.
-func independentUsageID(ctx context.Context, account *Account, key *APIKey) (string, error) {
+func independentUsageID(ctx context.Context, key *APIKey) (string, error) {
 	if key.IsTeamKey() {
 		// applyUsageBilling still validates the entire hold and meter binding.
 		key.team.mu.Lock()
@@ -347,7 +359,7 @@ func independentUsageID(ctx context.Context, account *Account, key *APIKey) (str
 		if strings.TrimSpace(id) != "" {
 			return id, nil
 		}
-	} else if id := usageBillingContextID(ctx, account); id != "" {
+	} else if id := usageBillingContextID(ctx); id != "" {
 		return id, nil
 	}
 	return "", ErrUsageBillingRequestIDRequired
@@ -388,11 +400,11 @@ func StableGrokRealtimeBillingRequestID(sessionID string) string {
 	return "grok_realtime:" + sessionID
 }
 
-func resolveUsageBillingPayloadFingerprint(ctx context.Context, requestPayloadHash string, account *Account) string {
+func resolveUsageBillingPayloadFingerprint(ctx context.Context, requestPayloadHash string) string {
 	if payloadHash := strings.TrimSpace(requestPayloadHash); payloadHash != "" {
 		return payloadHash
 	}
-	return usageBillingContextID(ctx, account)
+	return usageBillingContextID(ctx)
 }
 
 func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsageBillingParams) *UsageBillingCommand {
@@ -985,10 +997,11 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	user := input.User
 	account := input.Account
 	subscription := input.Subscription
+	ctx = usageBillingContext(ctx, account, result.UpstreamHeaders)
 	var requestID string
 	if requestIDWasRedacted(account, result.UpstreamHeaders, result.RequestID) {
 		var err error
-		requestID, err = independentUsageID(ctx, account, apiKey)
+		requestID, err = independentUsageID(ctx, apiKey)
 		if err != nil {
 			return err
 		}
@@ -1104,7 +1117,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		APIKey:                     apiKey,
 		Account:                    account,
 		Subscription:               subscription,
-		RequestPayloadHash:         resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash, account),
+		RequestPayloadHash:         resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash),
 		IsSubscriptionBill:         isSubscriptionBilling && !simpleModeKeyRateLimitOnly,
 		AccountRateMultiplier:      accountRateMultiplier,
 		APIKeyService:              input.APIKeyService,

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"golang.org/x/net/http/httpguts"
 )
@@ -57,28 +58,101 @@ func accountSafeRequestID(account *Account, id string) string {
 	return id
 }
 
-// Keep a refused ID distinct from a genuinely missing one. Some transports
-// remove the value before constructing the result. Others pass the original
-// headers and may wrap the upstream ID in a media task prefix.
+// A context, queue or task ID is not an upstream header. A word shared
+// with a credential is not evidence of an echo. Only the whole credential
+// itself is unsafe without a matching response value.
+func requestIDIsCredential(a *Account, id string) bool {
+	if a == nil || id == "" {
+		return false
+	}
+	for _, key := range SensitiveCredentialKeys {
+		if id == strings.TrimSpace(a.GetCredential(key)) {
+			return true
+		}
+	}
+	return id == strings.TrimSpace(a.GetCredential("aws_access_key_id"))
+}
+
+type requestIDOrigin uint8
+
+const (
+	requestIDFromHTTP requestIDOrigin = iota
+	requestIDFromContext
+	requestIDFromTask
+)
+
+// Match the actual header before inspecting its value. A forced-looking
+// prefix cannot authenticate a supplier's header. Audio wraps its header ID.
 func requestIDWasRedacted(a *Account, h http.Header, id string) bool {
+	return requestIDMatchesEcho(a, h, id, requestIDFromHTTP)
+}
+
+func requestIDUsesHeader(id, value string) bool {
+	return value != "" && (id == value || id == "grok_audio:"+value || id == "grok-video:"+value)
+}
+
+func requestIDMatchesEcho(a *Account, h http.Header, id string, origin requestIDOrigin) bool {
 	id = strings.TrimSpace(id)
-	if id != "" {
-		return accountSafeRequestID(a, id) == ""
+	if requestIDIsCredential(a, id) {
+		return true
 	}
 	for name, values := range h {
 		if requestIDHeaderIndex(name) < 0 {
 			continue
 		}
-		if values == nil {
-			return true
+		if len(values) == 0 {
+			if id == "" {
+				return true
+			}
+			// A task or turn has its own source. A non-nil empty slice also
+			// confirms that the transport checked the independent context.
+			if origin == requestIDFromTask || (origin == requestIDFromContext && values != nil) {
+				continue
+			}
+			if accountSafeRequestID(a, id) == "" {
+				return true
+			}
+			continue
 		}
-		for _, v := range values {
-			if v != "" && accountSafeRequestID(a, v) == "" {
+		for _, raw := range values {
+			v := strings.TrimSpace(raw)
+			if v == "" || (id != "" && !requestIDUsesHeader(id, v)) {
+				continue
+			}
+			if accountSafeRequestID(a, v) == "" {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// Compare context IDs before discarding the response values. No raw ID,
+// secret or credential-derived identifier is added to the response.
+func checkedRequestIDContext(req *http.Request, h http.Header, name string) bool {
+	if req == nil {
+		return false
+	}
+	found := false
+	for _, key := range []ctxkey.Key{ctxkey.ClientRequestID, ctxkey.RequestID} {
+		id, _ := req.Context().Value(key).(string)
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		found = true
+		for alias, values := range h {
+			if !strings.EqualFold(alias, name) {
+				continue
+			}
+			for _, v := range values {
+				if requestIDUsesHeader(id, strings.TrimSpace(v)) {
+					return false
+				}
+			}
+		}
+	}
+	return found
 }
 
 // The same header can otherwise reach diagnostics twice, as the upstream ID
@@ -109,9 +183,13 @@ func accountSafeIDResponse(a *Account, req *http.Request, resp *http.Response) *
 					delete(out.Header, alias)
 				}
 			}
-			// The original name with a nil slice is a value-free tombstone.
-			// Header.Clone preserves it, while Get and HTTP serialization omit it.
-			out.Header[http.CanonicalHeaderKey(key)] = nil
+			// Both markers are omitted on the wire. Header.Clone preserves
+			// nil (unknown context) versus empty (verified context).
+			var marker []string
+			if checkedRequestIDContext(req, resp.Header, key) {
+				marker = []string{}
+			}
+			out.Header[http.CanonicalHeaderKey(key)] = marker
 			break
 		}
 	}
