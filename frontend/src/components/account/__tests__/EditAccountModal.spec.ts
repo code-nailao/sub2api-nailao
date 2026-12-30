@@ -1314,6 +1314,29 @@ describe('EditAccountModal', () => {
     expect(wrapper.find('[data-testid="request-id-suggestions"] button').exists()).toBe(true)
   })
 
+  it('observes edits after each reopen of the same account without reusing the old draft', async () => {
+    const account = buildAccount()
+    account.extra = { upstream_request_id_header: 'X-Saved' }
+    account.upstream_request_id_header_suggestion = { names: ['Request-ID'], source: 'gateway', conflict: false }
+    const wrapper = mountModal(account)
+    const candidate = '[data-testid="request-id-suggestions"] button'
+    const header = () => wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]')
+    await flushPromises()
+    await header().setValue('X-First-Draft')
+    await wrapper.get(candidate).trigger('click')
+    expect(header().element.value).toBe('Request-ID')
+
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(header().element.value).toBe('X-Saved')
+    await wrapper.get(candidate).trigger('click')
+    await wrapper.get('input[type="password"]').setValue('fixture-only')
+    expect(wrapper.find(candidate).exists()).toBe(false)
+    expect(header().element.value).toBe('X-Saved')
+    expect(account.extra.upstream_request_id_header).toBe('X-Saved')
+  })
+
   it('invalidates suggestions on a custom OAuth endpoint edit without altering the saved header', async () => {
     const account = {
       ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {},

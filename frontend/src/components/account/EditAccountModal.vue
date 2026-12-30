@@ -3036,7 +3036,9 @@ function selectRequestIdHeader(name: string) {
   headerDraftBeforeSelection ??= upstreamRequestIdHeader.value
   upstreamRequestIdHeader.value = name
 }
-watch(
+// Observe edits only after the account has populated the form. Watching the
+// initial assignments queues a render before asynchronous fields are ready.
+const watchHeaderRouteChanges = () => watch(
   [
     editBaseUrl, () => !!editApiKey.value.trim(), editApiProtocol, editAdaptiveBaseUrls,
     editAccountMode, editOpenCodeAccountMode, editOpenCodeGoProtocolRules,
@@ -3575,12 +3577,13 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 
 watch(
   [() => props.show, () => props.account],
-  ([show, newAccount], [wasShow, previousAccount]) => {
+  ([show, newAccount], [wasShow, previousAccount], onCleanup) => {
     if (!show || !newAccount) {
       return
     }
     if (!wasShow || newAccount !== previousAccount) {
       syncFormFromAccount(newAccount)
+      onCleanup(watchHeaderRouteChanges())
       void loadTLSProfiles()
     }
   },
