@@ -15,10 +15,12 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -58,24 +60,30 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	usageService := service.NewUsageService(repository.NewUsageLogRepository(client, db), nil, nil, nil)
+	diagnostics := sourcesdiagnostics.New(db)
+	defer diagnostics.Stop()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	var resolutions []string
-	router.GET("/api/v1/admin/usage", NewUsageHandler(usageService, nil, nil, nil).ListWithDiagnostics(func(ctx context.Context, term string) (int64, error) {
+	router.GET("/api/v1/admin/usage", NewUsageHandler(usageService, nil, nil, nil).ListWithDiagnostics(func(ctx context.Context, f usagestats.UsageLogFilters) (usagestats.RequestAliases, error) {
+		term := f.RequestLookup
 		resolutions = append(resolutions, term)
 		if term == "gateway-match" {
-			return client1, nil
+			return usagestats.RequestAliases{client1: "gateway"}, nil
 		}
 		if term == "gateway-unavailable" {
-			return 0, context.DeadlineExceeded
+			return nil, context.DeadlineExceeded
 		}
-		return 0, nil
+		return diagnostics.ResolveUsageLogID(ctx, f)
 	}))
 
 	type page struct {
-		Items []struct {
+		Incomplete bool   `json:"request_match_incomplete"`
+		Revision   string `json:"request_match_revision"`
+		Items      []struct {
 			ID                int64   `json:"id"`
 			RequestID         string  `json:"request_id"`
+			RequestMatch      string  `json:"request_match"`
 			UpstreamRequestID *string `json:"upstream_request_id"`
 		} `json:"items"`
 		Total int64 `json:"total"`
@@ -86,6 +94,8 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?"+query, nil))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), "fixture-one")
+		require.NotContains(t, rec.Body.String(), "fixture-two")
 		var envelope struct{ Data page }
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &envelope))
 		got := envelope.Data
@@ -99,16 +109,23 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 
 	lookup := fmt.Sprintf("request_lookup=fixture-id&page_size=2&exact_total=true&account_id=%d", accountID)
 	first := list(lookup+"&page=1", local, client2)
+	require.Equal(t, "gateway", first.Items[0].RequestMatch)
+	require.Equal(t, "client", first.Items[1].RequestMatch)
 	require.Equal(t, int64(3), first.Total)
 	require.Equal(t, 2, first.Pages)
 	second := list(lookup+"&page=2", client1, overlap)
+	require.Len(t, first.Revision, 64)
+	require.Equal(t, first.Revision, second.Revision)
+	require.Equal(t, "billing", second.Items[1].RequestMatch)
 	require.Equal(t, int64(5), second.Total)
 	third := list(lookup+"&page=3", upstreamOnly)
+	require.Equal(t, "upstream", third.Items[0].RequestMatch)
 	require.Equal(t, int64(5), third.Total)
 	require.Equal(t, 3, third.Pages)
 	require.Empty(t, third.Items[0].RequestID)
 	require.Equal(t, new("fixture-id"), third.Items[0].UpstreamRequestID)
 	list(lookup + "&page=4")
+	require.Equal(t, []string{"fixture-id", "fixture-id", "fixture-id", "fixture-id"}, resolutions)
 
 	list("request_lookup=fixture-id&sort_by=model&sort_order=asc", client1, local, client2, overlap, upstreamOnly)
 	list("request_lookup=fixture-id&model=a-requested&start_date=2025-01-02&end_date=2025-01-02&timezone=UTC", client1)
@@ -130,17 +147,70 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	byID := list(fmt.Sprintf("usage_log_id=%d", hiddenUpstream), hiddenUpstream)
 	require.Equal(t, "fixture-hidden", byID.Items[0].RequestID)
 	require.Nil(t, byID.Items[0].UpstreamRequestID)
-	require.Equal(t, []string{"fixture-missing"}, resolutions)
-	list("request_lookup=gateway-match", client1)
+	require.Equal(t, "row", byID.Items[0].RequestMatch)
+	require.Contains(t, resolutions, "fixture-missing")
+	resolutions = nil
+	require.Equal(t, "gateway", list("request_lookup=gateway-match", client1).Items[0].RequestMatch)
 	list(fmt.Sprintf("request_lookup=gateway-match&api_key_id=%d", key2))
 	list("request_lookup=gateway-match&start_date=2025-01-03&timezone=UTC")
 	list("request_lookup=gateway-match&page=2")
-	list("request_lookup=gateway-match&" + rowLookup)
-	require.Len(t, resolutions, 4)
+	list("request_lookup=gateway-match&"+rowLookup, client1)
+	require.Len(t, resolutions, 5)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?request_lookup=gateway-unavailable", nil))
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.NotContains(t, rec.Body.String(), context.DeadlineExceeded.Error())
+	degraded := insertLog(key1, "client:gateway-unavailable", nil, "fixture-model", start)
+	fallback := list("request_lookup=gateway-unavailable", degraded)
+	require.True(t, fallback.Incomplete)
+	require.Empty(t, fallback.Revision)
+	require.Equal(t, "client", fallback.Items[0].RequestMatch)
+
+	t.Run("direct and verified aliases share one sorted page sequence", func(t *testing.T) {
+		at := time.Now().UTC().Add(-time.Minute)
+		direct := insertLog(key1, "mixed-lookup", nil, "fixture-a", at)
+		alias1 := insertLog(key1, "client:scope-one", nil, "fixture-b", at)
+		alias2 := insertLog(key2, "client:scope-two", "mixed-lookup", "fixture-c", at)
+		_, err := db.ExecContext(ctx, `INSERT INTO ops_error_logs
+ (user_id,api_key_id,account_id,request_id,client_request_id,error_phase,error_type,upstream_errors)
+ VALUES ($1,$2,$4,'mixed-lookup','scope-one','upstream','upstream_error','[{"upstream_request_id":"prior-call","message":"private-error-text"}]'),
+        ($1,$3,$4,'mixed-lookup','scope-two','upstream','upstream_error','[{"upstream_request_id":"prior-call"}]')`, userID, key1, key2, accountID)
+		require.NoError(t, err)
+		const query = "request_lookup=mixed-lookup&page_size=1&sort_by=model&sort_order=asc"
+		require.Equal(t, "billing", list(query, direct).Items[0].RequestMatch)
+		require.Equal(t, "gateway", list(query+"&page=2", alias1).Items[0].RequestMatch)
+		last := list(query+"&page=3", alias2)
+		require.Equal(t, "upstream", last.Items[0].RequestMatch)
+		require.EqualValues(t, 3, last.Total)
+		list(query + "&page=4")
+		list("request_lookup=mixed-lookup&model=fixture-b", alias1)
+		list(fmt.Sprintf("request_lookup=mixed-lookup&api_key_id=%d", key2), alias2)
+		prior := list("request_lookup=prior-call", alias2, alias1)
+		require.Equal(t, "attempt", prior.Items[0].RequestMatch)
+		require.Equal(t, "attempt", prior.Items[1].RequestMatch)
+
+		before := len(resolutions)
+		restricted := adminaccess.WithPrincipal(ctx, &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"usage.read"}}})
+		for _, tt := range []struct {
+			term string
+			want int
+		}{{"mixed-lookup", 1}, {"prior-call", 0}} {
+			req := httptest.NewRequestWithContext(restricted, http.MethodGet, "/api/v1/admin/usage?request_lookup="+tt.term, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var env struct{ Data page }
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+			require.Len(t, env.Data.Items, tt.want)
+			if tt.want > 0 {
+				require.Equal(t, direct, env.Data.Items[0].ID)
+			}
+			for _, value := range []string{"request_match", "upstream_request_id", "private-error-text", "fixture-one", "fixture-two", "scope-one", "scope-two"} {
+				require.NotContains(t, rec.Body.String(), value)
+			}
+		}
+		require.Len(t, resolutions, before, "restricted usage permission must not probe diagnostics")
+	})
 
 	t.Run("literal prefix, mixed filters, isolation and overflow", func(t *testing.T) {
 		previousResolutions := len(resolutions)
@@ -157,10 +227,13 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 		require.Len(t, resolutions, previousResolutions)
 		other := insert("INSERT INTO users (email, password_hash) VALUES ('other@example.invalid', '') RETURNING id")
 		otherKey := insert("INSERT INTO api_keys (user_id, key, name) VALUES ($1, 'fixture-other', 'fixture') RETURNING id", other)
-		insert("INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, created_at) VALUES ($1,$2,$3,'client:msg_page-two','fixture',$4) RETURNING id", other, otherKey, accountID, start)
+		foreign := insert("INSERT INTO usage_logs (user_id, api_key_id, account_id, request_id, model, created_at) VALUES ($1,$2,$3,'client:msg_page-two','fixture',$4) RETURNING id", other, otherKey, accountID, start)
 		end := start.AddDate(0, 0, 1)
 		for _, filter := range []usagestats.UsageLogFilters{
 			{UserID: userID, PersonalRequestID: "msg_page-two"},
+			// A malformed candidate list still cannot override the owner or key.
+			{UserID: userID, PersonalRequestID: "gateway-alias", RequestAliases: usagestats.RequestAliases{foreign: "gateway", qualified: "gateway"}},
+			{UserID: userID, APIKeyID: key2, PersonalRequestID: "gateway-alias", RequestAliases: usagestats.RequestAliases{foreign: "gateway", raw: "gateway", qualified: "gateway"}},
 			{UserID: userID, RequestPrefix: "msg_page-two", StartTime: &start, EndTime: &end},
 			{UserID: userID, PersonalRequestID: "msg_page-upstream"},
 		} {
