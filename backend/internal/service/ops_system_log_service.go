@@ -61,8 +61,17 @@ func (s *OpsService) CleanupSystemLogs(ctx context.Context, filter *OpsSystemLog
 		return 0, infraerrors.BadRequest("OPS_SYSTEM_LOG_CLEANUP_INVALID_RANGE", "invalid time range")
 	}
 
+	if s.settingRepo == nil {
+		return 0, ErrCleanupOwnershipUnavailable
+	}
+	if err := RequireNativeLogCleanup(s.settingRepo.GetValue(ctx, SettingKeyExternalLogCleanupEnabled)); err != nil {
+		return 0, err
+	}
 	deletedRows, err := s.opsRepo.DeleteSystemLogs(ctx, filter)
 	if err != nil {
+		if errors.Is(err, ErrCleanupOwnershipUnavailable) || errors.Is(err, ErrExternalLogCleanupManaged) {
+			return 0, err
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}

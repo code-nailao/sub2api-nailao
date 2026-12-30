@@ -95,7 +95,7 @@ func TestOpsServiceCleanupSystemLogs_SuccessAndAudit(t *testing.T) {
 			return nil
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, newRuntimeSettingRepoStub(), nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	userID := int64(7)
 	apiKeyID := int64(8)
 	now := time.Now().UTC()
@@ -152,7 +152,7 @@ func TestOpsServiceCleanupSystemLogs_FilterRequired(t *testing.T) {
 			return 0, errors.New("cleanup requires at least one filter condition")
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, newRuntimeSettingRepoStub(), nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	_, err := svc.CleanupSystemLogs(context.Background(), &OpsSystemLogCleanupFilter{}, 1)
 	if err == nil {
 		t.Fatalf("expected filter required error")
@@ -164,7 +164,7 @@ func TestOpsServiceCleanupSystemLogs_FilterRequired(t *testing.T) {
 
 func TestOpsServiceCleanupSystemLogs_InvalidRange(t *testing.T) {
 	repo := &opsRepoMock{}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, newRuntimeSettingRepoStub(), nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	start := time.Now().UTC()
 	end := start.Add(-time.Hour)
 	_, err := svc.CleanupSystemLogs(context.Background(), &OpsSystemLogCleanupFilter{
@@ -182,7 +182,7 @@ func TestOpsServiceCleanupSystemLogs_NoRowsAndInternalError(t *testing.T) {
 			return 0, sql.ErrNoRows
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, newRuntimeSettingRepoStub(), nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	deleted, err := svc.CleanupSystemLogs(context.Background(), &OpsSystemLogCleanupFilter{
 		RequestID: "req-1",
 	}, 1)
@@ -209,7 +209,7 @@ func TestOpsServiceCleanupSystemLogs_AuditFailureIgnored(t *testing.T) {
 			return errors.New("audit down")
 		},
 	}
-	svc := NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewOpsService(repo, newRuntimeSettingRepoStub(), nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	deleted, err := svc.CleanupSystemLogs(context.Background(), &OpsSystemLogCleanupFilter{
 		RequestID: "r1",
 	}, 1)
