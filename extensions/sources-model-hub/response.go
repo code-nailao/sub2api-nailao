@@ -210,6 +210,11 @@ func generationStatus(body, data map[string]any) (string, bool) {
 	}
 	if reason := data["finish_reason"]; reason != nil {
 		switch reason {
+		case "complete":
+			if data["api_type"] != Image {
+				return "", false
+			}
+			reason = "completed"
 		case "stop", "length", "tool_calls":
 			reason = "completed"
 		case "error", "content_filter":

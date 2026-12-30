@@ -110,6 +110,16 @@ func TestModelHubBillingOnceForEveryCapability(t *testing.T) {
 			require.Equal(t, 0.0000625, log.TotalCost)
 			require.Equal(t, x.Actual, log.ActualCost)
 			require.Equal(t, capability == hub.Image, log.ImageCount == 1)
+			if capability == hub.Image {
+				require.Equal(t, ImageBillingSize2K, *log.ImageSize)
+				require.Equal(t, ImageSizeSourceDefault, *log.ImageSizeSource)
+				require.Nil(t, log.ImageInputSize)
+				require.Nil(t, log.ImageOutputSize)
+				require.Equal(t, *log.ImageSize, cmd.Evidence.ImageSize)
+			} else {
+				require.Nil(t, log.ImageSize)
+				require.Nil(t, log.ImageSizeSource)
+			}
 			require.Equal(t, capability == hub.Video, log.VideoCount == 1)
 			require.Equal(t, x.Stream, log.RequestType == RequestTypeStream)
 			require.Equal(t, "/v1"+path, *log.InboundEndpoint)

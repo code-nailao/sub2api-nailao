@@ -21970,7 +21970,7 @@
         "sources_model_hub"
       ],
       "reason": "Exercise concurrent holds, catalog locks, identity checks, task recovery and atomic settlement or release against native balances, quotas and usage evidence in PostgreSQL.",
-      "sha256": "2ad47e11609a76d533bb8396d353177fca3bfb42a26e7795145f3a972d5a7be5"
+      "sha256": "857b1e80282f4f92c04b108eb88c81d22853eecb5c6ba0741ca36329b979bcb1"
     },
     {
       "path": "backend/internal/repository/sources_model_hub_reserve.go",
@@ -22058,7 +22058,7 @@
         "sources_model_hub"
       ],
       "reason": "Resolve effective native multipliers and derive reproducible usage claims and release decisions from the original quote and receipt.",
-      "sha256": "22f5b1bf125032b6bd8a86266ef7f24b1b7e1452d4c5608b1ee56e33ddad646a"
+      "sha256": "d225d1ba47cabc28eb1a6f38a6c66ac9323d415648ea028440f8e4df59602db3"
     },
     {
       "path": "backend/internal/service/sources_model_hub_billing_test.go",
@@ -22066,7 +22066,7 @@
         "sources_model_hub"
       ],
       "reason": "Check quote snapshots, decimal rounding, receipt consistency, usage evidence and cache invalidation on settlement and replay.",
-      "sha256": "91a60e3d76bf6e938f3cfa5fde7f68b8f597e312b88c99dc103df05e99ef788e"
+      "sha256": "e20d454ab56c38d2f24d2fc6711df95d2b91467261ac78d36e57dd3d2f0e43f9"
     },
     {
       "path": "backend/internal/service/sources_model_hub_bindings.go",
