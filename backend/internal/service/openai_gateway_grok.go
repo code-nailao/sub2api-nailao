@@ -286,7 +286,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	}
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(patchedBody, originalModel)
 	result := &OpenAIForwardResult{
-		managedSearch:                 managedSearch.evidence(),
+		managedSearch:                 managedSearch.responseEvidence(reqStream, streamUsage),
 		streamUsage:                   streamUsage,
 		UpstreamRejection:             upstreamRejection,
 		UpstreamTerminalEvent:         upstreamTerminalEvent,

@@ -48,31 +48,32 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 	if fn == nil {
 		return
 	}
-	forEachOpenAISSEFrameWithName(body, func(_, event string, data []byte) {
+	forEachOpenAISSEFrameWithName(body, func(_, event string, data []byte, _ bool) {
 		fn(event, data)
 	})
 }
 
 // Keep the original SSE event name available to observers without changing
 // the effective event used for conversion, metering, or retry decisions.
-func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte)) {
+func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, bool)) {
 	if fn == nil || strings.TrimSpace(body) == "" {
 		return
 	}
 	var parser openAICompatSSEFrameParser
-	emit := func(frame openAICompatSSEFrame, ok bool) {
+	emit := func(frame openAICompatSSEFrame, ok, dispatched bool) {
 		if !ok {
 			return
 		}
+		valid := gjson.Valid(frame.Data)
 		emitData := func(value string) {
 			value = strings.TrimSpace(value)
 			if value == "" || value == "[DONE]" {
 				return
 			}
 			data := []byte(value)
-			fn(frame.EventType, effectiveOpenAISSEEventType(data, frame.EventType), data)
+			fn(frame.EventType, effectiveOpenAISSEEventType(data, frame.EventType), data, dispatched && valid && !frame.ambiguous)
 		}
-		if gjson.Valid(frame.Data) {
+		if valid {
 			emitData(frame.Data)
 			return
 		}
@@ -80,10 +81,15 @@ func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte))
 			emitData(value)
 		}
 	}
-	for _, line := range strings.Split(body, "\n") {
-		emit(parser.AddLine(strings.TrimRight(line, "\r")))
+	// The last split element has no line terminator. Keep forwarding it
+	// exactly as before, but it cannot establish a blank-line boundary.
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		frame, ok := parser.AddLine(strings.TrimRight(line, "\r"))
+		emit(frame, ok, i < len(lines)-1 && (line == "" || line == "\r"))
 	}
-	emit(parser.Finish())
+	frame, ok := parser.Finish()
+	emit(frame, ok, false)
 }
 
 func emitOpenAISSEDataPayloads(lines []string, fn func([]byte)) {

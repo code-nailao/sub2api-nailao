@@ -244,7 +244,7 @@ func observeOpenAISSEBody(observer *upstreamResponseModelObserver, body string) 
 	if observer == nil || strings.TrimSpace(body) == "" {
 		return
 	}
-	forEachOpenAISSEFrameWithName(body, observer.observeResponsesFrame)
+	forEachOpenAISSEFrameWithName(body, observer.observeBufferedResponsesFrame)
 }
 
 func firstValidTrimmedGJSONString(payload []byte, paths ...string) string {

@@ -180,6 +180,22 @@ func (m *managedSearchObserver) output(items gjson.Result) searchItemSet {
 	return set
 }
 
+// Buffered SSE is delivered as JSON and has no stream_usage record. Apply
+// the same terminal validation before accepting its upstream search facts.
+func (o *upstreamResponseModelObserver) observeBufferedResponsesFrame(name, event string, data []byte, trusted bool) {
+	if m := o.managedSearch; m != nil && !m.uncertain {
+		var verdict StreamUsageEvidence
+		if trusted {
+			verdict.responsesFrame(event, name, openAIWSPayloadStringView(data))
+		}
+		if !trusted || (verdict.EndReason != "" && verdict.EndReason != "completed") ||
+			(sourcesResponsesCompletion(event) && !sourcesResponsesCompletion(verdict.TerminalEvent)) {
+			m.uncertain = true
+		}
+	}
+	o.observeResponsesFrame(name, event, data)
+}
+
 // The wire parser prefers the payload type. A conflicting protocol event
 // name must not turn a failed or partial response into confirmed searches.
 func (o *upstreamResponseModelObserver) observeResponsesFrame(name, event string, data []byte) {
@@ -304,6 +320,17 @@ func (set searchItemSet) completed() int {
 		}
 	}
 	return count
+}
+
+// A live parser can meter the data line before it receives the separator.
+// The final stream snapshot, not the presence of tokens, confirms dispatch.
+func (m *managedSearchObserver) responseEvidence(stream bool, facts *StreamUsageEvidence) *ManagedSearchEvidence {
+	e := m.evidence()
+	if stream && e != nil && (facts == nil || facts.Protocol != "responses" ||
+		facts.EndReason != "completed" || !sourcesResponsesCompletion(facts.TerminalEvent)) {
+		e.Complete, e.CompletedCalls = false, nil
+	}
+	return e
 }
 
 func (m *managedSearchObserver) evidence() *ManagedSearchEvidence {

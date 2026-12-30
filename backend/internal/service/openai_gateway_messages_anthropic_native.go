@@ -407,6 +407,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	var firstTokenMs *int
 	clientDisconnected := false
 	meter := StreamUsageEvidence{Protocol: "messages"}
+	var frame streamUsageFrame
 	defer func() {
 		if streamOut != nil {
 			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
@@ -539,6 +540,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			}
 
 			line := ev.line
+			frame.line(&meter, line)
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
 				observer.ObserveAnthropic([]byte(trimmed))
@@ -549,7 +551,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
-				parseObservedMessagesUsage(data, usage, &meter)
+				parseObservedMessagesUsage(data, usage, &frame.pending)
 				trimmedBytes := []byte(trimmed)
 				if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(trimmedBytes, "type").String()), "error") {
 					if !MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, trimmedBytes, usage, originalModel, billingModel, upstreamModel) {
@@ -561,7 +563,6 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			} else {
 				trimmed := strings.TrimSpace(line)
 				if strings.HasPrefix(trimmed, "event:") && anthropicStreamEventIsTerminal(strings.TrimSpace(strings.TrimPrefix(trimmed, "event:")), "") {
-					meter.terminal("message_stop")
 					sawTerminalEvent = true
 				}
 			}

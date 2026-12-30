@@ -1662,7 +1662,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		forwardResult := &OpenAIForwardResult{
-			managedSearch:                 managedSearch.evidence(),
+			managedSearch:                 managedSearch.responseEvidence(reqStream, streamUsage),
 			streamUsage:                   streamUsage,
 			RequestID:                     resp.Header.Get("x-request-id"),
 			UpstreamHeaders:               resp.Header,

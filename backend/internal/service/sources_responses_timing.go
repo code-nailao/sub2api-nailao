@@ -233,8 +233,8 @@ func observeBufferedResponses(ctx context.Context, observer *upstreamResponseMod
 			return
 		}
 		prewarm := openAICachePrewarm(ctx)
-		forEachOpenAISSEFrameWithName(string(body), func(name, event string, data []byte) {
-			observer.observeResponsesFrame(name, event, data)
+		forEachOpenAISSEFrameWithName(string(body), func(name, event string, data []byte, trusted bool) {
+			observer.observeBufferedResponsesFrame(name, event, data, trusted)
 			observeUnclassifiedResponsesEvent(r, event, data, prewarm)
 		})
 	} else {
