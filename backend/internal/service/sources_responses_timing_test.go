@@ -55,7 +55,7 @@ func TestSourcesResponsesTimingOutputEvidence(t *testing.T) {
 			}
 			r.BeginForward(1, time.Now(), nil)
 			data := []byte(tc.payload)
-			observeBufferedResponses(ctx, nil, &upstreamResponseModelObserver{}, data)
+			observeBufferedResponses(ctx, nil, &upstreamResponseModelObserver{}, nil, data)
 			usage, _ := extractOpenAIUsageFromJSONBytes(data)
 			ObserveResponsesForward(ctx, r, &OpenAIForwardResult{Usage: usage}, nil)
 			r.Finish(ctx, timing.Final{StatusCode: http.StatusOK})
@@ -117,7 +117,7 @@ func TestSourcesResponsesTimingSSE(t *testing.T) {
 			// Buffered SSE -> JSON sees the same original evidence.
 			ctx, r = timing.Start(context.Background())
 			r.BeginForward(account.ID, time.Now(), nil)
-			observeBufferedResponses(ctx, nil, &upstreamResponseModelObserver{}, []byte(tc.stream))
+			observeBufferedResponses(ctx, nil, &upstreamResponseModelObserver{}, nil, []byte(tc.stream))
 			ObserveResponsesForward(ctx, r, result, err)
 			r.Finish(ctx, timing.Final{StatusCode: http.StatusOK})
 			require.Equal(t, tc.zero, snap.ZeroOutput)

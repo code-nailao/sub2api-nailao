@@ -58,9 +58,9 @@ type openAISSEJSONDocumentScanner struct {
 	current  string
 	buffered []string
 	inEvent  bool
-	// The reader may run ahead on a different goroutine. Its synthesized
-	// blank lines cannot attest that a terminal was dispatched upstream.
-	repaired atomic.Bool
+	// A reader running ahead on another goroutine can detect ambiguous
+	// framing or synthesize blank lines when repairing concatenated data.
+	unsafeAliasBoundary atomic.Bool
 }
 
 func newOpenAISSEJSONDocumentScanner(scanner *bufio.Scanner) *openAISSEJSONDocumentScanner {
@@ -148,7 +148,7 @@ func (s *openAISSEJSONDocumentScanner) Scan() bool {
 		return true
 	}
 
-	s.repaired.Store(true)
+	s.unsafeAliasBoundary.Store(true)
 	expanded := make([]string, 0, len(documents)*3)
 	for i, document := range documents {
 		if i > 0 {

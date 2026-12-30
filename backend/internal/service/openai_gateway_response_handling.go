@@ -205,17 +205,19 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	var firstOutputScanGuard atomic.Bool
 	firstOutputScanGuard.Store(stageFirstOutput)
 	scanner := bufio.NewScanner(resp.Body)
+	var split bufio.SplitFunc
 	scanBuf := getSSEScannerBuf64K()
 	if stageFirstOutput {
 		// Scanner uses the larger of cap(buf) and max. Honor even a configured
 		// line limit smaller than the shared scratch buffer.
 		scanner.Buffer(scanBuf[:0:min(len(scanBuf), maxLineSize)], maxLineSize)
-		scanner.Split(openAIHTTPStreamSplit(s.cfg, maxLineSize, &firstOutputScanGuard))
+		split = openAIHTTPStreamSplit(s.cfg, maxLineSize, &firstOutputScanGuard)
 	} else {
 		scanner.Buffer(scanBuf[:0], maxLineSize)
-		scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+		split = newBoundedSSESplit(s.cfg, maxLineSize, nil)
 	}
-	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
+	requestTiming := timing.From(ctx)
+	documentScanner := newAliasAwareSSEScanner(scanner, split, requestTiming.ResultAliases() != nil)
 
 	streamInterval := time.Duration(0)
 	if !persistent && s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
@@ -290,7 +292,6 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	// 注意：OpenAI `/v1/responses` streaming 事件必须符合 OpenAI Responses schema；
 	// 否则下游 SDK（例如 OpenCode）会因为类型校验失败而报错。
 	errorEventSent := false
-	requestTiming := timing.From(ctx)
 	prewarm := openAICachePrewarm(ctx)
 	clientDisconnected := false // 客户端断开后继续 drain 上游以收集 usage
 	if requestTiming != nil {
@@ -2049,7 +2050,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	observeBufferedResponses(ctx, account, observer, body)
+	observeBufferedResponses(ctx, account, observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, false); failure != nil {
 			return &openaiNonStreamingResult{usage: meter, OpenAIUsage: meter}, failure

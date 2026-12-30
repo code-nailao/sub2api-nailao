@@ -79,9 +79,14 @@ func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []by
 		}
 	}
 	lines := strings.Split(body, "\n")
+	var evidence aliasSSEFrame
+	trusted := true
 	for i, line := range lines {
+		// Preserve the compatibility parser's normalization below. Evidence
+		// requires a real LF or CRLF and an unambiguous physical event.
+		trusted = trusted && evidence.accept(strings.TrimSuffix(line, "\r"))
 		frame, ok := parser.AddLine(strings.TrimRight(line, "\r"))
-		emit(frame, ok, i < len(lines)-1)
+		emit(frame, ok, trusted && i < len(lines)-1)
 	}
 	frame, ok := parser.Finish()
 	emit(frame, ok, false)

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -240,7 +241,7 @@ func observeUnclassifiedResponsesEvent(r *timing.Recorder, account *Account, eve
 
 // Buffered Responses can also be SSE. Share the model observer's existing
 // frame walk, and record visibility at the time the buffered body is available.
-func observeBufferedResponses(ctx context.Context, account *Account, observer *upstreamResponseModelObserver, body []byte) {
+func observeBufferedResponses(ctx context.Context, account *Account, observer *upstreamResponseModelObserver, source io.Reader, body []byte) {
 	r := timing.From(ctx)
 	if bodyHasSSEFraming(body) {
 		if r == nil {
@@ -254,7 +255,7 @@ func observeBufferedResponses(ctx context.Context, account *Account, observer *u
 			observer.ObserveOpenAI(data, event)
 			observeUnclassifiedResponsesEvent(r, account, event, data, prewarm)
 			if closed {
-				aliases.Dispatch()
+				dispatchAliasEvent(aliases, nil, source)
 			} else if aliases != nil {
 				aliases.Reject()
 			}

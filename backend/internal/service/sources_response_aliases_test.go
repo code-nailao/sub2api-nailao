@@ -80,7 +80,7 @@ func TestSourcesDiagnosticAliasRequiresCompletedUpstreamResult(t *testing.T) {
 			}
 			account := &Account{ID: 3, Credentials: map[string]any{"api_key": "fixture"}}
 			raw := []byte(tc.body)
-			observeBufferedResponses(ctx, account, &upstreamResponseModelObserver{}, raw)
+			observeBufferedResponses(ctx, account, &upstreamResponseModelObserver{}, nil, raw)
 			clear(raw)
 			forward := &OpenAIForwardResult{ResponseID: "resp_final", OpenAIWSMode: tc.name == "websocket"}
 			var err error

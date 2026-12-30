@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"strings"
@@ -48,13 +49,74 @@ func messageAliasEvent(event string, root gjson.Result) bool {
 	return false
 }
 
+// Check physical fields before the compatibility parser overwrites the event
+// name. Only evidence is rejected, never the gateway's line or payload.
+type aliasSSEFrame struct {
+	name, data bool
+}
+
+func (f *aliasSSEFrame) accept(line string) bool {
+	if line == "" {
+		*f = aliasSSEFrame{}
+		return true
+	}
+	if len(line) > maxTimingFrameBytes || strings.IndexByte(line, '\r') >= 0 {
+		return false
+	}
+	if line[0] == ':' {
+		return true
+	}
+	field, value, colon := strings.Cut(line, ":")
+	switch field {
+	case "event":
+		if !colon || f.name || f.data || strings.TrimSpace(value) == "" {
+			return false
+		}
+		f.name = true
+	case "data":
+		if !colon {
+			return false
+		}
+		f.data = true
+	default:
+		// A misspelled event field must not hide a contradictory name.
+		return !strings.EqualFold(strings.TrimSpace(field), "event")
+	}
+	return true
+}
+
+// bufio.ScanLines removes the trailing CR even at EOF. Inspect the consumed
+// bytes as well as the token so a lone CR cannot certify a blank line. Only
+// the scanner goroutine owns frame. The consumer reads the atomic verdict.
+func newAliasAwareSSEScanner(scanner *bufio.Scanner, next bufio.SplitFunc, enabled bool) *openAISSEJSONDocumentScanner {
+	documents := newOpenAISSEJSONDocumentScanner(scanner)
+	if !enabled {
+		scanner.Split(next)
+		return documents
+	}
+	var frame aliasSSEFrame
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		n, token, err := next(data, atEOF)
+		if token != nil && (n == 0 || data[n-1] != '\n' || !frame.accept(openAIWSPayloadStringView(token))) {
+			documents.unsafeAliasBoundary.Store(true)
+		}
+		return n, token, err
+	})
+	return documents
+}
+
 func dispatchAliasEvent(a *timing.ResultAliases, scanner *openAISSEJSONDocumentScanner, body io.Reader) {
 	if a == nil {
 		return
 	}
-	// Both the document repairer and the client-tool adapter can insert
-	// blank lines. Neither is an independent upstream terminal boundary.
-	if _, rewritten := body.(*responsesClientToolStreamBody); rewritten || scanner.repaired.Load() {
+	// Adapters can insert blank lines or collapse multiple event fields.
+	// This applies equally to streaming and to SSE buffered for JSON output.
+	switch body.(type) {
+	case *responsesClientToolStreamBody, *toolLimitSSEBody:
+		a.Reject()
+		return
+	}
+	if scanner != nil && scanner.unsafeAliasBoundary.Load() {
 		a.Reject()
 		return
 	}
