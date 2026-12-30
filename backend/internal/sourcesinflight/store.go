@@ -197,14 +197,18 @@ func (s *Store) run() {
 				s.pending[l] = struct{}{}
 			}
 		}
+		now := time.Now().UTC()
 		if heartbeat && !s.closed {
 			for l := range repair {
-				s.pending[l] = struct{}{}
+				// After the bounded repair window only the normal renewal
+				// tick revisits a still-active row. Final deletes expire separately.
+				if now.Before(l.pub.retryUntil) {
+					s.pending[l] = struct{}{}
+				}
 			}
 		}
 
 		batch := make([]change, 0, min(len(s.pending), batchSize))
-		now := time.Now().UTC()
 		for l := range s.pending {
 			delete(s.pending, l)
 			pub := &l.pub
@@ -240,9 +244,14 @@ func (s *Store) run() {
 		s.mu.Unlock()
 		if len(batch) > 0 {
 			err := s.write(batch)
+			partialError := err == errIndexMaintenance
+			now = time.Now()
 			s.mu.Lock()
 			for _, ch := range batch {
-				if err != nil {
+				if err != nil && (!partialError || ch.blocked || ch.failed) {
+					if ch.lease.pub.retryUntil.IsZero() {
+						ch.lease.pub.retryUntil = now.Add(s.ttl)
+					}
 					ch.lease.pub.renew = true
 					repair[ch.lease] = struct{}{}
 					continue
@@ -253,15 +262,21 @@ func (s *Store) run() {
 					delete(s.pending, ch.lease)
 				}
 			}
-			if err != nil {
-				// Only disposable observations are repaired. Never replay a
-				// gateway request or feed a Redis error back into settlement.
-				if time.Now().After(s.unavailableUntil) {
+			if partialError {
+				// Healthy rows remain readable, but collection is incomplete.
+				if now.After(s.partialUntil) {
 					report = true
 				}
-				s.unavailableUntil = time.Now().Add(s.ttl)
+				s.partialUntil = now.Add(heartbeatLease)
+			} else if err != nil {
+				// Only disposable observations are repaired. Never replay a
+				// gateway request or feed a Redis error back into settlement.
+				if now.After(s.unavailableUntil) {
+					report = true
+				}
+				s.unavailableUntil = now.Add(s.ttl)
 			}
-			drained = s.closed && (err != nil || len(s.pending) == 0)
+			drained = s.closed && ((err != nil && !partialError) || len(s.pending) == 0)
 			s.mu.Unlock()
 		}
 		if drained {

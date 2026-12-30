@@ -490,3 +490,190 @@ func TestInflightWriteQuietStreamRecoversOnLease(t *testing.T) {
 	require.Equal(t, original.LiveID, found.Items[0].LiveID)
 	require.Equal(t, AdminDetails{}, found.Items[0].AdminDetails)
 }
+
+// A's superseded bucket can become unusable after an uncertain write. B's
+// renewals must still take effect even when every tick shares the same batch.
+func TestInflightWriteBrokenAliasCannotStarvePeer(t *testing.T) {
+	s, m, _ := batchFixture(t)
+	hook := new(lostWriteReply)
+	s.client.AddHook(hook)
+	now := time.Now().UTC()
+	m.SetTime(now)
+	a := s.Begin(sample())
+	in := sample()
+	in.UserID++
+	in.RequestID = "client:healthy-live"
+	b := s.Begin(in)
+	writeRows(t, s, a, b)
+	a.row.RequestID = "client:uncertain-alias"
+	hook.lose.Store(true)
+	require.ErrorContains(t, s.write([]change{{lease: a, row: a.row}}), "lost acknowledgement")
+	bad := lookupIndex(userIndex(a.row.UserID), a.row.RequestID, false)
+	require.True(t, m.Del(bad))
+	require.NoError(t, m.Set(bad, "wrong-type"))
+	a.row.RequestID = "client:next-alias"
+	for range 4 {
+		m.FastForward(s.ttl / 3)
+		now = now.Add(s.ttl / 3)
+		m.SetTime(now)
+		s.heartbeat(false)
+		a.pub.renew, b.pub.renew = true, true
+		a.row.UpdatedAt, b.row.UpdatedAt = now, now
+		err := s.write([]change{{lease: a, row: a.row}, {lease: b, row: b.row}})
+		require.ErrorIs(t, err, errIndexMaintenance, "the broken index must still be reported")
+	}
+	require.True(t, m.Exists(rowPrefix+member(b.row)), "healthy row lost its lease")
+	require.True(t, m.Exists(adminPrefix+member(b.row)))
+	f, ok := Parse("request_id=healthy-live", b.row.UserID, false)
+	require.True(t, ok)
+	out := s.List(t.Context(), f)
+	require.True(t, out.Available)
+	require.Len(t, out.Items, 1)
+	require.Equal(t, now, out.Items[0].UpdatedAt)
+	require.False(t, b.pub.renew, "healthy renewal needs a positive acknowledgement")
+	require.True(t, m.Del(bad))
+	writeRows(t, s, a, b)
+	require.Len(t, s.List(t.Context(), query(t, "request_id=next-alias", false)).Items, 1)
+}
+
+// A runtime error on one index used to abort Lua before the deferred DEL,
+// independently of map iteration order.
+func TestInflightWriteWrongTypeCannotBlockPeerRemoval(t *testing.T) {
+	s, m, _ := batchFixture(t)
+	a := s.Begin(sample())
+	in := sample()
+	in.UserID++
+	in.RequestID = "client:finished-peer"
+	b := s.Begin(in)
+	live := in
+	live.RequestID = "client:renewing-peer"
+	c := s.Begin(live)
+	writeRows(t, s, a, b, c)
+	bad := lookupIndex(allIndex, a.row.RequestID, false)
+	require.True(t, m.Del(bad))
+	require.NoError(t, m.Set(bad, "wrong-type"))
+	a.Streaming()
+	b.End()
+	c.pub.renew = true
+	m.FastForward(s.ttl / 2)
+	batch := []change{{lease: a, row: a.row}, {lease: b, row: b.row, final: true}, {lease: c, row: c.row}}
+	require.ErrorIs(t, s.write(batch), errIndexMaintenance)
+	require.True(t, batch[0].failed)
+	require.False(t, batch[1].failed)
+	require.False(t, batch[2].failed)
+	require.False(t, c.pub.renew)
+	require.Equal(t, s.ttl, m.TTL(rowPrefix+member(c.row)))
+	require.False(t, m.Exists(rowPrefix+member(b.row)), "healthy row deletion was skipped")
+	require.False(t, m.Exists(adminPrefix+member(b.row)))
+	for _, key := range lookupKeys(in.UserID, in.RequestID) {
+		require.False(t, m.Exists(key))
+	}
+	value, err := m.Get(bad)
+	require.NoError(t, err)
+	require.Equal(t, "wrong-type", value)
+	require.True(t, m.Del(bad))
+	writeRows(t, s, a)
+	require.Len(t, s.List(t.Context(), query(t, "request_id=same-identifier", true)).Items, 1)
+}
+
+func TestInflightWriteFaultReportsPartialAndBoundsRetirement(t *testing.T) {
+	m := miniredis.RunT(t)
+	s := newStore(redis.NewClient(&redis.Options{Addr: m.Addr(), MaxRetries: -1, ContextTimeoutEnabled: true}), 450*time.Millisecond)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	a := s.Begin(sample())
+	in := sample()
+	in.RequestID = "client:healthy-live"
+	in.UserID++
+	b := s.Begin(in)
+	waitList(t, s, query(t, "", true), 2, "waiting")
+	bad := lookupIndex(allIndex, sample().RequestID, false)
+	require.True(t, m.Del(bad))
+	require.NoError(t, m.Set(bad, "wrong-type"))
+	a.FirstToken(1)
+	b.FirstToken(2)
+	q := query(t, "request_id=healthy-live", true)
+	require.Eventually(t, func() bool {
+		out := s.List(t.Context(), q)
+		return out.Available && out.Truncated && len(out.Items) == 1 && out.Items[0].Stage == "streaming"
+	}, 2*time.Second, 5*time.Millisecond)
+	// Repeated failed maintenance cannot mask a healthy owner, even to
+	// another store. The marker must be published by the original writer.
+	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
+	t.Cleanup(func() { require.NoError(t, base.Close()) })
+	reader := NewReader(base)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	require.Eventually(t, func() bool {
+		out := reader.List(t.Context(), q)
+		return out.Available && out.Truncated && len(out.Items) == 1
+	}, time.Second, 5*time.Millisecond)
+	a.End()
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_, aActive := s.active[a]
+		_, bActive := s.active[b]
+		return !aActive && bActive
+	}, 2*time.Second, 10*time.Millisecond)
+	require.Len(t, reader.List(t.Context(), q).Items, 1)
+	b.End()
+	waitList(t, reader, q, 0, "")
+	value, err := m.Get(bad)
+	require.NoError(t, err)
+	require.Equal(t, "wrong-type", value)
+}
+
+func TestInflightWriteFailedPriorAliasExpiresAndDoesNotLeak(t *testing.T) {
+	s, m, _ := batchFixture(t)
+	a := s.Begin(sample())
+	writeRows(t, s, a)
+	old := a.row.RequestID
+	bad := lookupIndex(userIndex(a.row.UserID), old, false)
+	require.True(t, m.Del(bad))
+	require.NoError(t, m.Set(bad, "wrong-type"))
+	a.row.RequestID = "client:current-id"
+	batch := []change{{lease: a, row: a.row}}
+	require.ErrorIs(t, s.write(batch), errIndexMaintenance)
+	require.True(t, batch[0].failed)
+	require.Equal(t, []string{bad}, a.pub.uncertain)
+	require.ErrorIs(t, s.write(batch), errIndexMaintenance)
+	require.True(t, batch[0].blocked)
+	// Model an expired cleanup window without waiting for real time.
+	a.pub.uncertainUntil = time.Now().Add(-time.Second)
+	require.NoError(t, s.write(batch))
+	require.False(t, batch[0].blocked)
+	require.Empty(t, a.pub.uncertain)
+	require.Len(t, s.List(t.Context(), query(t, "request_id=current-id", false)).Items, 1)
+	require.Empty(t, s.List(t.Context(), query(t, "request_id=same-identifier", true)).Items)
+}
+
+func TestInflightWriteIndependentRepairsInOnePipeline(t *testing.T) {
+	s, m, _ := batchFixture(t)
+	hook := new(lostWriteReply)
+	s.client.AddHook(hook)
+	a := s.Begin(sample())
+	in := sample()
+	in.UserID++
+	in.RequestID = "client:prior-peer"
+	b := s.Begin(in)
+	writeRows(t, s, a, b)
+	a.row.RequestID = "client:pending-a"
+	b.row.RequestID = "client:pending-b"
+	hook.lose.Store(true)
+	require.ErrorContains(t, s.write([]change{{lease: a, row: a.row}, {lease: b, row: b.row}}), "lost acknowledgement")
+	bad := lookupIndex(userIndex(a.row.UserID), a.row.RequestID, false)
+	require.True(t, m.Del(bad))
+	require.NoError(t, m.Set(bad, "wrong-type"))
+	a.row.RequestID = "client:current-a"
+	b.row.RequestID = "client:current-b"
+	batch := []change{{lease: a, row: a.row}, {lease: b, row: b.row}}
+	require.ErrorIs(t, s.write(batch), errIndexMaintenance)
+	require.True(t, batch[0].blocked)
+	require.False(t, batch[1].blocked)
+	require.Equal(t, b.row.RequestID, b.pub.id)
+	require.Empty(t, b.pub.uncertain)
+	require.Len(t, s.List(t.Context(), query(t, "request_id=current-b", true)).Items, 1)
+	require.Empty(t, s.List(t.Context(), query(t, "request_id=pending-b", true)).Items)
+	require.True(t, m.Del(bad))
+	require.NoError(t, s.write(batch))
+	require.Len(t, s.List(t.Context(), query(t, "request_id=current-a", true)).Items, 1)
+}

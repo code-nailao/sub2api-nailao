@@ -25,7 +25,9 @@ for i = 1, n do
   local value, private, mode = ARGV[p+1], ARGV[p+2], ARGV[p+3]
   ids[i] = ARGV[p]
   p = p+4
-  if mode == "end" then
+  if mode == "skip" then
+    -- A failed prior-alias cleanup must not consume another ID generation.
+  elseif mode == "end" then
     drop[#drop+1] = row
     drop[#drop+1] = detail
   elseif mode == "renew" or redis.call("PTTL", row) <= ttl/3 or redis.call("PTTL", detail) <= ttl/3 then
@@ -41,7 +43,7 @@ for i = 1, n do
 end
 
 local fresh = {}
-for k = 2*n+1, #KEYS do
+local function maintain(k, p)
   local key = KEYS[k]
   local adds, removes = {}, {}
   local active = tonumber(ARGV[p])
@@ -88,19 +90,18 @@ for k = 2*n+1, #KEYS do
       -- A template is a new set containing exactly these batch positions.
       -- No previously populated key or other scope's members can enter it.
       -- COPY preserves its TTL and never replaces an existing destination.
-      local copied = false
+      local copied, signature = false, nil
       if remaining == -2 and #adds == 2*active then
-        local signature = table.concat(ARGV, ",", first, first+active-1)
+        signature = table.concat(ARGV, ",", first, first+active-1)
         local template = fresh[signature]
         if template then
           copied = redis.pcall("COPY", template, key) == 1
-        else
-          fresh[signature] = key
         end
       end
       if not copied then
         redis.call("ZADD", key, unpack(adds))
         if remaining <= ttl then redis.call("PEXPIRE", key, ttl*2) end
+        if signature then fresh[signature] = key end
       end
       if remaining >= 0 then
         local stale = redis.call("ZRANGEBYSCORE", key, "-inf", now-ttl, "LIMIT", 0, 64)
@@ -109,31 +110,119 @@ for k = 2*n+1, #KEYS do
     end
   end
 end
+-- Advance the argument cursor independently of each index operation. A
+-- malformed bucket cannot prevent unrelated keys or final deletes running.
+local failed
+for k = 2*n+1, #KEYS do
+  local first = p
+  p = p+1+tonumber(ARGV[p])
+  p = p+1+tonumber(ARGV[p])
+  if not pcall(maintain, k, first) then
+    if not failed then failed = {n} end
+    failed[#failed+1] = k
+  end
+end
 if #drop > 0 then redis.call("DEL", unpack(drop)) end
-return n`)
+return failed or n`)
 
 // Only the single writer touches publication state. A failed command may
 // have reached Redis, so keep its possible lookup keys as well as the last
 // acknowledged set until the next successful update.
 type publication struct {
-	sent      bool
-	renew     bool
-	attempt   int
-	id        string
-	keys      []string
-	uncertain []string
-	retireBy  time.Time
+	sent           bool
+	renew          bool
+	attempt        int
+	id             string
+	keys           []string
+	uncertain      []string
+	uncertainUntil time.Time
+	retryUntil     time.Time
+	retireBy       time.Time
 }
 
 type change struct {
-	lease *Lease
-	row   Record
-	final bool
-	next  []string
+	lease   *Lease
+	row     Record
+	final   bool
+	next    []string
+	blocked bool
+	failed  bool
+	stale   []string
 }
 
 type indexDelta struct {
 	live, remove []int
+}
+
+var (
+	errIndexMaintenance = errors.New("incomplete live usage index maintenance")
+	errWriteReply       = errors.New("incomplete live usage batch acknowledgement")
+)
+
+// A second rename after a lost acknowledgement must retire any unconfirmed
+// aliases first. Keep a separate budget for this exceptional path and block
+// only the owners of failed commands. No unbounded history is retained.
+func (s *Store) prepareAliases(ctx context.Context, batch []change) bool {
+	type cleanup struct {
+		owner *change
+		cmd   *redis.IntCmd
+	}
+	var repair redis.Pipeliner
+	var pending []cleanup
+	for i := range batch {
+		ch := &batch[i]
+		pub := &ch.lease.pub
+		ch.next, ch.stale, ch.blocked, ch.failed = nil, nil, false, false
+		if ch.final {
+			continue
+		}
+		ch.next = pub.keys
+		if ch.row.RequestID != pub.id {
+			ch.next = lookupKeys(ch.row.UserID, ch.row.RequestID)
+		}
+		if len(pub.uncertain) == 0 {
+			continue
+		}
+		if !time.Now().Before(pub.uncertainUntil) {
+			// No score on these retired aliases can still be visible.
+			pub.uncertain = nil
+			continue
+		}
+		for _, key := range pub.uncertain {
+			if slices.Contains(pub.keys, key) || slices.Contains(ch.next, key) {
+				continue
+			}
+			if repair == nil {
+				repair = s.client.Pipeline()
+			}
+			pending = append(pending, cleanup{ch, repair.ZRem(ctx, key, member(ch.row))})
+		}
+	}
+	if repair == nil {
+		return false
+	}
+	repairCtx, cancel := context.WithTimeout(ctx, cacheTimeout/4)
+	defer cancel()
+	if _, err := repair.Exec(repairCtx); err != nil {
+		// A transport failure may leave individual results unset.
+		var serverErr redis.Error
+		identified := false
+		if errors.As(err, &serverErr) {
+			for _, item := range pending {
+				if item.cmd.Err() != nil {
+					item.owner.blocked = true
+					identified = true
+				}
+			}
+		}
+		if !identified {
+			for _, item := range pending {
+				item.owner.blocked = true
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (s *Store) write(batch []change) error {
@@ -151,7 +240,7 @@ func (s *Store) write(batch []change) error {
 		}
 		return d
 	}
-	var repair redis.Pipeliner
+	partial := s.prepareAliases(ctx, batch)
 	for i := range batch {
 		ch := &batch[i]
 		r := ch.row
@@ -159,13 +248,13 @@ func (s *Store) write(batch []change) error {
 		id := member(r)
 		keys = append(keys, rowPrefix+id, adminPrefix+id)
 		pos := i + 1
+		if ch.blocked {
+			args = append(args, id, "", "", "skip")
+			continue
+		}
 		if ch.final {
 			args = append(args, id, "", "", "end")
 		} else {
-			ch.next = pub.keys
-			if r.RequestID != pub.id {
-				ch.next = lookupKeys(r.UserID, r.RequestID)
-			}
 			value, err := json.Marshal(storedItem{Item: r.Item, Owner: r.UserID})
 			if err != nil {
 				return err
@@ -200,21 +289,12 @@ func (s *Store) write(batch []change) error {
 				d.remove = append(d.remove, pos)
 			}
 		}
-		for _, key := range pub.uncertain {
-			if slices.Contains(pub.keys, key) || slices.Contains(ch.next, key) {
-				continue
-			}
-			if ch.final {
-				d := index(key)
-				d.remove = append(d.remove, pos)
-			} else {
-				// Another rename after an ambiguous write: retire only the
-				// unconfirmed aliases first, bounding the repair set even if
-				// the next write also loses its reply.
-				if repair == nil {
-					repair = s.client.Pipeline()
+		if ch.final {
+			for _, key := range pub.uncertain {
+				if !slices.Contains(pub.keys, key) {
+					d := index(key)
+					d.remove = append(d.remove, pos)
 				}
-				repair.ZRem(ctx, key, id)
 			}
 		}
 	}
@@ -229,25 +309,81 @@ func (s *Store) write(batch []change) error {
 			args = append(args, pos)
 		}
 	}
-	if repair != nil {
-		if _, err := repair.Exec(ctx); err != nil {
-			return err
-		}
+	if len(indexes) == 0 {
+		return errIndexMaintenance
 	}
-	written, err := writeBatch.Run(ctx, s.client, keys, args...).Int()
-	if err == nil && written != len(batch) {
-		err = errors.New("incomplete live usage batch acknowledgement")
+	result, err := writeBatch.Run(ctx, s.client, keys, args...).Result()
+	if err == nil {
+		err = acknowledgeIndexes(result, keys, indexes, batch)
 	}
-	for _, ch := range batch {
+	for i := range batch {
+		ch := &batch[i]
 		pub := &ch.lease.pub
+		if ch.blocked {
+			continue
+		}
 		pub.sent = true
 		if err != nil {
 			if !ch.final {
 				pub.uncertain = ch.next
+				pub.uncertainUntil = time.Now().Add(s.ttl)
 			}
+			continue
+		}
+		if ch.failed {
+			partial = true
+			if ch.final {
+				continue
+			}
+			// The payload and unrelated buckets were committed. Keep only
+			// failed removals, not the previous generation's entire history.
+			pub.keys, pub.id = ch.next, ch.row.RequestID
+			pub.uncertain = ch.stale
+			pub.uncertainUntil = time.Now().Add(s.ttl)
+			pub.renew = true
 			continue
 		}
 		*pub = publication{sent: true, attempt: ch.row.AttemptCount, id: ch.row.RequestID, keys: ch.next}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if partial {
+		return errIndexMaintenance
+	}
+	return nil
+}
+
+// The fast path returns just the row count. A partial reply also identifies
+// the failing KEYS positions, never their names or the underlying payloads.
+func acknowledgeIndexes(result any, keys []string, indexes map[string]*indexDelta, batch []change) error {
+	expected := int64(len(batch))
+	if result == expected {
+		return nil
+	}
+	failed, ok := result.([]any)
+	if !ok || len(failed) < 2 || failed[0] != expected || len(failed) > len(indexes)+1 {
+		return errWriteReply
+	}
+	var previous int64
+	for _, v := range failed[1:] {
+		k, valid := v.(int64)
+		if !valid || k <= previous || k <= 2*expected || k > int64(len(keys)) {
+			return errWriteReply
+		}
+		previous = k
+		key := keys[k-1]
+		d := indexes[key]
+		for _, pos := range d.live {
+			batch[pos-1].failed = true
+		}
+		for _, pos := range d.remove {
+			ch := &batch[pos-1]
+			ch.failed = true
+			if !ch.final {
+				ch.stale = append(ch.stale, key)
+			}
+		}
+	}
+	return nil
 }
