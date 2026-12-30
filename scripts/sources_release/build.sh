@@ -27,6 +27,7 @@ corepack pnpm@9.15.9 --dir extensions/sources-portal/webapp install --frozen-loc
 corepack pnpm@9.15.9 --dir extensions/sources-portal/webapp run build
 phase portal-web
 (cd extensions/sources-media-engine && go test -race ./... && go vet ./...)
+(cd extensions/sources-model-hub && go test -race ./... && go vet ./...)
 (cd extensions/sources-portal && go test -race ./... && go vet ./...)
 phase extension-tests
 python3 scripts/sources_extensions/core_parity.py
