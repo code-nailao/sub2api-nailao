@@ -5,7 +5,9 @@
 
 import { apiClient } from '../client'
 import type { AdminUsageListRow } from '@/features/sources/usage/summary'
-import type { AdminUsageLog, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
+import type { UsageSummaryPage } from '../usage'
+import { readInflight, type AdminInflightQuery } from '@/features/sources/usage-lookup/inflight'
+import type { AdminUsageLog, UsagePage, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
 import type { EndpointStat } from '@/types'
 
 // ==================== Types ====================
@@ -120,17 +122,17 @@ function serializeLookupParams(params: AdminUsageQueryParams & { view?: 'summary
 export function list(
   params: AdminUsageQueryParams,
   options: { signal?: AbortSignal; view: 'summary' }
-): Promise<PaginatedResponse<AdminUsageListRow>>
+): Promise<UsageSummaryPage<AdminUsageListRow>>
 export function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal }
-): Promise<PaginatedResponse<AdminUsageLog>>
+): Promise<UsagePage<AdminUsageLog>>
 export async function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal; view?: 'summary' }
-): Promise<PaginatedResponse<AdminUsageListRow>> {
+): Promise<UsageSummaryPage<AdminUsageListRow>> {
   const lookup = params.request_lookup !== undefined || params.usage_log_id !== undefined
-  const { data } = await apiClient.get<PaginatedResponse<AdminUsageListRow>>('/admin/usage', {
+  const { data } = await apiClient.get<UsageSummaryPage<AdminUsageListRow>>('/admin/usage', {
     params: options?.view ? { ...params, view: options.view } : params,
     signal: options?.signal,
     ...(lookup ? { paramsSerializer: { serialize: serializeLookupParams } } : {})
@@ -234,8 +236,13 @@ export async function cancelCleanupTask(taskId: number): Promise<{ id: number; s
   return data
 }
 
+export function inflight(params: AdminInflightQuery, options?: { signal?: AbortSignal }) {
+  return readInflight(true, params, options?.signal)
+}
+
 export const adminUsageAPI = {
   list,
+  inflight,
   getStats,
   searchUsers,
   searchApiKeys,

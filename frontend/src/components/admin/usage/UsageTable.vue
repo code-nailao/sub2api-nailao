@@ -256,41 +256,11 @@
     </template>
 
     <template v-else-if="columnKey === 'request_id'">
-      <div v-if="row.request_id" class="flex min-w-0 items-center gap-1.5" :class="{ 'max-w-[160px]': !showRecordDetails }">
-        <slot name="request-id" :request-id="row.request_id">
-          <span class="min-w-0 font-mono text-xs text-gray-500 dark:text-gray-400" :class="{ truncate: !showRecordDetails }" :title="row.request_id">
-            {{ row.request_id }}
-          </span>
-        </slot>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-          :class="copiedRequestId === row.request_id ? 'text-green-500 hover:text-green-500' : ''"
-          :title="copiedRequestId === row.request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-          @click="copyRequestId(row.request_id)"
-        >
-          <Icon :name="copiedRequestId === row.request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+      <UsageIdentifier :value="row.request_id" :match="row.request_match" :diagnostics="diagnostics" :wrap="showRecordDetails" />
     </template>
 
     <template v-else-if="columnKey === 'upstream_request_id'">
-      <div v-if="row.upstream_request_id" class="flex min-w-0 items-center gap-1.5" :class="{ 'max-w-[160px]': !showRecordDetails }">
-        <span class="min-w-0 font-mono text-xs text-gray-500 dark:text-gray-400" :class="{ truncate: !showRecordDetails }" :title="row.upstream_request_id">
-          {{ row.upstream_request_id }}
-        </span>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-          :class="copiedRequestId === row.upstream_request_id ? 'text-green-500 hover:text-green-500' : ''"
-          :title="copiedRequestId === row.upstream_request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-          @click="copyUpstreamRequestId(row.upstream_request_id)"
-        >
-          <Icon :name="copiedRequestId === row.upstream_request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+      <UsageIdentifier :value="row.upstream_request_id" :wrap="showRecordDetails" upstream />
     </template>
 
     <template v-else-if="columnKey === 'user_agent'">
@@ -595,9 +565,9 @@
 <script setup lang="ts">
 import UsageGroupBadge from '@/components/admin/usage/UsageGroupBadge.vue'
 import UsageBillingSnapshotDetails from '@/components/common/UsageBillingSnapshotDetails.vue'
-import { computed, nextTick, ref, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
+import UsageIdentifier from '@/features/sources/usage-lookup/UsageIdentifier.vue'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
@@ -658,6 +628,7 @@ interface Props {
   data: AdminUsageListRow[]
   loading?: boolean
   showRecordDetails?: boolean
+  diagnostics?: boolean
   columns: Column[]
   serverSideSort?: boolean
   defaultSortKey?: string
@@ -684,6 +655,7 @@ const emit = defineEmits<{
   userClick: [userID: number, email?: string]
   sort: [key: string, order: 'asc' | 'desc']
   ipGeoBatchFailed: []
+  inspecting: [value: boolean]
 }>()
 const { t } = useI18n()
 const [DefineCell, ReuseCell] = createReusableTemplate<{
@@ -701,8 +673,6 @@ function getCellValue(row: AdminUsageListRow, key: string, formatter?: Column['f
   const value = row[key as keyof AdminUsageListRow]
   return formatter ? formatter(value, row) : value
 }
-const appStore = useAppStore()
-const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
@@ -776,23 +746,6 @@ const handleBatchFetchIpGeo = async () => {
   }
 }
 
-const copyIdentifier = async (value: string, copiedMessage: string) => {
-  try {
-    await navigator.clipboard.writeText(value)
-    copiedRequestId.value = value
-    appStore.showSuccess(copiedMessage)
-    window.setTimeout(() => {
-      if (copiedRequestId.value === value) copiedRequestId.value = null
-    }, 2000)
-  } catch {
-    appStore.showError(t('common.copyFailed'))
-  }
-}
-
-const copyRequestId = (requestId: string) => copyIdentifier(requestId, t('admin.usage.requestIdCopied'))
-const copyUpstreamRequestId = (upstreamRequestId: string) =>
-  copyIdentifier(upstreamRequestId, t('admin.usage.upstreamRequestIdCopied'))
-
 // Tooltip state - cost
 const tooltipVisible = ref(false)
 const tooltipPosition = ref({ x: 0, y: 0 })
@@ -836,6 +789,10 @@ const getRequestTypeBadgeClass = (row: AdminUsageListRow): string => {
 const formatUserAgent = (ua: string): string => {
   return ua
 }
+
+const inspecting = computed(() => tooltipVisible.value || tokenTooltipVisible.value || ipGeoBatchLoading.value)
+watch(inspecting, value => emit('inspecting', value))
+onBeforeUnmount(() => { if (inspecting.value) emit('inspecting', false) })
 
 // 超过 1 分钟简化为 "Xm Ys"，免去人工换算（超过 1 小时再进位为 "Xh Ym"）
 const formatDuration = (ms: number | null | undefined): string => {
