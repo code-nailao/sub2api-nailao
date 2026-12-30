@@ -20,6 +20,7 @@ type listScope struct {
 type listReads struct {
 	mu      sync.Mutex
 	pending map[listScope]*listRead
+	running int // Includes unshareable and canceled work until it actually exits.
 }
 
 type listRead struct {
@@ -32,8 +33,8 @@ type listRead struct {
 	result   Snapshot
 }
 
-// Keep unique-filter bursts bounded. Overflow still uses the normal Redis
-// pool and read deadline, without retaining another joinable scope.
+// Bound workers, not just joinable scopes. A stuck connection may outlive
+// its last caller, and unshareable reads never enter the pending map.
 const maxPendingLists = 64
 
 func (g *listReads) forget(scope listScope, call *listRead) {
@@ -59,28 +60,36 @@ func (s *Store) readList(parent context.Context, f Filter) Snapshot {
 		call.waiters++
 		call.shared = true
 		g.mu.Unlock()
-	} else if !share || len(g.pending) >= maxPendingLists {
+	} else if g.running >= maxPendingLists {
+		// Existing scopes can still be joined. A distinct read must not
+		// block its caller on Redis or spawn an unbounded fallback worker.
 		g.mu.Unlock()
-		ctx, cancel := context.WithTimeout(parent, cacheTimeout)
-		defer cancel()
-		return decodeList(ctx, f, s.fetchList(ctx, f))
+		return Snapshot{}
 	} else {
 		// The first caller may leave while others still need this batch.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), cacheTimeout)
 		deadline, _ := ctx.Deadline()
 		call = &listRead{done: make(chan struct{}), budget: ctx.Done(), cancel: cancel, deadline: deadline, waiters: 1}
-		if g.pending == nil {
-			g.pending = make(map[listScope]*listRead)
+		g.running++
+		if share {
+			if g.pending == nil {
+				g.pending = make(map[listScope]*listRead)
+			}
+			g.pending[scope] = call
 		}
-		g.pending[scope] = call
 		g.mu.Unlock()
 		go func() {
 			defer cancel()
 			batch := s.fetchList(ctx, f)
 			// Seal before decoding. A later request must read Redis again,
 			// even when this batch is still being validated or delivered.
-			g.forget(scope, call)
+			if share {
+				g.forget(scope, call)
+			}
 			call.result = decodeList(ctx, f, batch)
+			g.mu.Lock()
+			g.running--
+			g.mu.Unlock()
 			close(call.done)
 		}()
 	}
@@ -89,13 +98,14 @@ func (s *Store) readList(parent context.Context, f Filter) Snapshot {
 	case <-parent.Done():
 		g.mu.Lock()
 		call.waiters--
-		if call.waiters == 0 {
-			if g.pending[scope] == call {
-				delete(g.pending, scope)
-			}
-			call.cancel()
+		last := call.waiters == 0
+		if last && g.pending[scope] == call {
+			delete(g.pending, scope)
 		}
 		g.mu.Unlock()
+		if last {
+			call.cancel()
+		}
 		return Snapshot{}
 	case <-call.done:
 	case <-call.budget:

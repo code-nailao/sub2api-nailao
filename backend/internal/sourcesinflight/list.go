@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -149,6 +150,8 @@ local values = {}
 if #keys > 0 then values = redis.call("MGET", unpack(keys)) end
 return {partial and "partial" or "ok", ids, values}`
 
+var listScript = redis.NewScript(candidates)
+
 func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	out := Snapshot{AsOf: time.Now().UTC(), Items: []Record{}}
 	if s == nil || (!f.admin && f.user <= 0) || parent.Err() != nil {
@@ -179,6 +182,9 @@ func (s *Store) coverage(now time.Time) (unavailable, partial bool) {
 }
 
 func (s *Store) fetchList(ctx context.Context, f Filter) []any {
+	if ctx.Err() != nil {
+		return nil
+	}
 	index, owner, detailPrefix := allIndex, "", ""
 	if f.user > 0 {
 		index = userIndex(f.user)
@@ -192,7 +198,7 @@ func (s *Store) fetchList(ctx context.Context, f Filter) []any {
 	} else if f.prefix != "" {
 		index = lookupIndex(index, f.prefix, true)
 	}
-	batch, err := s.client.Eval(ctx, candidates, []string{index, writersKey, gapKey},
+	batch, err := listScript.Run(ctx, s.client, []string{index, writersKey, gapKey},
 		s.ttl.Milliseconds(), maxCandidates, heartbeatLease.Milliseconds(), owner, rowPrefix, detailPrefix).Slice()
 	if err != nil {
 		return nil

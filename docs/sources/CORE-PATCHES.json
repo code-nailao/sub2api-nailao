@@ -22435,8 +22435,8 @@
         "usage_inflight",
         "usage_inflight_reads"
       ],
-      "sha256": "5c5c11ca0f4dfa56deceddbd980c2cb431a2871ed003e479cc9d7c17738cacda",
-      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers."
+      "sha256": "77c92f2e2ea84245f986bc94279923c8ee307a260ca0e84ce37805ef2396acf4",
+      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers. Executes the bounded read by script digest with the standard NOSCRIPT fallback and skips fetches that are already canceled."
     },
     {
       "path": "backend/internal/sourcesinflight/store.go",
@@ -22445,8 +22445,8 @@
         "usage_inflight_reads",
         "usage_inflight_writes"
       ],
-      "sha256": "0802bcd1a99038d8851e23f8d38f2b49d71caa8745e9e0fe80483ec122463a68",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals."
+      "sha256": "d096103ef9a0d1742fa623fab7f2cb985f6c9cd78a68eb0aa7a0584a30a073e1",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",
@@ -22455,22 +22455,6 @@
       ],
       "sha256": "8b7ea5b8e4d63ddeac3bc707bf37d7fed1cc44ab33eef2f6930674b54d43de75",
       "reason": "Checks scoped storage, identity corrections, writer coverage and capacity while verifying cleanup, including deliberate connection loss."
-    },
-    {
-      "path": "backend/internal/sourcesinflight/write_batch.go",
-      "features": [
-        "usage_inflight_writes"
-      ],
-      "sha256": "9eba846445570b61f6a22b34e74feadd6f052e101382a8f31ad1a83884aa9944",
-      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal."
-    },
-    {
-      "path": "backend/internal/sourcesinflight/write_batch_test.go",
-      "features": [
-        "usage_inflight_writes"
-      ],
-      "sha256": "90cba9c2b5609fef42955561913a0fd01a8ebf909d57d50dc27c36205f12e315",
-      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data."
     },
     {
       "path": "backend/internal/handler/sources_usage_inflight.go",
@@ -22549,16 +22533,32 @@
       "features": [
         "usage_inflight_reads"
       ],
-      "sha256": "216389b68024272ac91bb039e6d9a06f3235b9f5008f79812731d97bbe99d3e2",
-      "reason": "Coalesces overlapping reads by viewer, administrative key scope and full filter within a store. Isolates cancellation, enforces the read budget and gives callers independent results without caching completed snapshots."
+      "sha256": "3026fe160d9a92739f9438278f186aadc5318bc689c82375f323c6c2b7f44c24",
+      "reason": "Coalesces overlapping reads by viewer, administrative key scope and full filter within a store. Isolates cancellation, enforces the read budget and gives callers independent results without caching completed snapshots. Bounds all running reads, retaining execution slots until blocked operations finish. Preserves cancellation and deadlines for independent reads and reports unavailable immediately for excess distinct work."
     },
     {
       "path": "backend/internal/sourcesinflight/list_read_test.go",
       "features": [
         "usage_inflight_reads"
       ],
-      "sha256": "564093e623e96c1099c532a158da6959bc2a122456317f125011d28dabe90884",
-      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data."
+      "sha256": "073c1ed936c6fd8e17de11123a3aa9dfe4340c17391715891512161ca3168006",
+      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "9eba846445570b61f6a22b34e74feadd6f052e101382a8f31ad1a83884aa9944",
+      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch_test.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "90cba9c2b5609fef42955561913a0fd01a8ebf909d57d50dc27c36205f12e315",
+      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data."
     }
   ],
   "scope": [
