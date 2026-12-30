@@ -199,7 +199,10 @@ const deepSeekToolInjection = computed({
   }
 })
 
-const speedGroup = computed(() => availableGroup.value?.platform === 'openai' ? availableGroup.value : undefined)
+const speedGroup = computed(() => {
+  const group = availableGroup.value
+  return group?.platform === 'openai' && !group.model_hub ? group : undefined
+})
 const requestSpeedTier = ref<RequestSpeedTier | null>(null)
 const requestSpeedError = ref('')
 

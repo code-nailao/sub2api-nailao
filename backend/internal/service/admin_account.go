@@ -252,6 +252,9 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	if existing != nil {
 		return existing, nil
 	}
+	if HubAccount(id) {
+		return nil, errHubDedicated
+	}
 
 	source, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
@@ -292,6 +295,9 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	}
 	autoPauseOnExpired := source.AutoPauseOnExpired
 	groups, groupIDs := duplicateAccountGroups(source)
+	if err := rejectHubGroups(groupIDs); err != nil {
+		return nil, err
+	}
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
 	}
@@ -614,7 +620,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		groups, err := s.groupRepo.ListActiveByPlatform(ctx, input.Platform)
 		if err == nil {
 			for _, g := range groups {
-				if g.Name == defaultGroupName {
+				if g.Name == defaultGroupName && !isHubGroup(g.ID) {
 					groupIDs = []int64{g.ID}
 					break
 				}
@@ -622,6 +628,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		}
 	}
 
+	if err := rejectHubGroups(groupIDs); err != nil {
+		return nil, err
+	}
 	// 检查混合渠道风险（除非用户已确认）
 	if len(groupIDs) > 0 && !input.SkipMixedChannelCheck {
 		if err := s.checkMixedChannelRisk(ctx, 0, input.Platform, groupIDs); err != nil {
@@ -716,6 +725,14 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	if input.Type != "" && input.Type != AccountTypeAPIKey && HubAccount(id) {
+		return nil, errHubDedicated
+	}
+	if input.GroupIDs != nil {
+		if err := validateHubAccountGroups(id, *input.GroupIDs); err != nil {
+			return nil, err
+		}
+	}
 	if err := ValidateSupportsNonStreamingExtra(input.Extra); err != nil {
 		return nil, err
 	}
@@ -1281,6 +1298,11 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return result, nil
 	}
 	if input.GroupIDs != nil {
+		for _, id := range input.AccountIDs {
+			if err := validateHubAccountGroups(id, *input.GroupIDs); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.validateGroupIDsExist(ctx, *input.GroupIDs); err != nil {
 			return nil, err
 		}
@@ -1645,6 +1667,9 @@ func (s *adminServiceImpl) resolveBulkUpdateTargetIDs(ctx context.Context, filte
 }
 
 func (s *adminServiceImpl) DeleteAccount(ctx context.Context, id int64) error {
+	if HubAccount(id) {
+		return errHubDedicated
+	}
 	// 级联删除 spark 影子账号（先删影子，再删母账号）
 	shadows, err := s.accountRepo.ListShadowsByParent(ctx, id)
 	if err != nil {
@@ -1765,6 +1790,9 @@ func (s *adminServiceImpl) RevertAccountProxyFallback(ctx context.Context, id in
 // CreateShadow 为指定 OpenAI OAuth 母账号创建 spark 维度影子账号（一母一影）。
 // 安全不变量：Credentials 恒不含 auth token（仅 model_mapping，守卫 isAllowedSparkShadowCredentialsUpdate 放行）。
 func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opts ShadowOptions) (*Account, error) {
+	if HubAccount(parentID) {
+		return nil, errHubDedicated
+	}
 	// 1. 加载母账号并校验平台/类型
 	parent, err := s.accountRepo.GetByID(ctx, parentID)
 	if err != nil {
@@ -1808,12 +1836,15 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		defaultGroupName := PlatformOpenAI + "-default"
 		if groups, gerr := s.groupRepo.ListActiveByPlatform(ctx, PlatformOpenAI); gerr == nil {
 			for _, g := range groups {
-				if g.Name == defaultGroupName {
+				if g.Name == defaultGroupName && !isHubGroup(g.ID) {
 					groupIDs = []int64{g.ID}
 					break
 				}
 			}
 		}
+	}
+	if err := rejectHubGroups(groupIDs); err != nil {
+		return nil, err
 	}
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err

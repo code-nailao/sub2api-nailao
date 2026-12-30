@@ -46,6 +46,7 @@ const (
 	errIntelligenceOrigin = "INTELLIGENCE_PROVIDER_ORIGIN must be a fixed HTTPS detection service origin"
 	errIntelligence       = "intelligence worker initialization failed"
 	errHomeDir            = "PORTAL_HOME_DIR must contain built home assets"
+	errModelHubIcon       = "SOURCES_MODEL_HUB_ICON_FILE must be a regular PNG file up to 1 MiB and 2048 pixels per side"
 	errHome               = "homepage content initialization failed"
 	errInternalOrigin     = "invalid fixed internal main origin"
 	errBridgeKey          = "wallet bridge key must be owner-only"
@@ -248,6 +249,9 @@ func prepare(getenv func(string) string, open stateOpeners) (setup *portalSetup,
 	intelligenceOverrides := getenv("INTELLIGENCE_API_ORIGIN_OVERRIDES")
 	if _, err := portal.CheckIntelligenceService(nil, sub, intelligenceProvider, intelligenceOverrides); err != nil {
 		return fail(errIntelligence)
+	}
+	if path := getenv("SOURCES_MODEL_HUB_ICON_FILE"); path != "" && server.LoadModelHubIcon(path) != nil {
+		return fail(errModelHubIcon)
 	}
 	homeDir := getenv("PORTAL_HOME_DIR")
 	if homeDir != "" {

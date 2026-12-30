@@ -1,12 +1,13 @@
 /** Price exports use the already-authorized plaza response, never an admin endpoint. */
+import { hubEndpoint } from '../../../../../extensions/sources-ui/model-plaza/hubTypes'
 import { translatePlazaTable } from '../../../../../extensions/sources-ui/model-plaza/tableMessages'
 import { resolveIntervalPrices } from '@/utils/pricing'
 import type {
-  ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PlazaTool, PriceCurrency, UserPricingInterval
+  ModelPlazaGroup, ModelPlazaResponse, PlazaModel, PlazaOfficialPricing, PlazaTool, PriceCurrency, UserPricingInterval
 } from '../../../../../extensions/sources-ui/model-plaza/types'
 import { buildPlazaToolRows, plazaToolCurl, plazaToolRequest, type PlazaToolRow } from '../../../../../extensions/sources-ui/model-plaza/plazaTools'
 import {
-  billingMode, buildPlazaRows, currencySymbol, effectiveRate, offeringRate,
+  billingMode, buildPlazaRows, currencySymbol, effectiveRate, formatHubCredit, formatHubUnits, offeringRate, publishedHubModels,
   officialCurrency, officialIntervals, pricingCurrency, resolveOfficialInterval, sortByContext, tierLabel,
   type PlazaOffering, type PlazaRow
 } from './plazaDisplay'
@@ -27,7 +28,7 @@ const HEADER = [
   'peak_rate_enabled', 'peak_start', 'peak_end', 'peak_rate_multiplier',
   'image_rate_independent', 'image_rate_multiplier', 'video_rate_independent', 'video_rate_multiplier',
   'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis',
-  'tool_method', 'tool_endpoint', 'tool_base_price'
+  'tool_method', 'tool_endpoint', 'tool_base_price', 'capability', 'model_endpoint', 'estimated_max_credit'
 ] as const
 
 type Column = typeof HEADER[number]
@@ -158,6 +159,18 @@ function unmatchedOfficialRows(offering: PlazaOffering, matched: UserPricingInte
 }
 
 function offeringRows(offering: PlazaOffering): ExportRow[] {
+  const { hub, group } = offering
+  if (hub) {
+    return [{
+      ...emptyRow(),
+      platform: group.platform, model: hub.id, group: group.name, group_id: String(group.id),
+      group_rate: num(group.rate_multiplier), effective_rate: num(offering.rate),
+      billing_mode: 'actual_cost', row_kind: 'model_hub', currency: 'CREDIT',
+      capability: hub.capability, model_endpoint: hubEndpoint(hub.capability) ?? '',
+      unit: hub.units?.join('|') ?? '', estimated_max_credit: formatHubCredit(hub.estimated_max_credit),
+      price_basis: 'actual cost × effective_rate. estimated_max_credit already includes this rate'
+    }]
+  }
   const model = offering.model
   const p = model.pricing
   const intervals = sortByContext(p?.intervals ?? [])
@@ -294,14 +307,23 @@ export interface PlazaExportOptions { generatedAt?: string; sourceUrl?: string }
 
 /** Source prices stay per-token; price_rows are normalized for spreadsheet/downstream use. */
 export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: PlazaExportOptions = {}) {
-  const groups = response.groups.map(group => ({
+  const groups: ModelPlazaGroup[] = response.groups.map(group => group.model_hub ? {
+    ...group,
+    models: [],
+    tool_pricing: undefined,
+    model_hub: {
+      icon: group.model_hub.icon,
+      models: publishedHubModels(group).map(({ id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units }) =>
+        ({ id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units }))
+    }
+  } : {
     ...group,
     models: group.models.map(model => ({
       ...model,
       pricing_currency: pricingCurrency(model),
       official_pricing: model.official_pricing ? { ...model.official_pricing, currency: officialCurrency(model.official_pricing) } : null
     }))
-  }))
+  })
   const tools = buildPlazaToolRows(groups)
   return {
     schema_version: 1,
@@ -314,6 +336,9 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
       currency_conversion_applied: false,
       credit_unit: 'CREDIT is the site balance unit ($), not USD. No currency conversion is performed; recharge conversion follows the site rules.',
       customer_price_basis: 'standard_period; base price multiplied once by the effective group/personal or independent media rate',
+      ...(groups.some(group => group.model_hub) ? {
+        model_hub: 'Actual cost × effective_rate, without extra media or peak rates. estimated_max_credit is a per-request estimate including the rate. Units describe usage, not fixed prices.'
+      } : {}),
       conditional_pricing: 'Apply time_pricing, peak and reasoning rules only when their conditions match; this is not a live-time quote.',
       official_price_basis: 'Independent reference only; never a replacement for channel base prices or customer charges.',
       missing_price: 'null in source; empty string in price_rows; zero is an explicit price',
@@ -380,6 +405,17 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
   for (const group of response.groups) {
     lines.push(`## ${md(group.name)}`, '', `平台：${md(group.platform)}；分组 ID：${group.id}；分组倍率：${num(group.rate_multiplier)}；当前生效倍率：${num(effectiveRate(group))}。`, '')
     if (group.description) lines.push(md(group.description), '')
+    if (group.model_hub) {
+      lines.push(translatePlazaTable('modelPlaza.hub.hint'), '',
+        '| 模型 ID | 能力 | 接口 | 计量依据 | 单次预估上限（CREDIT） |', '| --- | --- | --- | --- | --- |')
+      for (const hub of publishedHubModels(group)) {
+        const capability = translatePlazaTable(`modelPlaza.hub.capabilities.${hub.capability}`)
+        const usage = formatHubUnits(hub.units, translatePlazaTable)
+        lines.push(`| ${md(hub.id)} | ${capability} | \`POST ${hubEndpoint(hub.capability)}\` | ${md(usage)} | $${formatHubCredit(hub.estimated_max_credit)} |`)
+      }
+      lines.push('')
+      continue
+    }
     if (group.image_rate_independent) lines.push(`图片独立倍率：${num(group.image_rate_multiplier)}。`, '')
     if (group.video_rate_independent) lines.push(`视频独立倍率：${num(group.video_rate_multiplier)}。`, '')
     if (group.peak_rate_enabled) lines.push(`高峰规则：${md(group.peak_start)}–${md(group.peak_end)}，叠加 ×${num(group.peak_rate_multiplier)}（站点时区，以接口配置为准）。`, '')

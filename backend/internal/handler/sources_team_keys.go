@@ -140,6 +140,9 @@ func (h *SourcesTeamsHandler) AvailableGroups(c *gin.Context) {
 			if err := rows.Scan(&id, &name, &platform, &rate); err != nil {
 				return nil, err
 			}
+			if _, dedicated := service.HubGroup(id); dedicated {
+				continue
+			}
 			items = append(items, gin.H{
 				"id": id, "name": name, "platform": platform, "rate_multiplier": json.Number(rate.String()),
 				"group_version": teamGroupVersion(a.team, id, name, platform, rate),

@@ -172,7 +172,7 @@ func TestStudioRecommendationsRejectInvalidOrIneligiblePicksAtomically(t *testin
 	f := newRecommendationFixture(t)
 	for _, invalid := range []string{
 		`{"image":[0]}`, `{"image":[-1]}`, `{"image":[26,26]}`, `{"video":[26,26]}`, `{"text":null}`,
-		`{"audio":[]}`, `{"text":[9000000000000001]}`, `{"image":[9000000000000001]}`,
+		`{"other":[]}`, `{"audio":[26]}`, `{"audio":null}`, `{"text":[9000000000000001]}`, `{"image":[9000000000000001]}`,
 		`{"image":[32]}`, `{"image":[30]}`, `{"image":[27]}`, `{"video":[28]}`, `{"video":[32]}`,
 		`{"text":[28]}`, `{"text":[99]}`, `{"image":[28],"text":[27]}`,
 	} {

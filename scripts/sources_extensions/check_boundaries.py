@@ -15,6 +15,12 @@ for path in portal.rglob('*.go'):
     source=path.read_text()
     for forbidden in ('"database/sql"','github.com/Wei-Shaw/sub2api/internal/','github.com/jackc/pgx','entgo.io/ent','/api/v1/admin/users','/balance-adjust','DATABASE_PASSWORD'):
         if forbidden in source:errors.append(f'{path.relative_to(ROOT)}: private dependency {forbidden}')
+# The protocol adapter parses catalog entries, requests and receipts only.
+for path in (ROOT/'extensions/sources-model-hub').rglob('*.go'):
+    if path.name.endswith('_test.go'):continue
+    source=path.read_text()
+    for forbidden in ('"database/sql"','github.com/Wei-Shaw/sub2api','github.com/jackc/pgx','github.com/lib/pq','entgo.io/ent','/api/v1/admin/','os.Getenv(', 'http.NewRequest','http.Client{'):
+        if forbidden in source:errors.append(f'{path.relative_to(ROOT)}: model hub host dependency {forbidden}')
 # The media engine may use only its own SQLite store, never Main's DB or balance APIs.
 for path in (ROOT/'extensions/sources-media-engine').rglob('*.go'):
     if path.name.endswith('_test.go'): continue
@@ -28,4 +34,4 @@ for config in ('frontend/tailwind.config.js','extensions/sources-portal/webapp/t
     if 'sourcesBrand.primary' not in (ROOT/config).read_text():errors.append(f'{config}: duplicated brand palette')
 if 'COPY extensions/sources-brand/' not in (ROOT/'Dockerfile').read_text():errors.append('core image does not carry shared build-time brand tokens')
 if errors:raise SystemExit('\n'.join(errors))
-print('EXTENSION_BOUNDARIES_PASS: no Sub private imports/Main SQL/balance-admin API; media engine SQLite isolated; native session contract; shared brand tokens')
+print('EXTENSION_BOUNDARIES_PASS: no Sub private imports/Main SQL/balance-admin API; model hub protocol isolated; media engine SQLite isolated; native session contract; shared brand tokens')

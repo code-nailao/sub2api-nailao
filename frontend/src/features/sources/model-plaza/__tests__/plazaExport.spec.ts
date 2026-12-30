@@ -402,3 +402,44 @@ describe('complete price export', () => {
     expect(records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups'))[0].group).toBe("'=Test|Group")
   })
 })
+
+describe('actual-cost downloads', () => {
+  it('preserves scopes, does not invent fixed prices and excludes private or stale metadata', () => {
+    const video = {
+      id: 'same', capability: 'video', enabled: true, available: true, verified: true,
+      max_cost: '2', estimated_max_credit: 1, units: ['video_second', 'video_token'],
+      pricing: { private: 'hidden' }
+    }
+    const active = group({
+      user_rate_multiplier: 0.5, models: [model({ name: 'legacy' })],
+      model_hub: { models: [video, { ...video, id: 'paused', enabled: false }] }
+    })
+    const second = group({
+      id: 2, models: [], model_hub: { models: [
+        { ...video, capability: 'embeddings', units: ['token'], estimated_max_credit: 0.00000001 }
+      ] }
+    })
+    const response = { description: '', groups: [active, second] }
+    const view = records(buildPlazaCsv(buildPlazaRows(response.groups, 1), 'view'))
+    expect(view).toHaveLength(1)
+    expect(view[0]).toMatchObject({
+      model: 'same', group_id: '1', effective_rate: '0.5', estimated_max_credit: '1',
+      billing_mode: 'actual_cost', row_kind: 'model_hub', currency: 'CREDIT',
+      capability: 'video', model_endpoint: '/v1/videos', unit: 'video_second|video_token',
+      per_request_paid: '', per_request_base: '', input_paid: '', input_base: '', official_unit: ''
+    })
+    const json = buildPlazaJson(response)
+    expect(json).not.toMatch(/hidden|legacy|paused/)
+    const doc = JSON.parse(json)
+    expect(doc.groups[0].models).toEqual([])
+    expect(doc.price_rows).toHaveLength(2)
+    expect(doc.price_rows[1].estimated_max_credit).toBe('0.00000001')
+    expect(doc.price_rows).toEqual(records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'all-groups')))
+    const markdown = buildPlazaMarkdown(response)
+    expect(markdown).toContain('实际费用 × 生效倍率')
+    expect(markdown).toContain('视频秒数 · 视频 Token')
+    expect(markdown).toContain('POST /v1/embeddings')
+    expect(markdown).toContain('$0.00000001')
+    expect(markdown).not.toMatch(/hidden|legacy|paused|CREDIT\/次/)
+  })
+})

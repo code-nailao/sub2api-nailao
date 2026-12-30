@@ -237,6 +237,9 @@ func NewAccountService(accountRepo AccountRepository, groupRepo GroupRepository,
 
 // Create 创建账号
 func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (*Account, error) {
+	if err := rejectHubGroups(req.GroupIDs); err != nil {
+		return nil, err
+	}
 	if err := ValidateSupportsNonStreamingExtra(req.Extra); err != nil {
 		return nil, err
 	}
@@ -357,6 +360,11 @@ func (s *AccountService) ListByGroup(ctx context.Context, groupID int64) ([]Acco
 
 // Update 更新账号
 func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccountRequest) (*Account, error) {
+	if req.GroupIDs != nil {
+		if err := validateHubAccountGroups(id, *req.GroupIDs); err != nil {
+			return nil, err
+		}
+	}
 	if req.Extra != nil {
 		if err := ValidateSupportsNonStreamingExtra(*req.Extra); err != nil {
 			return nil, err
@@ -491,6 +499,9 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 // 优化：使用 ExistsByID 替代 GetByID 进行存在性检查，
 // 避免加载完整账号对象及其关联数据，提升删除操作的性能
 func (s *AccountService) Delete(ctx context.Context, id int64) error {
+	if HubAccount(id) {
+		return errHubDedicated
+	}
 	// 使用轻量级的存在性检查，而非加载完整账号对象
 	exists, err := s.accountRepo.ExistsByID(ctx, id)
 	if err != nil {

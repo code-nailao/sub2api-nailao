@@ -66,6 +66,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.44.3
 	sources.local/mediaengine v0.0.0
+	sources.local/modelhub v0.0.0
 )
 
 require (
@@ -221,3 +222,5 @@ require (
 )
 
 replace sources.local/mediaengine => ../extensions/sources-media-engine
+
+replace sources.local/modelhub => ../extensions/sources-model-hub
