@@ -76,6 +76,7 @@ WORKDIR /app/backend
 # Copy go mod files first (better caching)
 COPY backend/go.mod backend/go.sum ./
 COPY extensions/sources-media-engine/ /app/extensions/sources-media-engine/
+COPY extensions/sources-model-hub/ /app/extensions/sources-model-hub/
 # Cache mount keeps the module cache across builds so a transient CDN blip on
 # retry resumes instead of re-fetching every zip from scratch.
 RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \

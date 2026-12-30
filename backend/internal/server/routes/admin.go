@@ -35,6 +35,12 @@ func RegisterAdminRoutes(
 	registerConsoleSupport(h, admin, true)
 	registerTeams(admin, h.Teams, true, gin.HandlerFunc(stepUpAuth), panelRateLimiter)
 	{
+		admin.GET("/model-hub/groups", h.OpenAIGateway.HubGroups)
+		admin.POST("/model-hub/groups/:id/sync", h.OpenAIGateway.HubSync)
+		admin.PUT("/model-hub/groups/:id", h.OpenAIGateway.HubSave)
+		admin.GET("/model-hub/review", h.OpenAIGateway.HubReviewList)
+		admin.POST("/model-hub/review/:id", gin.HandlerFunc(stepUpAuth), h.OpenAIGateway.HubReviewAction)
+
 		// Media engine reconciliation is isolated from normal gateway/account administration.
 		admin.GET("/sources/image-tasks", h.AsyncImage.SourcesMediaEngineReview)
 		admin.POST("/sources/image-tasks/:task_id/resolve", gin.HandlerFunc(stepUpAuth), h.AsyncImage.SourcesMediaEngineResolve)

@@ -44,6 +44,34 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    hub: {
+      capability: 'Capability',
+      category: 'Other',
+      hint: 'Your balance is charged the actual cost × your rate. Each estimate already includes the rate. Check usage records for the final charge.',
+      usage: 'Capability and usage',
+      estimate: 'Estimated limit per request (credits)',
+      metered: 'Actual usage',
+      capabilities: {
+        image: 'Images',
+        video: 'Video',
+        decisions: 'Decisions',
+        embeddings: 'Embeddings',
+        rerank: 'Reranking',
+        speech: 'Speech synthesis',
+        transcription: 'Transcription',
+        text: 'Text',
+      },
+      units: {
+        token: 'Tokens',
+        image: 'Image usage',
+        image_token: 'Image tokens',
+        audio: 'Audio usage',
+        search_unit: 'Search units',
+        video_second: 'Video seconds',
+        video_token: 'Video tokens',
+        megapixel_second: 'Megapixel-seconds',
+      },
+    },
     referenceEditor: {
       title: "Official reference prices",
       hint: "Prices are per million tokens and affect reference display only. Blank fields remain unavailable; deleting a row restores the system reference.",
