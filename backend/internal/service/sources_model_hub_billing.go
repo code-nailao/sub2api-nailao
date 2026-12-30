@@ -139,6 +139,12 @@ func HubBilling(t *HubTask, r HubReceipt) (*UsageBillingCommand, *UsageLog, erro
 	switch t.Capability {
 	case hub.Image:
 		log.ImageCount, log.MediaType = r.Outputs, optionalTrimmedStringPtr(hub.Image)
+		if log.ImageCount > 0 {
+			// Usage records require a size tier. The receipt provides no measured
+			// dimensions, so record the native default without repricing the job.
+			size := ResolveImageBillingSize("", nil)
+			log.ImageSize, log.ImageSizeSource = &size.BillingSize, &size.Source
+		}
 	case hub.Video:
 		log.VideoCount, log.MediaType = r.Outputs, optionalTrimmedStringPtr(hub.Video)
 	case hub.Speech, hub.Transcription:

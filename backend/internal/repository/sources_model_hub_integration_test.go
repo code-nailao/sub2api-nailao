@@ -104,7 +104,8 @@ func newHubLedgerFixture(t *testing.T) hubLedgerFixture {
 	_, err = integrationDB.ExecContext(t.Context(), `INSERT INTO sources_model_hub_catalog(group_id,binding_digest,synced_at,paused,models)
         VALUES ($1,$2,now(),false,'[
             {"id":"fixture-video","capability":"video","enabled":true,"verified":true,"available":true,"max_cost":"2"},
-            {"id":"fixture-text","capability":"text","enabled":true,"verified":true,"available":true,"max_cost":"2","params":{"stream":true}}
+            {"id":"fixture-text","capability":"text","enabled":true,"verified":true,"available":true,"max_cost":"2","params":{"stream":true}},
+            {"id":"fixture-image","capability":"image","enabled":true,"verified":true,"available":true,"max_cost":"2"}
         ]')`, group.ID, digest)
 	require.NoError(t, err)
 	hold, err := service.HubHold("2", group.RateMultiplier)
@@ -355,6 +356,63 @@ func hubTestBill(t *testing.T, task *service.HubTask) (*service.UsageBillingComm
 	})
 	require.NoError(t, err)
 	return cmd, usage
+}
+
+// Exercise the real usage_logs image-size constraint through both capture paths.
+// A receipt has an output count and a cost, but no measured image dimensions.
+func TestSourcesModelHubImageSettlement(t *testing.T) {
+	for _, path := range []string{"synchronous", "review"} {
+		t.Run(path, func(t *testing.T) {
+			ctx := t.Context()
+			f := newHubLedgerFixture(t)
+			f.base.Capability, f.base.Path, f.base.Model = "image", "/images/generations", "fixture-image"
+			task := f.send(t)
+			task.UpstreamID = uuid.NewString()
+			wantAudits := 0
+			if path == "review" {
+				// A previous capture failed after the output had been verified.
+				task.State, task.Result, task.Reason = "review", "completed", "settlement_pending"
+				task.Outputs, task.Cost = 1, "1.25000000"
+				require.NoError(t, f.HubUpdate(ctx, &task, "sending"))
+				stored, err := f.HubGet(ctx, task.ID)
+				require.NoError(t, err)
+				task = *stored
+				require.Equal(t, 1, task.Outputs)
+				require.Equal(t, "1.25000000", task.Cost)
+				task.ReviewAudit = "admin:query:123:" + strings.Repeat("b", 64)
+				wantAudits = 1
+			}
+			f.checkMoney(t, 16, 4, 0)
+			cmd, usage := hubTestBill(t, &task)
+			replay := task
+			first, err := f.HubFinish(ctx, &task, cmd, usage, false)
+			require.NoError(t, err)
+			require.True(t, first)
+			again, err := f.HubFinish(ctx, &replay, cmd, usage, false)
+			require.NoError(t, err)
+			require.False(t, again)
+			f.checkMoney(t, 17.5, 0, 2.5)
+
+			var size, source, mode string
+			var audits int
+			require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT l.image_size,l.image_size_source,l.billing_mode,
+                (SELECT count(*) FROM sources_model_hub_review_events e WHERE e.task_id=h.id)
+                FROM sources_model_hub_tasks h JOIN usage_logs l ON l.id=h.usage_log_id AND l.api_key_id=h.api_key_id
+                JOIN usage_billing_dedup d ON d.request_id=l.request_id AND d.api_key_id=l.api_key_id
+                WHERE h.id=$1 AND l.request_id=$2 AND h.state='settled' AND h.result='completed'
+                    AND l.image_count=1 AND l.video_count=0 AND h.outputs=l.image_count
+                    AND l.total_cost=h.cost::numeric AND l.actual_cost=h.actual`, task.ID, cmd.RequestID).
+				Scan(&size, &source, &mode, &audits))
+			require.Equal(t, service.ImageBillingSize2K, size)
+			require.Equal(t, service.ImageSizeSourceDefault, source)
+			require.Equal(t, string(service.BillingModePerRequest), mode)
+			require.Equal(t, wantAudits, audits)
+			evidence := readUsageEvidence(t, task.KeyID, cmd.RequestID)
+			require.Equal(t, cmd.Evidence, evidence)
+			require.Equal(t, 1, evidence.ImageCount)
+			require.Equal(t, size, evidence.ImageSize)
+		})
+	}
 }
 
 func TestSourcesModelHubFinishAtomic(t *testing.T) {
