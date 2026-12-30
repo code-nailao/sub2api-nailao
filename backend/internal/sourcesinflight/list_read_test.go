@@ -46,7 +46,11 @@ func (p *listProbe) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 				p.sha.Add(1)
 			}
 			if p.result != nil {
-				p.result(ctx, cmd.(*redis.Cmd))
+				request, ok := cmd.(*redis.Cmd)
+				if !ok {
+					return errors.New("unexpected list probe command type")
+				}
+				p.result(ctx, request)
 				return cmd.Err()
 			}
 		}
@@ -635,7 +639,9 @@ func TestInflightListProcessHandoff(t *testing.T) {
 	require.False(t, reader.List(t.Context(), q).Available)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInflightListProcessHandoff$", "--", marker)
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	child := exec.CommandContext(ctx, binary, "-test.run=^TestInflightListProcessHandoff$", "--", marker)
 	input, err := child.StdinPipe()
 	require.NoError(t, err)
 	require.NoError(t, child.Start())
