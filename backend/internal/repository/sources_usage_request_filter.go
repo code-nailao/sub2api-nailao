@@ -70,11 +70,34 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	// Bound the candidate set before sorting. Reject overflow instead of
-	// paging or exporting an arbitrary subset. Fetch wide rows only for this
-	// page, rechecking the original scope including the authenticated user.
+	// Apply all authorization and selection predicates before any limit.
+	// Only complete bounded sets can supply an export revision.
 	const maxMatches = 1000
 	order := usageLogOrderBy(params)
+
+	// On an exact first page, one extra authorized row distinguishes a
+	// complete small result from a sample. Sort only the bounded set. If
+	// the probe fills up, discard it and rerun the existing complete ID
+	// path under the SAME deadline. A hit never short-circuits diagnostics.
+	if params.Page == 1 && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
+		filters.RequestPrefix == "" && (filters.RequestLookup != "" || filters.PersonalRequestID != "") {
+		probeLimit := min(8, params.Limit()) + 1
+		probe := fmt.Sprintf("SELECT * FROM (SELECT %s FROM usage_logs %s LIMIT %d) AS probe ORDER BY %s",
+			usageLogSelectColumns, where, probeLimit, order)
+		logs, err := r.smallUsagePage(ctx, probe, args, probeLimit-1)
+		if err != nil {
+			return nil, nil, err
+		}
+		if logs != nil {
+			complete := make([]int64, len(logs))
+			for i := range logs {
+				complete[i] = logs[i].ID
+			}
+			filters.SealRequestMatches(complete)
+			return logs, paginationResultFromTotal(int64(len(complete)), params), nil
+		}
+	}
+
 	query := fmt.Sprintf("SELECT ARRAY(SELECT id FROM (SELECT id, created_at, model, requested_model FROM usage_logs %s LIMIT %d) AS matched ORDER BY %s)", where, maxMatches+1, order)
 	var ids pq.Int64Array
 	if err := scanSingleRow(ctx, r.sql, query, args, &ids); err != nil {
@@ -107,4 +130,37 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 		filters.RequestMatch.Revision = ""
 	}
 	return logs, page, err
+}
+
+// An empty, non-nil slice proves there were no matches. A nil slice asks
+// the caller to use the original ID-first paging query under the same deadline.
+// A row outside the requested page may have a legacy snapshot that cannot be
+// decoded. Do not decode the extra row or reject an unordered overflow sample.
+func (r *usageLogRepository) smallUsagePage(ctx context.Context, query string, args []any, limit int) (logs []service.UsageLog, err error) {
+	rows, err := r.sql.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := rows.Close(); err == nil && closeErr != nil {
+			logs, err = nil, closeErr
+		}
+	}()
+	logs = make([]service.UsageLog, 0, 1)
+	for rows.Next() {
+		if len(logs) == limit {
+			return nil, nil
+		}
+		row, scanErr := scanUsageLog(rows)
+		if scanErr != nil {
+			// The bounded probe is sorted after its limit. Only the authoritative
+			// page can decide whether this row's decode error matters to the caller.
+			return nil, rows.Err()
+		}
+		logs = append(logs, *row)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return logs, nil
 }

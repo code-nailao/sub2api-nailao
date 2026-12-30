@@ -212,6 +212,25 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 		require.Len(t, resolutions, before, "restricted usage permission must not probe diagnostics")
 	})
 
+	t.Run("lookahead never decodes another page as a visible result", func(t *testing.T) {
+		old := insertLog(key1, "client:page-check", nil, "fixture", start)
+		first := insertLog(key2, "client:page-check", nil, "fixture", start.Add(time.Minute))
+		_, err := db.ExecContext(ctx, "UPDATE usage_logs SET billing_snapshot='[]'::jsonb WHERE id=$1", old)
+		require.NoError(t, err)
+		for _, f := range []usagestats.UsageLogFilters{
+			{UserID: userID, PersonalRequestID: "page-check"},
+			{RequestLookup: "page-check"},
+		} {
+			f.RequestMatch = &usagestats.RequestMatchState{}
+			rows, _, err := usageService.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 1, SortBy: "created_at", SortOrder: "desc"}, f)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, first, rows[0].ID)
+			require.NotEmpty(t, f.RequestMatch.Revision)
+			_, _, err = usageService.ListWithFilters(ctx, pagination.PaginationParams{Page: 2, PageSize: 1, SortBy: "created_at", SortOrder: "desc"}, f)
+			require.ErrorContains(t, err, "decode billing snapshot")
+		}
+	})
 	t.Run("literal prefix, mixed filters, isolation and overflow", func(t *testing.T) {
 		previousResolutions := len(resolutions)
 		raw := insertLog(key1, "msg_page-one", nil, "a-requested", start)

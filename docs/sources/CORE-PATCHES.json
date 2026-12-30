@@ -16942,20 +16942,22 @@
       "features": [
         "request_diagnostics",
         "admin_usage_diagnostic_lookup",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_lookup_read_performance"
       ],
-      "sha256": "ba6417329826f4f37a0825b15c3bf3168bf0012a7de9238a009029db8adb5570",
-      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering. Expands identifier matches in scope and loads only page labels and confirmed detail fields. Shares bounded row scanning and limits the usage lookup expansion to identity fields. Check contradictory accounts before accepting an observed alias."
+      "sha256": "96e5c94bb07a2023e78d73cc26812e28c7a38c69cdc3c049613a4d3d1b4277b7",
+      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering. Expands identifier matches in scope and loads only page labels and confirmed detail fields. Shares bounded row scanning and limits the usage lookup expansion to identity fields. Check contradictory accounts before accepting an observed alias. Keep full diagnostic views separate from the projected, single-statement identity lookup."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
       "features": [
         "request_diagnostics",
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_lookup_read_performance"
       ],
-      "sha256": "a87cb2d3752cb88382bf9796c4ad86cfd2afd5ee6484591f2846ab06de2e73b7",
-      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and drop accounting. Rechecks alias digests, attempt ownership and echoed result IDs before dropping user identity and writing samples."
+      "sha256": "827e3d0ed1339fc71e4b7caf1d1a982d008827b2f24b471fae325e9552ab84b9",
+      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and drop accounting. Rechecks alias digests, attempt ownership and echoed result IDs before dropping user identity and writing samples. Manage bounded lookup reads and statement lifetime separately from the timeline reader."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/sampling_test.go",
@@ -18749,10 +18751,11 @@
       "features": [
         "admin_usage_diagnostic_lookup",
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_lookup_read_performance"
       ],
-      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL.",
-      "sha256": "1047ff64b404577cfea8c189ae80fdf7ce8acc4dc932d32e995ca9a2b03d4bc4"
+      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL. Verify paging does not decode a malformed billing snapshot outside the requested page.",
+      "sha256": "63887be58028d76c6d5be27d798ea91ef59287f5480df122461261cdacd9635e"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_test.go",
@@ -18794,10 +18797,11 @@
       "features": [
         "admin_usage_diagnostic_lookup",
         "usage_request_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_lookup_read_performance"
       ],
-      "reason": "Resolves client, gateway, retry and typed result evidence under owner, key, account, retention and conflict checks. Probes only valid typed digests on completed final attempts and skips the result window for other searches.",
-      "sha256": "f26a8b337dfc9f58e1c896947f7f8a2c97d9a3dff108d4652ab4a666023e3af8"
+      "reason": "Resolves client, gateway, retry and typed result evidence under owner, key, account, retention and conflict checks. Probes only valid typed digests on completed final attempts and skips the result window for other searches. Resolve bounded seeds and conflicting witnesses under one read snapshot without loading diagnostic bodies.",
+      "sha256": "fe061ea0109b00ce325a1618f92d0e9568f3b2f2d5d47260211c9df7ec0fe516"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/usage_lookup_integration_test.go",
@@ -19811,10 +19815,11 @@
       "path": "backend/internal/repository/sources_usage_request_filter.go",
       "features": [
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_lookup_read_performance"
       ],
-      "sha256": "07d32dd54161234ea585953682b291849feeaec9db9d239584cc0b1a0b1e6a95",
-      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete."
+      "sha256": "968cc2d46c496fdb2e9e083f5e23335ac15b4860d920974cb0ec263f10cc2729",
+      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index.go",
@@ -21914,6 +21919,30 @@
       ],
       "sha256": "9ab9f4053da817697922d9fe0ceee0c53a646b76e8b0d6d0bfb49dfc220211b7",
       "reason": "Checks scope, retries, cancellation and attempt rollover. Verifies that snapshots contain only typed digests, reject unsafe values and cannot reintroduce result IDs through correlation fields."
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_pool.go",
+      "sha256": "432ab3d47a00ca170fc0ca306629021ac4d5f716f856dfc5a4ce82331b35877a",
+      "reason": "Separate bounded, cancellable admission and reuse prepared statements without caching matches.",
+      "features": [
+        "usage_lookup_read_performance"
+      ]
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_pool_integration_test.go",
+      "sha256": "a9d1f0620a335189d903796abf9fc7bb152ff746b7af9867f38f002f73edd056",
+      "reason": "Exercise concurrent lookups, independent capacity, scope preservation, freshness and shutdown in an isolated database.",
+      "features": [
+        "usage_lookup_read_performance"
+      ]
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_pool_test.go",
+      "sha256": "53ccdd4d38fcd77d6777cb23480bce7f63289a163c3673617914042c333716c2",
+      "reason": "Check saturation, cancellation, time budgets and privilege-specific query shape selection.",
+      "features": [
+        "usage_lookup_read_performance"
+      ]
     },
     {
       "path": "backend/internal/service/sources_response_alias_boundaries_test.go",
