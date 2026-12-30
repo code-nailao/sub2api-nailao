@@ -155,9 +155,15 @@ func checkDeepSeekRecoveryIndex(t *testing.T, q service.DeepSeekUsageRecoveryQue
 		plan.WriteString(line)
 	}
 	require.NoError(t, rows.Err())
-	require.Contains(t, plan.String(), deepSeekUsageRecoveryIndex)
-	require.Contains(t, plan.String(), "Index Cond:")
-	require.NotContains(t, plan.String(), "Filter:")
+	// Keep the entire journal range in the ordered index condition. Only
+	// the single row found by the separate review primary key may need a
+	// filter for its revision, retry deadline or operator request.
+	journal, review, found := strings.Cut(plan.String(), "Index Scan using sources_deepseek_usage_review_pkey")
+	require.True(t, found, plan.String())
+	require.Contains(t, journal, deepSeekUsageRecoveryIndex)
+	require.Contains(t, journal, "Index Cond:")
+	require.NotContains(t, journal, "Filter:")
+	require.Contains(t, review, "Index Cond: (event_id =")
 	require.NotContains(t, plan.String(), "Sort")
 }
 

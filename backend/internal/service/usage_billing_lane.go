@@ -192,6 +192,15 @@ func (c *UsageBillingLaneCombiner) ListDeepSeekUsageRecoveryPage(ctx context.Con
 	return nil, errUsageBillingLaneDeepSeekJournalUnavailable
 }
 
+func (c *UsageBillingLaneCombiner) RecordDeepSeekUsageFailure(ctx context.Context, item DeepSeekUsageCursor, cause error) (DeepSeekUsageDeferral, error) {
+	if c != nil {
+		if repo, ok := c.repo.(DeepSeekUsageRecoverySource); ok {
+			return repo.RecordDeepSeekUsageFailure(ctx, item, cause)
+		}
+	}
+	return "", errUsageBillingLaneDeepSeekJournalUnavailable
+}
+
 func (c *UsageBillingLaneCombiner) rejectionRepository() (UpstreamRejectionBillingRepository, error) {
 	if c != nil {
 		if repo, ok := c.repo.(UpstreamRejectionBillingRepository); ok {

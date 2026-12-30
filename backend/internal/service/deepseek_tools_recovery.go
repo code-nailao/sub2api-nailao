@@ -2,16 +2,19 @@ package service
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/processrole"
+	"go.uber.org/zap"
 )
 
 const (
 	deepSeekRecoveryInterval    = 30 * time.Second
 	deepSeekRecoveryItemTimeout = 2 * time.Second
+	deepSeekPostCommitTimeout   = time.Second
 	deepSeekCheckpointPageSize  = 32
 	deepSeekPlaceholderPageSize = 256
 )
@@ -20,8 +23,9 @@ const (
 // so continuous arrivals cannot postpone a retry of an earlier failed row.
 type DeepSeekUsageCursor struct {
 	DeepSeekUsageIdentity
-	DueAt   time.Time
-	Through time.Time
+	Revision int
+	DueAt    time.Time
+	Through  time.Time
 }
 
 type DeepSeekUsageRecoveryQuery struct {
@@ -30,10 +34,19 @@ type DeepSeekUsageRecoveryQuery struct {
 	Limit        int
 }
 
-// The scanner only needs stored identities and the normal atomic settlement.
+type DeepSeekUsageDeferral string
+
+const (
+	DeepSeekUsageReview DeepSeekUsageDeferral = "review"
+	DeepSeekUsageRetry  DeepSeekUsageDeferral = "retry"
+)
+
+// Failure tracking is separate from the atomic settlement and cannot change
+// a bill, an outbound observation or a personal spend.
 type DeepSeekUsageRecoverySource interface {
 	ListDeepSeekUsageRecoveryPage(context.Context, DeepSeekUsageRecoveryQuery) ([]DeepSeekUsageCursor, error)
 	SettleDeepSeekUsage(context.Context, string, int64) (*DeepSeekUsageSettlement, error)
+	RecordDeepSeekUsageFailure(context.Context, DeepSeekUsageCursor, error) (DeepSeekUsageDeferral, error)
 }
 
 // Runs only on the existing single background owner. Pending live requests are
@@ -126,14 +139,18 @@ func (w *DeepSeekUsageRecovery) recoverPage(ctx context.Context, q DeepSeekUsage
 		rows, err = w.repo.ListDeepSeekUsageRecoveryPage(scanCtx, q)
 	}
 	if err != nil {
-		logger.LegacyPrintf("service.deepseek_recovery", "usage scan failed: placeholders=%t", q.Placeholders)
+		if ctx.Err() == nil {
+			logger.LegacyPrintf("service.deepseek_recovery", "usage scan failed: placeholders=%t", q.Placeholders)
+		}
 		return q.After
 	}
+	var progress deepSeekRecoveryProgress
+	defer progress.log(q.Placeholders, len(rows))
 	for i := range rows {
 		if !canContinue() {
 			return q.After
 		}
-		w.recoverOne(scanCtx, rows[i].DeepSeekUsageIdentity)
+		w.recoverOne(ctx, scanCtx, rows[i], &progress)
 		// Pass failures, but never skip an unattempted suffix on timeout.
 		q.After = &rows[i]
 	}
@@ -143,17 +160,67 @@ func (w *DeepSeekUsageRecovery) recoverPage(ctx context.Context, q DeepSeekUsage
 	return q.After
 }
 
-func (w *DeepSeekUsageRecovery) recoverOne(ctx context.Context, id DeepSeekUsageIdentity) {
-	ctx, cancel := context.WithTimeout(ctx, deepSeekRecoveryItemTimeout)
-	defer cancel()
-	settlement, err := w.repo.SettleDeepSeekUsage(ctx, id.RequestID, id.APIKeyID)
+type deepSeekRecoveryProgress struct {
+	attempted, settled, review, retry, trackingFailed int
+}
+
+// One summary per nonempty page. No raw errors, journal identities or payloads.
+func (p *deepSeekRecoveryProgress) log(placeholders bool, listed int) {
+	if listed == 0 {
+		return
+	}
+	log := logger.L().With(zap.String("component", "service.deepseek_recovery"),
+		zap.Bool("placeholders", placeholders), zap.Int("listed", listed), zap.Int("attempted", p.attempted),
+		zap.Int("settled", p.settled), zap.Int("review", p.review), zap.Int("retry", p.retry),
+		zap.Int("tracking_failed", p.trackingFailed))
+	switch {
+	case p.trackingFailed > 0:
+		log.Error("usage recovery tracking unavailable")
+	case p.review > 0 || p.retry > 0:
+		log.Warn("usage recovery deferred")
+	default:
+		log.Info("usage recovery progress")
+	}
+}
+
+func (w *DeepSeekUsageRecovery) recoverOne(ownerCtx, pageCtx context.Context, id DeepSeekUsageCursor, progress *deepSeekRecoveryProgress) {
+	progress.attempted++
+	settleCtx, cancel := context.WithTimeout(pageCtx, deepSeekRecoveryItemTimeout)
+	settlement, err := w.repo.SettleDeepSeekUsage(settleCtx, id.RequestID, id.APIKeyID)
+	settleErr := settleCtx.Err()
+	cancel()
 	if err != nil {
-		logger.LegacyPrintf("service.deepseek_recovery", "usage remains pending: timeout=%t", ctx.Err() != nil)
+		// A lock timeout consumes the item's context. Keep the metadata
+		// write bounded by the page and cancel it on owner handoff.
+		if pageCtx.Err() != nil || errors.Is(err, context.Canceled) {
+			return
+		}
+		writeCtx, stop := context.WithTimeout(pageCtx, 250*time.Millisecond)
+		defer stop()
+		action, recordErr := w.repo.RecordDeepSeekUsageFailure(writeCtx, id, errors.Join(err, settleErr))
+		switch {
+		case recordErr != nil && errors.Is(pageCtx.Err(), context.Canceled):
+			return
+		case recordErr != nil:
+			progress.trackingFailed++
+		case action == DeepSeekUsageReview:
+			progress.review++
+		case action == DeepSeekUsageRetry:
+			progress.retry++
+		}
 		return
 	}
-	if settlement == nil || settlement.Command == nil {
+	if settlement == nil {
 		return
 	}
+	progress.settled++
+	if settlement.Command == nil {
+		return
+	}
+	// COMMIT can succeed at either deadline. Give only the post-commit hooks
+	// a fresh short budget, still cancelled by Stop. Never resubmit the bill.
+	ctx, stop := context.WithTimeout(ownerCtx, deepSeekPostCommitTimeout)
+	defer stop()
 	cmd, usage := settlement.Command, settlement.Usage
 	invalidateDeepSeekAuthCache(ctx, &APIKey{ID: cmd.APIKeyID, UserID: cmd.UserID}, settlement.Result, w.updater)
 	if settlement.Result != nil && settlement.Result.Applied && usage != nil {
