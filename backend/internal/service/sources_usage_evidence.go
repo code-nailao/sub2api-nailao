@@ -12,7 +12,8 @@ import (
 // UsageEvidence is an allowlist of facts available at local pricing time.
 // Never serialize the full log, account, headers or billing command here.
 type UsageEvidence struct {
-	StreamUsage *StreamUsageEvidence `json:"stream_usage,omitempty"`
+	ManagedSearch *ManagedSearchEvidence `json:"managed_search,omitempty"`
+	StreamUsage   *StreamUsageEvidence   `json:"stream_usage,omitempty"`
 
 	Version           int       `json:"version"`
 	Kind              string    `json:"kind"`
@@ -216,18 +217,30 @@ func (e *UsageEvidence) JSON() string {
 	if e == nil {
 		return ""
 	}
-	if e.StreamUsage != nil {
-		if e.Kind == "usage" && e.StreamUsage.safeLabels() {
-			if raw := e.boundedJSON(); raw != "" {
+	if e.ManagedSearch == nil && e.StreamUsage == nil {
+		return e.boundedJSON()
+	}
+	// Validate optional facts independently. Under size pressure keep the
+	// original basis first, followed by stream observations and search counts.
+	base := *e
+	if base.Kind != "usage" || (base.StreamUsage != nil && !base.StreamUsage.safeLabels()) {
+		base.StreamUsage = nil
+	}
+	if base.ManagedSearch != nil {
+		if base.Kind == "usage" && base.ManagedSearch.valid() {
+			if raw := base.boundedJSON(); raw != "" {
 				return raw
 			}
 		}
-		// Optional stream facts must never displace an existing pricing basis.
-		base := *e
-		base.StreamUsage = nil
-		e = &base
+		base.ManagedSearch = nil
 	}
-	return e.boundedJSON()
+	if base.StreamUsage != nil {
+		if raw := base.boundedJSON(); raw != "" {
+			return raw
+		}
+		base.StreamUsage = nil
+	}
+	return base.boundedJSON()
 }
 
 func (e *UsageEvidence) boundedJSON() string {

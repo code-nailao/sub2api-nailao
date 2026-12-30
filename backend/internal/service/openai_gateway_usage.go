@@ -748,6 +748,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		Platform:                       quotaPlatform,
 		SimpleModeKeyRateLimitOnly:     simpleModeKeyRateLimitOnly,
 	}
+	if !result.OpenAIWSMode && params.Evidence.Kind == "usage" && result.managedSearch != nil {
+		search := *result.managedSearch
+		search.CompletedCalls = evidenceValue(search.CompletedCalls)
+		params.Evidence.ManagedSearch = &search
+	}
 	if result.DeepSeekTools != nil {
 		if apiKey.IsTeamKey() {
 			return ErrBillingServiceUnavailable

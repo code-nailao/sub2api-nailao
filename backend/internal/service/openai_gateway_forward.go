@@ -1528,6 +1528,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		reqBody = nil
 
 		// Handle normal response
+		managedSearch := beginManagedSearch(c, body)
 		var terminalErr error
 		var usage *OpenAIUsage
 		var streamUsage *StreamUsageEvidence
@@ -1661,6 +1662,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		forwardResult := &OpenAIForwardResult{
+			managedSearch:                 managedSearch.evidence(),
 			streamUsage:                   streamUsage,
 			RequestID:                     resp.Header.Get("x-request-id"),
 			UpstreamHeaders:               resp.Header,

@@ -232,6 +232,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	stateCtx := withGrokTeamRateLimitModel(ctx, upstreamModel)
 	s.updateGrokUsageFromResponse(stateCtx, account, resp.Header, resp.StatusCode)
 
+	managedSearch := beginManagedSearch(c, patchedBody)
 	var usage *OpenAIUsage
 	var streamUsage *StreamUsageEvidence
 	var firstTokenMs *int
@@ -285,6 +286,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	}
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(patchedBody, originalModel)
 	result := &OpenAIForwardResult{
+		managedSearch:                 managedSearch.evidence(),
 		streamUsage:                   streamUsage,
 		UpstreamRejection:             upstreamRejection,
 		UpstreamTerminalEvent:         upstreamTerminalEvent,

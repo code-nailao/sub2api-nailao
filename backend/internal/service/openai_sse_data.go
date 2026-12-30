@@ -45,6 +45,17 @@ func forEachOpenAISSEDataPayload(body string, fn func([]byte)) {
 }
 
 func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
+	if fn == nil {
+		return
+	}
+	forEachOpenAISSEFrameWithName(body, func(_, event string, data []byte) {
+		fn(event, data)
+	})
+}
+
+// Keep the original SSE event name available to observers without changing
+// the effective event used for conversion, metering, or retry decisions.
+func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte)) {
 	if fn == nil || strings.TrimSpace(body) == "" {
 		return
 	}
@@ -59,7 +70,7 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 				return
 			}
 			data := []byte(value)
-			fn(effectiveOpenAISSEEventType(data, frame.EventType), data)
+			fn(frame.EventType, effectiveOpenAISSEEventType(data, frame.EventType), data)
 		}
 		if gjson.Valid(frame.Data) {
 			emitData(frame.Data)

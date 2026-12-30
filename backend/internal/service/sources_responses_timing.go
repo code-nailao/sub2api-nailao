@@ -233,12 +233,16 @@ func observeBufferedResponses(ctx context.Context, observer *upstreamResponseMod
 			return
 		}
 		prewarm := openAICachePrewarm(ctx)
-		forEachOpenAISSEFrame(string(body), func(event string, data []byte) {
-			observer.ObserveOpenAI(data, event)
+		forEachOpenAISSEFrameWithName(string(body), func(name, event string, data []byte) {
+			observer.observeResponsesFrame(name, event, data)
 			observeUnclassifiedResponsesEvent(r, event, data, prewarm)
 		})
 	} else {
-		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
+		event := strings.TrimSpace(gjson.GetBytes(body, "type").String())
+		if observer.managedSearch != nil {
+			observer.managedSearch.observe(body, event)
+		}
+		observer.ObserveOpenAI(body, event)
 		if r != nil {
 			observeResponsesTerminal(r, "json", body, openAICachePrewarm(ctx), time.Now())
 		}
