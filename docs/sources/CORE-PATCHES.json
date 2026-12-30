@@ -22539,10 +22539,11 @@
     {
       "path": "backend/internal/sourcesinflight/list_read_test.go",
       "features": [
-        "usage_inflight_reads"
+        "usage_inflight_reads",
+        "usage_inflight"
       ],
-      "sha256": "073c1ed936c6fd8e17de11123a3aa9dfe4340c17391715891512161ca3168006",
-      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache."
+      "sha256": "6ab18b1fdacd425990382cb471d00625b42170e127800c519560c2e4fb703ed9",
+      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache. Check the Redis test hook type and resolve the isolated child from the current executable."
     },
     {
       "path": "backend/internal/sourcesinflight/write_batch.go",
