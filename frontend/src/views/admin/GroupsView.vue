@@ -96,6 +96,15 @@
               </div>
             </div>
             <button
+              v-if="authStore.isAdmin && !authStore.isSimpleMode"
+              class="btn btn-secondary"
+              data-testid="admin-model-hub"
+              @click="showModelHub = true"
+            >
+              <Icon name="cube" size="md" class="mr-2" />
+              {{ t('admin.groups.modelHub.title') }}
+            </button>
+            <button
               v-if="!authStore.isSimpleMode"
               @click="sortDialog?.open()"
               class="btn btn-secondary"
@@ -149,6 +158,11 @@
     </TablePageLayout>
 
     <GroupFormDialog ref="editor" :groups="groups" @saved="loadGroups" />
+    <ModelHubDialog
+      v-if="showModelHub && authStore.isAdmin && !authStore.isSimpleMode"
+      @close="showModelHub = false"
+      @saved="loadGroups"
+    />
     <GroupSortDialog ref="sortDialog" @saved="loadGroups" />
     <GroupCompositeRoutesDialog
       :group="compositeRoutesGroup"
@@ -186,7 +200,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { AdminGroup } from '@/types'
@@ -208,6 +222,8 @@ import GroupSortDialog from '@/features/sources/groups/GroupSortDialog.vue'
 import GroupCompositeRoutesDialog from '@/features/sources/groups/GroupCompositeRoutesDialog.vue'
 import { useGroupList } from '@/features/sources/groups/useGroupList'
 
+const ModelHubDialog = defineAsyncComponent(() => import('@/features/sources/groups/model-hub/ModelHubDialog.vue'))
+const showModelHub = ref(false)
 const { t } = useI18n()
 const authStore = useAuthStore()
 const appStore = useAppStore()

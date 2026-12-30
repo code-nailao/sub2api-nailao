@@ -72,6 +72,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             extensions/sources-media-engine/go.sum
+            extensions/sources-model-hub/go.sum
       - name: Build and verify the complete candidate
         env:
           BEFORE: ${{ github.event.before }}

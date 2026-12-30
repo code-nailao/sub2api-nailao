@@ -319,6 +319,39 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it.each(['available', 'embedded', 'marker'])('shows hub instructions from %s group metadata without exposing the secret', async source => {
+    const group = { id: 8, name: 'Shared', request_speed_selection_enabled: true }
+    const video = { id: 'fixture-video', enabled: true, verified: true, available: true, capability: 'video' }
+    const bound = { ...group, model_hub: { models: [
+      video, { ...video, id: 'hidden', enabled: false }, { ...video, id: 'other', capability: 'unknown' },
+      { ...video, id: 'unchecked', verified: undefined }, { ...video, id: 'offline', available: false }
+    ] } }
+    const marker = { ...group, model_hub: { models: [] } }
+    const key = { ...createApiKey(), group_id: group.id, group: source === 'embedded' ? bound : marker }
+    getAvailableGroups.mockResolvedValue(source === 'available' ? [bound] : [])
+    getPublicSettings.mockResolvedValue({ api_base_url: '/gateway/v1/' })
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).not.toContain('keys.importToCcSwitch')
+    await getButtonByText(wrapper, 'keys.useKey').trigger('click')
+    const guide = wrapper.get('[data-test="key-hub-guide"]')
+    expect(guide.text()).toContain('GET /gateway/v1/models')
+    expect(guide.text()).toContain('Authorization: Bearer YOUR_API_KEY')
+    if (source === 'marker') {
+      expect(guide.find('dl').exists()).toBe(false)
+      expect(guide.text()).not.toContain('POST')
+    } else {
+      expect(guide.text()).toContain('POST /v1/videos')
+      expect(guide.text()).toContain('GET /v1/videos/lookup')
+      expect(guide.get('dd').text()).toBe(video.id)
+    }
+    expect(guide.text()).not.toContain(key.key)
+    expect(wrapper.findComponent({ name: 'UseKeyModal' }).exists()).toBe(false)
+    await wrapper.get('[data-test="close-dialog"]').trigger('click')
+    expect(wrapper.find('[data-test="key-hub-guide"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('opens the native use-key dialog while keeping key creation and copy', async () => {
     getPublicSettings.mockResolvedValue({ hide_ccs_import_button: false })
     const wrapper = await mountView()

@@ -637,3 +637,79 @@ describe('Portal model plaza integration', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('published actual-cost models', () => {
+  const video = {
+    id: 'same', name: 'Motion', capability: 'video', enabled: true, available: true, verified: true,
+    max_cost: '2', estimated_max_credit: 1, units: ['video_second', 'video_token']
+  }
+  const entries = [
+    video,
+    { ...video, name: 'Rank', capability: 'rerank', units: ['search_unit'] },
+    { ...video, id: 'withdrawn', available: false },
+    { ...video, id: 'not-confirmed', verified: false },
+    { ...video, id: 'paused', enabled: false },
+    { ...video, id: 'bad', capability: 'VIDEO' }
+  ]
+
+  it('scopes models by group, capability and exact ID, ignoring channel prices and defaults', async () => {
+    const groups = [
+      group({ models: [model({ name: 'same' })] }),
+      group({ id: 2, name: 'Visual', models: [model({ name: 'legacy' })],
+        model_hub: { icon: '/ops-assets/sample.svg', models: entries } }),
+      group({ id: 3, name: 'Other', model_hub: { models: [{ ...video, name: 'Slow', units: [] }] } }),
+      group({ id: 4, name: 'Empty', model_hub: { models: [] } })
+    ]
+    const rows = buildPlazaRows(groups, 'all')
+    expect(rows.map(row => row.name)).toEqual(['same', 'same', 'same', 'same'])
+    expect(new Set(rows.map(row => row.key)).size).toBe(4)
+    expect(buildPlazaRows(groups, 4)).toEqual([])
+    const wrapper = mount(ModelPlaza, { props: {
+      initialScope: 'all', response: { description: '', cn_prefixes: ['same'], groups }
+    } })
+    const other = wrapper.findAll('fieldset[aria-label="平台"] button').find(b => b.text().includes('其他'))
+    await other!.trigger('click')
+    expect(wrapper.find('[data-group-choice="1"]').exists()).toBe(false)
+    expect(wrapper.get('[data-group-choice="2"] img').attributes('src')).toBe('/ops-assets/sample.svg')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    expect(wrapper.text()).toContain('按实际用量')
+    await wrapper.get('[data-group-choice="2"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.text()).toContain('POST /v1/videos')
+    expect(wrapper.text()).toContain('POST /v1/rerank')
+    expect(wrapper.text()).toContain('视频秒数 · 视频 Token')
+    expect(wrapper.text()).toContain('搜索单元')
+    expect(wrapper.text()).toContain('按实际费用 × 生效倍率')
+    expect(wrapper.text()).toContain('单次预估上限')
+    expect(wrapper.text()).toContain('$1')
+    expect(wrapper.text()).not.toMatch(/最低价|按次计费|官方价格|按人民币|legacy|Slow|withdrawn|paused/)
+    await wrapper.get('[data-capability="rerank"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.text()).toContain('POST /v1/rerank')
+    expect(wrapper.text()).not.toContain('POST /v1/videos')
+    await wrapper.get('[data-group-choice="3"]').trigger('click')
+    expect(wrapper.find('[data-capability]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Slow')
+    await wrapper.get('[data-group-choice="2"]').trigger('click')
+    await wrapper.get('input[type="text"]').setValue('motion')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    await wrapper.get('[data-copy-model]').trigger('click')
+    expect(wrapper.emitted('copy-model')).toEqual([['same']])
+  })
+
+  it('shares recommendation filtering with the anonymous portal and removes withdrawn listings', async () => {
+    const hub = group({ id: 2, name: 'Featured', models: [], model_hub: { models: [video] } })
+    const wrapper = mount(ModelPlaza, { props: {
+      initialScope: 'recommended', publicSettings: { key_recommended_group_ids: [2] },
+      response: { description: '', groups: [group(), hub] }
+    } })
+    expect(wrapper.text()).toContain('Motion')
+    expect(wrapper.text()).not.toContain('sample-model')
+    await wrapper.setProps({ response: { description: '', groups: [
+      group(), { ...hub, model_hub: { models: [] } }
+    ] } })
+    expect(wrapper.find('[data-group-choice="2"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Motion')
+    expect(wrapper.text()).toContain('sample-model')
+  })
+})

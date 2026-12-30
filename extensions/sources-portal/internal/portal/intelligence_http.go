@@ -75,7 +75,8 @@ func (s *Server) intelligenceGroups(r *http.Request) ([]StudioGroup, error) {
 	}
 	out := []StudioGroup{}
 	for _, group := range groups {
-		if group.Status == "active" && group.Platform == "openai" {
+		if group.ModelHub == nil && group.Status == "active" && group.Platform == "openai" {
+			group.RateMultiplier = nil
 			out = append(out, group)
 		}
 	}

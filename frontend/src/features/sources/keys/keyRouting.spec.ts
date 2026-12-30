@@ -90,6 +90,43 @@ function render(key: ApiKey | null = null, available = groups, recommended: numb
 }
 
 describe('smart routing in the key editor', () => {
+  it('shows only explicitly bound groups under Other and creates a normal site key', async () => {
+    const icon = '/ops-assets/fixture-icon.svg'
+    const hub = { ...groups[1], id: 7, model_hub: { icon, models: [] }, request_speed_selection_enabled: true }
+    const { wrapper, options, submit } = render(null, [groups[1], hub], [7])
+    expect(options()).toEqual([7])
+    expect(wrapper.get<HTMLInputElement>('input[value="other"]').element.checked).toBe(true)
+    expect(wrapper.get('[data-tour="key-form-provider"] img').attributes('src')).toBe(icon)
+    await wrapper.get('#key-form-name').setValue('Demo')
+    await wrapper.get('#key-form-group').trigger('click')
+    await flushPromises()
+    const option = wrapper.get('[role="option"]')
+    expect(option.get('img').attributes('src')).toBe(icon)
+    await option.trigger('click')
+    expect(wrapper.get('#key-form-group img').attributes('src')).toBe(icon)
+    expect(wrapper.get('#key-hub-hint').text()).toContain('本站密钥')
+    expect(wrapper.get('#key-routing-switch').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="request-speed-selector"]').exists()).toBe(false)
+    await submit()
+    expect(post.mock.calls).toEqual([['/keys', { name: 'Demo', group_id: 7 }]])
+  })
+
+  it('keeps same-name ordinary groups and rejects a hub from both smart pickers and stale drafts', async () => {
+    const hub = { ...groups[1], id: 7, model_hub: { models: [] } }
+    const available = [groups[1], hub, groups[4]]
+    const { wrapper, options, add, click } = render(null, available)
+    expect(options()).toEqual([2])
+    await wrapper.get('input[value="other"]').setValue()
+    expect(options()).toEqual([7, 5])
+    await click('key-smart-routing')
+    expect(options()).toEqual([5])
+    await add(5)
+    expect(options()).toEqual([])
+    expect(routingError({ smart: true, ids: [5, 7] }, available)).toBe('keys.routing.invalid')
+    expect(routingError({ smart: true, ids: [7, 2] }, available)).toBe('keys.routing.invalid')
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('keeps the creation scope between the provider hint and group heading', async () => {
     const { wrapper, click } = render(null, groups, [1])
     const selectors = [

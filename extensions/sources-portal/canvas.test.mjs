@@ -1160,3 +1160,262 @@ test('creation intent is consumed once and a reload never replays it', async () 
   assert.equal(again.guide.open, true);
   assert.deepEqual(requests(again), []);
 });
+
+function hubGroup(capability, keys = []) {
+  const id = 'fixture-' + capability;
+  return { id: 28, name: 'Shared', keys, models: [id], model_hub: { models: [
+    { id, capability, enabled: true, verified: true, available: true },
+  ] } };
+}
+
+test('Canvas shares one newly created Hub key across authorized media and restores exact grants after ACK', async () => {
+  const f = await fixture({ saved: null, groups: [hubGroup('image')], videoGroups: [hubGroup('video')],
+    audioGroups: [hubGroup('speech')], textGroups: [hubGroup('text')] });
+  assert.equal(f.guide.view.textOptions.groups.length, 0);
+  const create = { group_id: 28, create_key: true };
+  await f.guide.choose([create, { ...create, media_type: 'video' }, { ...create, media_type: 'audio' }]);
+  f.send(ready);
+  const key = { group_id: 28, key_id: boundKey(28) };
+  const video = { ...key, media_type: 'video' }, audio = { ...key, media_type: 'audio' };
+  const expected = { image: ['group-28-key-2801'], video: ['video-group-28-key-2801'], audio: ['audio-group-28-key-2801'] };
+  assert.deepEqual(requests(f), [create, video, audio]);
+  assertEnabled(f, expected);
+  assert.equal(savedEnabled(f), null);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [key, video, audio]);
+
+  const keys = [guideKey(boundKey(28))];
+  const next = await fixture({ savedEnabled: savedEnabled(f), groups: [hubGroup('image', keys)],
+    videoGroups: [hubGroup('video', keys)], audioGroups: [hubGroup('speech', keys)] });
+  next.send(ready);
+  assertEnabled(next, expected);
+  assert.deepEqual(requests(next), [key, video, audio]);
+  await next.ack();
+  next.send({ type: 'sub2api:canvas-restore-connection', requestId: crypto.randomUUID(), connectionId: 'video-group-28-key-2809' });
+  await flush();
+  assert.deepEqual(requests(next).at(-1), { ...video, key_id: 2809, restore_only: true });
+  assert.equal(payload(next).selectActive, false);
+  next.send(ready);
+  assertEnabled(next, expected);
+});
+
+test('audio-only access opens the right tab, never switches a revoked Key and offers no implicit text grant', async () => {
+  const opts = { groups: [], saved: null, audioGroups: [hubGroup('speech', [guideKey(2801)])] };
+  const audio = { media_type: 'audio', group_id: 28, key_id: 2801 };
+  const f = await fixture({ ...opts, savedEnabled: [{ ...audio, key_id: 2899 }] });
+  assert.equal(f.guide.view.mediaType, 'audio');
+  assert.equal(f.guide.view.audioOptions.initialId, 28);
+  assert.deepEqual(requests(f), []);
+  await f.guide.choose([audio]);
+  f.send(ready);
+  assertEnabled(f, { audio: ['audio-group-28-key-2801'] });
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [audio]);
+  assert.deepEqual(JSON.parse(f.values.get('sources:creation:9:canvas-audio')), { group: 28, key: 2801 });
+  assert.equal(savedImage(f), null);
+  assert.equal(savedText(f), null);
+  const next = await fixture({ ...opts, savedAudio: { group: 28, key: 2801 } });
+  assert.deepEqual(requests(next), [audio]);
+});
+
+test('an empty audio list advertises an authorized picker only, without an active speech connection', async () => {
+  const f = await fixture({ audioGroups: [hubGroup('speech', [guideKey(2801)])] });
+  f.send(ready);
+  assertActive(f, { image: 'group-26' });
+  assert.deepEqual([...payload(f).enabledConnections.audio], []);
+  await f.ack();
+  f.send({ ...openVideo, mediaType: 'audio' });
+  await flush();
+  assert.equal(f.guide.view.mediaType, 'audio');
+  assert.deepEqual(requests(f), [imageA]);
+  assert.deepEqual(savedEnabled(f), [imageA]);
+  assert.equal(f.guide.view.audioOptions.groups.length, 1);
+});
+
+test('first speech-only visit waits for explicit creation before granting a new key', async () => {
+  const f = await fixture({ groups: [], saved: null, audioGroups: [hubGroup('speech')] });
+  assert.equal(f.guide.view.mediaType, 'audio');
+  assert.deepEqual(requests(f), []);
+  const choice = { media_type: 'audio', group_id: 28, create_key: true };
+  await f.guide.choose([choice]);
+  f.send(ready);
+  assertEnabled(f, { audio: ['audio-group-28-key-2801'] });
+  assert.deepEqual(requests(f), [choice]);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [{ media_type: 'audio', group_id: 28, key_id: boundKey(28) }]);
+});
+
+const historyVideo = { group_id: 28, key_id: 2809, media_type: 'video' };
+const historyRequest = { ...historyVideo, restore_only: true };
+const historyOnly = { groups: [], saved: null, savedEnabled: [historyVideo], hubVideoHistoryGroups: [28] };
+
+function assertVideoHistory(f) {
+  const config = payload(f);
+  assert.equal(config.historyOnly, true);
+  assert.equal(config.selectActive, false);
+  assert.equal(config.retainGrantedConnections, false);
+  assert.deepEqual({ ...config.enabledConnections }, {});
+  assertActive(f, {});
+  assert.equal(config.user_id, 9);
+  assert.equal(config.main_origin, new URL(f.frame.src).searchParams.get('src_host'));
+  assert.equal(config.selectedConnectionId, 'video-group-28-key-2809');
+  assert.equal(config.authorizationKeyId, historyVideo.key_id);
+  assert.equal(config.connections.length, 1);
+  assert.equal(config.capabilities.length, 1);
+  const [connection] = config.connections, [cap] = config.capabilities;
+  assert.equal(connection.id, config.selectedConnectionId);
+  assert.equal(connection.protocol, 'hub_video');
+  assert.equal(connection.transport.baseUrl, config.main_origin);
+  assert.equal(cap.id, connection.id);
+  assert.equal(cap.connectionId, connection.id);
+  assert.equal(cap.mediaType, 'video');
+  assert.equal(cap.protocol, 'hub_video');
+  assert.deepEqual([...cap.models], []);
+  assert.equal(cap.task.statusPathTemplate, '/v1/videos/{id}');
+}
+
+test('a delisted Hub video can bootstrap queries alone, preserving the exact saved selection through ACK and reload', async () => {
+  const previous = [imageA, videoA, historyVideo];
+  const f = await fixture({ ...historyOnly, savedEnabled: previous, savedVideo: selectedVideo });
+  assert.deepEqual(requests(f), [historyRequest]);
+  assert.equal(f.guide.open, false);
+  f.send(ready);
+  assertVideoHistory(f);
+  const first = payload(f).requestId;
+  await f.ack();
+  assert.equal(f.frame.hidden, false);
+  assert.deepEqual(savedEnabled(f), previous);
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  f.send(ready);
+  assertVideoHistory(f);
+  assert.notEqual(payload(f).requestId, first);
+  await f.ack({ requestId: first });
+  assert.equal(f.frame.hidden, true);
+  await f.ack();
+  assert.deepEqual(requests(f), [historyRequest]);
+  assert.deepEqual(savedEnabled(f), previous);
+  assert.deepEqual(savedVideo(f), selectedVideo);
+  assert.doesNotMatch(JSON.stringify([...f.values]), /fixture-key/);
+  const next = await fixture({ ...historyOnly, savedEnabled: savedEnabled(f), savedVideo: savedVideo(f) });
+  assert.deepEqual(requests(next), [historyRequest]);
+  next.send(ready);
+  assertVideoHistory(next);
+});
+
+test('a legacy video selection can read history but never enables another key or a model still on sale', async () => {
+  const legacy = { group: historyVideo.group_id, key: historyVideo.key_id };
+  const f = await fixture({ ...historyOnly, savedEnabled: undefined, savedVideo: legacy,
+    videoGroups: [hubGroup('video', [guideKey(boundKey(28))])] });
+  assert.deepEqual(requests(f), [historyRequest]);
+  f.send(ready);
+  assertVideoHistory(f);
+  await f.ack();
+  assert.deepEqual(savedVideo(f), legacy);
+  assert.equal(savedEnabled(f), null);
+  f.send(openVideo);
+  await flush();
+  assert.equal(f.guide.open, true);
+  assert.equal(f.guide.view.selectedChoices.length, 0);
+  assert.deepEqual(requests(f), [historyRequest]);
+  const current = { ...historyVideo, key_id: boundKey(28) };
+  await f.guide.choose([current]);
+  assertEnabled(f, { video: ['video-group-28-key-2801'] });
+  assert.notEqual(payload(f).historyOnly, true);
+  assert.deepEqual(requests(f), [historyRequest, current]);
+  assert.equal(savedEnabled(f), null);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [current]);
+  assert.deepEqual(savedVideo(f), { group: 28, key: current.key_id });
+});
+
+test('an available confirmed purpose takes precedence over a Hub history fallback', async () => {
+  const f = await fixture({ savedEnabled: [historyVideo, imageA], hubVideoHistoryGroups: [28] });
+  assert.deepEqual(requests(f), [imageA]);
+  f.send(ready);
+  assertEnabled(f, { image: ['group-26'] });
+  assert.notEqual(payload(f).historyOnly, true);
+});
+
+test('an unlisted, malformed or non-video preference never authorizes a history connection', async () => {
+  for (const override of [
+    { hubVideoHistoryGroups: [] },
+    { hubVideoHistoryGroups: [29] },
+    { savedEnabled: [videoA] },
+    { savedEnabled: [{ ...historyVideo, media_type: 'audio' }] },
+    { savedEnabled: [{ ...historyVideo, media_type: 'text' }] },
+    { savedEnabled: [{ group_id: 28, key_id: historyVideo.key_id }] },
+    { savedEnabled: [{ ...historyVideo, create_key: true }] },
+    { savedEnabled: [{ ...historyVideo, key_id: 0 }] },
+    { savedEnabled: [{ ...historyVideo, key_id: '2809' }] },
+    { savedEnabled: [{ ...historyVideo, key_id: Number.MAX_SAFE_INTEGER + 1 }] },
+    { savedEnabled: [], savedVideo: { group: 28, key: 0 } },
+  ]) {
+    const f = await fixture({ ...historyOnly, ...override });
+    assert.deepEqual(requests(f), []);
+    assert.equal(f.frame.frameSets, 0);
+    assert.equal(f.document.body.dataset.state, 'recovery');
+  }
+});
+
+test('a rejected history restore falls back to normal entry without a replacement key or an extra request', async () => {
+  for (const groups of [[], [{ id: 27, name: 'Other' }]]) {
+    const f = await fixture({ ...historyOnly, groups, connection: () =>
+      ({ ok: false, status: 403, data: { error: 'studio_key_unavailable' } }) });
+    assert.deepEqual(requests(f), [historyRequest]);
+    assert.equal(f.frame.frameSets, 0);
+    assert.equal(f.document.body.dataset.state, groups.length ? 'guide' : 'recovery');
+    assert.deepEqual(savedEnabled(f), [historyVideo]);
+  }
+});
+
+test('an unexpected principal, protocol, origin or returned connection cannot become a history grant', async () => {
+  for (const change of [
+    data => data.user_id++,
+    data => data.authorizationKeyId++,
+    data => { data.main_origin = 'other'; },
+    data => { data.connections[0].transport.baseUrl = 'other'; },
+    data => { data.connections[0].protocol = data.capabilities[0].protocol = 'legacy_video'; },
+    data => { data.capabilities[0].connectionId = 'video-group-28-key-2801'; },
+    data => { data.connections.push({ ...data.connections[0] }); },
+  ]) {
+    const f = await fixture({ ...historyOnly, connection: ({ body }, config) => {
+      const data = config(body.group_id, body.key_id, body.restore_only, body.media_type);
+      change(data);
+      return { ok: true, data };
+    } });
+    assert.deepEqual(requests(f), [historyRequest]);
+    assert.equal(f.frame.frameSets, 0);
+    assert.equal(f.last('sub2api:media-studio-config'), undefined);
+    assert.deepEqual(savedEnabled(f), [historyVideo]);
+  }
+});
+
+test('a later task query cannot become an enabled connection on a history-only reload', async () => {
+  const f = await fixture({ ...historyOnly, hubVideoHistoryGroups: [28, 26] });
+  f.send(ready);
+  await f.ack();
+  const requestId = crypto.randomUUID();
+  f.send({ type: 'sub2api:canvas-restore-connection', connectionId: 'video-group-26-key-2698', requestId });
+  await flush();
+  assert.equal(payload(f).requestId, requestId);
+  assert.equal(payload(f).selectActive, false);
+  f.send(ready);
+  assertVideoHistory(f);
+  await f.ack();
+  assert.deepEqual(savedEnabled(f), [historyVideo]);
+  assert.deepEqual(requests(f), [historyRequest, { ...videoA, restore_only: true }]);
+});
+
+test('a fresh tab uses its explicit choice before consulting an old Hub video preference', async () => {
+  const { browser, receiver } = tabPair();
+  const source = await fixture({ browser, saved: null });
+  source.host();
+  source.guide.launch([imageB]);
+  const target = await fixture({ browser: receiver, savedEnabled: [historyVideo], hubVideoHistoryGroups: [28] });
+  assert.deepEqual(requests(target), [imageB]);
+  target.send(ready);
+  assertEnabled(target, { image: ['group-27'] });
+  assert.deepEqual(savedEnabled(target), [historyVideo]);
+  await target.ack();
+  assert.deepEqual(savedEnabled(target), [imageB]);
+});

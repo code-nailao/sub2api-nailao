@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -554,6 +555,9 @@ func (r *accountRepository) updateLockedAccount(
 	if err != nil {
 		return nil, err
 	}
+	if err := guardHubCredentials(ctx, client, []int64{account.ID}, account.Credentials, false); err != nil {
+		return nil, err
+	}
 	account.Extra = extra
 	previousWalletAccount, err := lockedWalletEditAccount(ctx, client, account)
 	if err != nil {
@@ -930,6 +934,9 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 			client = tx.Client()
 		}
 	}
+	if err := guardHubCredentials(ctx, client, []int64{id}, credentials, false); err != nil {
+		return err
+	}
 	result, err := client.ExecContext(ctx, `
 		UPDATE accounts
 		SET
@@ -1047,6 +1054,9 @@ func (r *accountRepository) Delete(ctx context.Context, id int64) error {
 		txClient = r.client
 	}
 
+	if err := guardHubCredentials(ctx, txClient, []int64{id}, nil, false); err != nil {
+		return err
+	}
 	if _, err := txClient.AccountGroup.Delete().Where(dbaccountgroup.AccountIDEQ(id)).Exec(ctx); err != nil {
 		return err
 	}
@@ -2156,12 +2166,19 @@ func (r *accountRepository) BindGroups(ctx context.Context, accountID int64, gro
 	return nil
 }
 
+// Regular model discovery must also exclude dedicated accounts. It deliberately
+// skips transient scheduling gates, including Account.IsSchedulable.
+func (r *accountRepository) regularPoolAccounts(ctx context.Context, accounts []*dbent.Account) ([]service.Account, error) {
+	accounts = slices.DeleteFunc(accounts, func(a *dbent.Account) bool { return a != nil && service.HubAccount(a.ID) })
+	return r.accountsToService(ctx, accounts)
+}
+
 func (r *accountRepository) ListSchedulable(ctx context.Context) ([]service.Account, error) {
 	accounts, err := r.schedulableAccountsQuery(time.Now()).All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) ListSchedulableAccountLoads(ctx context.Context) ([]service.AccountWithConcurrency, error) {
@@ -2312,7 +2329,7 @@ func (r *accountRepository) ListSchedulableByPlatform(ctx context.Context, platf
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) ListSchedulableByGroupIDAndPlatform(ctx context.Context, groupID int64, platform string) ([]service.Account, error) {
@@ -2346,7 +2363,7 @@ func (r *accountRepository) ListSchedulableByPlatforms(ctx context.Context, plat
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) ListSchedulableUngroupedByPlatform(ctx context.Context, platform string) ([]service.Account, error) {
@@ -2367,7 +2384,7 @@ func (r *accountRepository) ListSchedulableUngroupedByPlatform(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) ListSchedulableUngroupedByPlatforms(ctx context.Context, platforms []string) ([]service.Account, error) {
@@ -2391,7 +2408,7 @@ func (r *accountRepository) ListSchedulableUngroupedByPlatforms(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) ListSchedulableByGroupIDAndPlatforms(ctx context.Context, groupID int64, platforms []string) ([]service.Account, error) {
@@ -2443,7 +2460,7 @@ func (r *accountRepository) ListModelAvailabilityCandidates(
 	if err != nil {
 		return nil, err
 	}
-	return r.accountsToService(ctx, accounts)
+	return r.regularPoolAccounts(ctx, accounts)
 }
 
 func (r *accountRepository) SetRateLimited(ctx context.Context, id int64, resetAt time.Time) error {
@@ -3515,6 +3532,9 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 	}
 
+	if err := guardHubCredentials(ctx, exec, ids, updates.Credentials, true); err != nil {
+		return 0, err
+	}
 	result, err := exec.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
@@ -3619,7 +3639,7 @@ func (r *accountRepository) queryAccountsByGroup(ctx context.Context, groupID in
 	orderedIDs := make([]int64, 0, len(groups))
 	accountMap := make(map[int64]*dbent.Account, len(groups))
 	for _, ag := range groups {
-		if ag.Edges.Account == nil {
+		if ag.Edges.Account == nil || (opts.schedulable && service.HubAccount(ag.AccountID)) {
 			continue
 		}
 		if _, exists := accountMap[ag.AccountID]; exists {

@@ -1,3 +1,5 @@
+import type { ModelHubModel } from './hubTypes'
+
 /** Public model-plaza display contracts, shared by Main and Portal. */
 export const BILLING_MODE_TOKEN = 'token' as const
 export const BILLING_MODE_PER_REQUEST = 'per_request' as const
@@ -116,7 +118,14 @@ export interface PlazaToolPricing {
   currency: 'CNY'
 }
 
+export interface PlazaHubModel extends Omit<ModelHubModel, 'pricing' | 'params'> {
+  /** Reservation estimate already includes the applicable rate. */
+  estimated_max_credit: number
+  units?: string[]
+}
+
 export interface ModelPlazaGroup {
+  model_hub?: { icon?: string; models: PlazaHubModel[] }
   id: number
   name: string
   description: string

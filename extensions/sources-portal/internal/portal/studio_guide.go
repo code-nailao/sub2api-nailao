@@ -131,18 +131,18 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 	if canvas {
 		scope = "canvas"
 	}
-	catalogs, err := s.studioCatalogs(r, scope)
+	catalogs, err := s.studioCatalogs(r, scope, nil)
 	if err != nil {
 		apiError(w, err)
 		return
 	}
-	images, videos, texts := catalogs.images, catalogs.videos, catalogs.texts
+	images, videos, audios, texts := catalogs.images, catalogs.videos, catalogs.audios, catalogs.texts
 	// Read keys once even if a group is on several lists. The combined slice
 	// is fully built before we collect pointers to its entries.
 	st := s.Studio
-	guide := make([]studioGuideGroup, 0, len(images.Groups)+len(videos.Groups)+len(texts.Groups))
+	guide := make([]studioGuideGroup, 0, len(images.Groups)+len(videos.Groups)+len(audios.Groups)+len(texts.Groups))
 	st.mu.Lock()
-	for _, catalog := range []studioCatalog{images, videos, texts} {
+	for _, catalog := range []studioCatalog{images, videos, audios, texts} {
 		for _, group := range catalog.Groups {
 			binding := st.bindings[studioBindingIndex(user.ID, group.ID)]
 			guide = append(guide, studioGuideGroup{
@@ -172,7 +172,7 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 			}
 			if customEnabled && key.ID == customBinding.KeyID && key.UserID == user.ID &&
 				key.GroupID > 0 && key.Key != "" && key.Status == "active" &&
-				(key.ExpiresAt == nil || key.ExpiresAt.After(now)) && !st.mediaEngineGroup(key.GroupID) {
+				(key.ExpiresAt == nil || key.ExpiresAt.After(now)) && !st.mediaEngineGroup(key.GroupID) && !key.modelHubGroup() {
 				if _, err := studioCustomCurrent(customBinding, studioKeyPlatform(key)); err == nil {
 					custom["usable"] = true
 					custom["key"] = key.guideKey()
@@ -217,7 +217,13 @@ func (s *Server) studioGuide(w http.ResponseWriter, r *http.Request) {
 	if canvas {
 		end := len(images.Groups) + len(videos.Groups)
 		out["video_groups"] = guide[len(images.Groups):end]
-		out["text_groups"] = guide[end:]
+		out["audio_groups"] = guide[end : end+len(audios.Groups)]
+		// A paused model does not remove the owner's access to a paid
+		// video. Never use these IDs as candidates for new authorizations.
+		if len(catalogs.hubVideoHistory) > 0 {
+			out["hub_video_history_groups"] = catalogs.hubVideoHistory
+		}
+		out["text_groups"] = guide[end+len(audios.Groups):]
 		if catalogs.textUnavailable {
 			out["text_groups_unavailable"] = true
 		}

@@ -55,7 +55,7 @@ func validStudioDisplay(order []int64, descriptions map[int64]string) bool {
 
 func validStudioRecommendations(picks map[string][]int64) bool {
 	for kind, ids := range picks {
-		if (kind != "image" && kind != "video" && kind != "text") || ids == nil || !validStudioIDs(ids) {
+		if (kind != "image" && kind != "video" && kind != "audio" && kind != "text") || ids == nil || !validStudioIDs(ids) {
 			return false
 		}
 	}
@@ -63,7 +63,9 @@ func validStudioRecommendations(picks map[string][]int64) bool {
 }
 
 type studioDisplayEdit struct {
-	Revision *int64 `json:"revision"`
+	// Filled only by Main's authenticated list, never accepted from the editor.
+	hubGroups map[int64]bool
+	Revision  *int64 `json:"revision"`
 	// Only submitted lists are replaced. An empty list disables that kind.
 	Recommendations map[string][]int64   `json:"recommendations"`
 	TextVisibility  canvasTextVisibility `json:"text_visibility"`
@@ -86,7 +88,7 @@ func (s *Server) saveStudioDisplay(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 400, map[string]string{"error": "invalid_json"})
 		return
 	}
-	err := s.validateDisplaySelections(r, edit)
+	err := s.validateDisplaySelections(r, &edit)
 	if err == nil {
 		err = s.Studio.editDisplay(edit, admin.ID)
 	}
@@ -113,10 +115,7 @@ func (s *Server) saveStudioDisplay(w http.ResponseWriter, r *http.Request) {
 // Only new picks require Main. Existing, temporarily unavailable picks can be
 // kept or removed without a working text catalog. No locks span network I/O;
 // editDisplay rechecks the same revision before committing every field.
-func (s *Server) validateDisplaySelections(r *http.Request, edit studioDisplayEdit) error {
-	if len(edit.Recommendations) == 0 && edit.TextVisibility.Mode == "" {
-		return nil
-	}
+func (s *Server) validateDisplaySelections(r *http.Request, edit *studioDisplayEdit) error {
 	if !validStudioRecommendations(edit.Recommendations) {
 		return ErrStudioRegistry
 	}
@@ -137,7 +136,14 @@ func (s *Server) validateDisplaySelections(r *http.Request, edit studioDisplayEd
 			added["text"] = append(added["text"], id)
 		}
 	}
-	if len(added) == 0 {
+	// Ordinary registrations remain editable offline. Only an ID outside
+	// those lists needs Main to verify it as a published Canvas group.
+	local := studioDisplayGroups(s.Studio.capabilities(), state.VideoGroups)
+	needsHub := slices.ContainsFunc(edit.Order, func(id int64) bool { return !local[id] })
+	for _, d := range edit.Descriptions {
+		needsHub = needsHub || !local[d.GroupID]
+	}
+	if len(added) == 0 && !needsHub {
 		return nil
 	}
 	rows, unavailable, err := s.studioRegistryRows(r, state, len(added["text"]) > 0)
@@ -151,14 +157,19 @@ func (s *Server) validateDisplaySelections(r *http.Request, edit studioDisplayEd
 		return errCanvasTextCatalogUnavailable
 	}
 	byID := make(map[int64]studioRegistryRow, len(rows))
+	edit.hubGroups = make(map[int64]bool)
 	for _, row := range rows {
 		byID[row.GroupID] = row
+		if row.ModelHub != nil && (row.Enabled || row.VideoEligible || row.AudioEligible) {
+			edit.hubGroups[row.GroupID] = true
+		}
 	}
 	for kind, ids := range added {
 		for _, id := range ids {
 			row := byID[id]
 			if kind == "image" && (!row.Enabled || len(row.Blockers) != 0) ||
 				kind == "video" && (!row.VideoEligible || len(row.VideoModels) == 0) ||
+				kind == "audio" && (!row.AudioEligible || len(row.AudioModels) == 0) ||
 				kind == "text" && !row.TextEligible {
 				return ErrStudioRegistry
 			}
@@ -167,19 +178,25 @@ func (s *Server) validateDisplaySelections(r *http.Request, edit studioDisplayEd
 	return nil
 }
 
+func studioDisplayGroups(images []StudioCapability, videos []StudioVideoGroup) map[int64]bool {
+	registered := make(map[int64]bool, len(images)+len(videos))
+	for _, group := range images {
+		registered[group.GroupID] = true
+	}
+	for _, group := range videos {
+		registered[group.GroupID] = true
+	}
+	return registered
+}
+
 func (s *StudioService) editDisplay(edit studioDisplayEdit, adminID int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if *edit.Revision != s.registry.Revision {
 		return ErrConflict
 	}
-	registered := make(map[int64]bool, len(s.effective))
-	for _, group := range s.effective {
-		registered[group.GroupID] = true
-	}
-	for _, group := range s.registry.VideoGroups {
-		registered[group.GroupID] = true
-	}
+	registered := studioDisplayGroups(s.effective, s.registry.VideoGroups)
+	maps.Copy(registered, edit.hubGroups)
 	next := s.registry
 	if edit.TextVisibility.Mode != "" {
 		next.TextVisibility = edit.TextVisibility
