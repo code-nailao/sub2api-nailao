@@ -57,7 +57,9 @@ func TestSourcesUsageEvidenceCombinedResponses(t *testing.T) {
 }
 
 func TestSourcesUsageEvidenceCombinedTimedBuffer(t *testing.T) {
-	ctx, _ := timing.Start(t.Context())
+	defer timing.Register(func(timing.Snapshot) {})()
+	ctx, recorder := timing.Start(t.Context())
+	require.NotNil(t, recorder)
 	end := managedSearchEvent("response.done", `"response":`+managedSearchResponse(managedSearchItem))
 	for _, suffix := range []string{"", "\n", "\n\n"} {
 		c := newOpenAIRejectedFieldTestContext(nil)

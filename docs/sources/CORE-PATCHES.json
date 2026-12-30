@@ -21626,8 +21626,16 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "2678e8dd840fed988f5e8af452854c89b5985ee272b0f81a5373100f6b4f4c90",
-      "reason": "Verify that streamed, passthrough and buffered search evidence rejects duplicate, invalid or unterminated completions and retains explicit failure, with unchanged token pricing, fingerprints and retries."
+      "sha256": "7411c0b1829ef4fb81c68bcf7c5f7e70d0afcb85b432bc582556d4cb90ede2f9",
+      "reason": "Verify that streamed, passthrough and buffered search evidence rejects duplicate, invalid or unterminated completions and retains explicit failure, with unchanged token pricing, fingerprints and retries. Exercise the buffered timing observer with an active recorder."
+    },
+    {
+      "path": "backend/internal/service/sources_search_stream_repaired_test.go",
+      "features": [
+        "usage_pricing_evidence"
+      ],
+      "sha256": "a98a2147b7f652df6db235b20bc83d82be503af993704372e609db0127ebd770",
+      "reason": "Reproduce a concatenated Responses data line ending at EOF without an upstream separator. Check search and stream evidence alongside unchanged forwarding attempts, billed counters, cost and serialized pricing facts."
     },
     {
       "path": "backend/internal/service/sources_stream_usage_conflict_test.go",
