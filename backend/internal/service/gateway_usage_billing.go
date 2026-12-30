@@ -304,19 +304,32 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 	// by the caller after recording the usage log.
 }
 
+// A request-local flag distinguishes a removed ID from native absence.
+type filteredUsageContextIDKey struct{}
+
 // Request context IDs have their own origin. Filter an observed echo from
 // both correlation and the payload fallback, never an incidental substring.
 func usageBillingContext(ctx context.Context, account *Account, h http.Header) context.Context {
 	if ctx == nil {
 		return ctx
 	}
+	filtered := false
 	for _, key := range []ctxkey.Key{ctxkey.ClientRequestID, ctxkey.RequestID} {
 		value, _ := ctx.Value(key).(string)
 		if id := strings.TrimSpace(value); id != "" && requestIDMatchesEcho(account, h, id, requestIDFromContext) {
 			ctx = context.WithValue(ctx, key, "")
+			filtered = true
 		}
 	}
+	if filtered {
+		ctx = context.WithValue(ctx, filteredUsageContextIDKey{}, true)
+	}
 	return ctx
+}
+
+func lostUsageContextID(ctx context.Context, resultID string) bool {
+	return ctx != nil && strings.TrimSpace(resultID) == "" &&
+		ctx.Value(filteredUsageContextIDKey{}) == true && usageBillingContextID(ctx) == ""
 }
 
 func usageBillingContextID(ctx context.Context) string {
@@ -999,7 +1012,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	subscription := input.Subscription
 	ctx = usageBillingContext(ctx, account, result.UpstreamHeaders)
 	var requestID string
-	if requestIDWasRedacted(account, result.UpstreamHeaders, result.RequestID) {
+	if requestIDWasRedacted(account, result.UpstreamHeaders, result.RequestID) || lostUsageContextID(ctx, result.RequestID) {
 		var err error
 		requestID, err = independentUsageID(ctx, apiKey)
 		if err != nil {

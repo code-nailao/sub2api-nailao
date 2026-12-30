@@ -270,7 +270,7 @@ func openAIUsageBillingID(ctx context.Context, a *Account, key *APIKey, result *
 		result.RequestID == StableGrokVideoBillingRequestID(result.ResponseID)) {
 		origin = requestIDFromTask
 	}
-	if requestIDMatchesEcho(a, result.UpstreamHeaders, result.RequestID, origin) {
+	if requestIDMatchesEcho(a, result.UpstreamHeaders, result.RequestID, origin) || lostUsageContextID(ctx, result.RequestID) {
 		switch {
 		case key.IsTeamKey():
 			return independentUsageID(ctx, key)

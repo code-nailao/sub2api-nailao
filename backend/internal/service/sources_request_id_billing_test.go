@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -47,6 +48,12 @@ func TestRequestIDBillingEchoIsolation(t *testing.T) {
 			users, subs := &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}
 			ordinary := newGatewayRecordUsageServiceWithBillingRepoForTest(logs, bills, users, subs)
 			other := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, bills, users, subs, nil)
+			prices := &PricingService{pricingData: map[string]*LiteLLMModelPricing{
+				"model-a": {InputCostPerToken: 1e-6},
+				"model-b": {InputCostPerToken: 1e-6},
+			}}
+			ordinary.billingService = NewBillingService(ordinary.cfg, prices)
+			other.billingService = NewBillingService(other.cfg, prices)
 			// Each call to makeRecord creates a distinct result. Recalling the
 			// returned function submits the exact same result to RecordUsage.
 			makeRecord := func(id string, h http.Header) func(context.Context) error {
@@ -60,6 +67,32 @@ func TestRequestIDBillingEchoIsolation(t *testing.T) {
 				return func(ctx context.Context) error { return other.RecordUsage(ctx, in) }
 			}
 			bg := context.Background()
+			for _, field := range []struct {
+				name string
+				key  ctxkey.Key
+			}{{"client", ctxkey.ClientRequestID}, {"local", ctxkey.RequestID}} {
+				for _, headers := range []struct {
+					name string
+					h    http.Header
+				}{
+					{"nil", nil},
+					{"empty", http.Header{}},
+					{"unrelated", http.Header{"Content-Type": {"application/json"}}},
+				} {
+					t.Run("filtered_"+field.name+"_"+headers.name, func(t *testing.T) {
+						ctx := context.WithValue(bg, field.key, "fixture")
+						record := makeRecord("", headers.h)
+						claims, writes, charges, ids := bills.calls, logs.calls, users.deductCalls, len(bills.seen)
+						for range 2 {
+							assert.ErrorIs(t, record(ctx), ErrUsageBillingRequestIDRequired)
+						}
+						assert.Zero(t, len(bills.seen)-ids, "distinct claims")
+						assert.Zero(t, bills.calls-claims, "billing calls")
+						assert.Zero(t, logs.calls-writes, "usage writes")
+						assert.Zero(t, users.deductCalls-charges, "legacy deductions")
+					})
+				}
+			}
 			h := http.Header{"X-Request-Id": {"req-fixture"}}
 			scrubbed := accountSafeIDResponse(account, nil, &http.Response{Header: h}).Header.Clone()
 			for _, record := range []func(context.Context) error{
@@ -88,6 +121,7 @@ func TestRequestIDBillingEchoIsolation(t *testing.T) {
 					require.NoError(t, record(tc.ctx))
 					require.Equal(t, tc.want, bills.last.RequestID)
 					require.Equal(t, tc.want, logs.lastLog.RequestID)
+					require.Positive(t, bills.last.BalanceCost)
 					require.Nil(t, logs.lastLog.UpstreamRequestID)
 					require.Empty(t, bills.last.Evidence.UpstreamRequestID)
 				}
@@ -103,12 +137,47 @@ func TestRequestIDBillingEchoIsolation(t *testing.T) {
 				require.Equal(t, id, bills.last.RequestID)
 			}
 
+			filtered := context.WithValue(bg, ctxkey.ClientRequestID, "fixture")
+			for _, tc := range []struct {
+				ctx      context.Context
+				id, want string
+			}{
+				{context.WithValue(filtered, ctxkey.RequestID, "trusted"), "", "local:trusted"},
+				{context.WithValue(context.WithValue(bg, ctxkey.RequestID, "fixture"), ctxkey.ClientRequestID, "trusted"), "", "client:trusted"},
+				{filtered, "upstream", "upstream"},
+				{filtered, "web_search:task", "web_search:task"},
+			} {
+				record := makeRecord(tc.id, nil)
+				for range 2 {
+					require.NoError(t, record(tc.ctx))
+					require.Equal(t, tc.want, bills.last.RequestID)
+					require.Equal(t, tc.want, logs.lastLog.RequestID)
+					require.Positive(t, bills.last.BalanceCost)
+				}
+			}
+			if gateway == "openai" {
+				in := &OpenAIRecordUsageInput{Account: account, User: user, APIKey: key,
+					Result: &OpenAIForwardResult{OpenAIWSMode: true, wsFallbackBillingID: "turn-id",
+						Model: "model-b", Usage: OpenAIUsage{InputTokens: 8}}}
+				for range 2 {
+					require.NoError(t, other.RecordUsage(filtered, in))
+					require.Equal(t, "turn-id", bills.last.RequestID)
+					require.Equal(t, "turn-id", logs.lastLog.RequestID)
+				}
+			}
+
 			group := &Group{ID: 3, RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard}
 			user.Role = "team_wallet"
 			key.Group, key.GroupID = group, &group.ID
 			key.team = &teamRequest{reserved: true, hold: TeamHold{ID: "reserved", RequestID: "team:one",
 				TeamKeyBinding: TeamKeyBinding{KeyID: key.ID, WalletID: user.ID, GroupID: group.ID}}}
 			before := logs.calls
+			teamWithoutHeader := makeRecord("", nil)
+			for range 2 {
+				require.NoError(t, teamWithoutHeader(filtered))
+				require.Equal(t, "team:one", bills.last.RequestID)
+				require.Equal(t, "team:one", bills.last.TeamUsage.RequestID)
+			}
 			teamRecord := makeRecord("req-fixture", h)
 			for range 2 {
 				require.NoError(t, teamRecord(bg))
