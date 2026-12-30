@@ -22550,16 +22550,16 @@
       "features": [
         "usage_inflight_writes"
       ],
-      "sha256": "1129daa911aae9253e747a5bf9389ae79e702274327fb87fdbd10a6280d1c044",
-      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal. Contains failures of superseded alias repairs and individual Lua index operations without blocking unrelated renewals or final deletions."
+      "sha256": "a893941e19963c2095c24f4f3d07c5c50aa97d43d02ef3fd782d50cd670f6896",
+      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal. Contains failures of superseded alias repairs and individual Lua index operations without blocking unrelated renewals or final deletions. Renew an acknowledged identity during failed retirement of an older lookup bucket, without allowing another rename."
     },
     {
       "path": "backend/internal/sourcesinflight/write_batch_test.go",
       "features": [
         "usage_inflight_writes"
       ],
-      "sha256": "fd8be7c2fe99e5cd213d1a6556696692fc08f884b1069d06779dcb28f11458b3",
-      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data. Reproduces ambiguous renames followed by wrong-type indexes, validates peer renewal past expiry, independent cleanup, warning visibility and bounded recovery."
+      "sha256": "7626773a79cae437c63b1111002769ca92b8864d084bc364c830d4c53ddb09d3",
+      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data. Reproduces ambiguous renames followed by wrong-type indexes, validates peer renewal past expiry, independent cleanup, warning visibility and bounded recovery. Keep the current lease visible past its original expiration when the prior index remains malformed."
     }
   ],
   "scope": [

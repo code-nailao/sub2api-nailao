@@ -248,7 +248,10 @@ func (s *Store) write(batch []change) error {
 		id := member(r)
 		keys = append(keys, rowPrefix+id, adminPrefix+id)
 		pos := i + 1
-		if ch.blocked {
+		// A failed cleanup blocks another rename, not a renewal of the
+		// already acknowledged ID. Leave blocked set so acknowledgement
+		// below preserves the retired keys and their original expiry.
+		if ch.blocked && (!pub.sent || pub.id != r.RequestID) {
 			args = append(args, id, "", "", "skip")
 			continue
 		}

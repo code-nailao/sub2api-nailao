@@ -677,3 +677,48 @@ func TestInflightWriteIndependentRepairsInOnePipeline(t *testing.T) {
 	require.NoError(t, s.write(batch))
 	require.Len(t, s.List(t.Context(), query(t, "request_id=current-a", true)).Items, 1)
 }
+
+func TestInflightWriteRetiredAliasDoesNotStarveCurrentID(t *testing.T) {
+	s, m, _ := batchFixture(t)
+	now := time.Now().UTC()
+	m.SetTime(now)
+	lease := s.Begin(sample())
+	writeRows(t, s, lease)
+	original := lease.row.RequestID
+	broken := lookupIndex(userIndex(lease.row.UserID), original, false)
+	require.True(t, m.Del(broken))
+	require.NoError(t, m.Set(broken, "wrong-type"))
+	advance := func(d time.Duration) {
+		m.FastForward(d)
+		now = now.Add(d)
+		m.SetTime(now)
+		s.heartbeat(false)
+		lease.row.UpdatedAt = now
+	}
+	advance(5 * time.Second)
+	lease.row.RequestID = "client:confirmed-next"
+	save := func() error { return s.write([]change{{lease: lease, row: lease.row}}) }
+	require.ErrorIs(t, save(), errIndexMaintenance)
+	require.Equal(t, "client:confirmed-next", lease.pub.id)
+	repairedBy := lease.pub.uncertainUntil
+	// The failed removal stays pending. Renew the new ID independently.
+	for _, d := range []time.Duration{5 * time.Second, 10 * time.Second, 10 * time.Second, time.Second} {
+		advance(d)
+		lease.pub.renew = true
+		require.ErrorIs(t, save(), errIndexMaintenance)
+		require.Equal(t, repairedBy, lease.pub.uncertainUntil)
+		require.Equal(t, []string{broken}, lease.pub.uncertain)
+	}
+	for _, admin := range []bool{false, true} {
+		out := s.List(t.Context(), query(t, "request_id=confirmed-next", admin))
+		require.True(t, out.Available)
+		require.Len(t, out.Items, 1)
+		require.Equal(t, now, out.Items[0].UpdatedAt)
+	}
+	require.True(t, m.Del(broken))
+	require.NoError(t, save())
+	require.Empty(t, lease.pub.uncertain)
+	lease.End()
+	writeRows(t, s, lease)
+	require.Empty(t, s.List(t.Context(), query(t, "request_id=confirmed-next", true)).Items)
+}
