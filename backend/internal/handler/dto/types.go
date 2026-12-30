@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	hub "sources.local/modelhub"
 )
 
 type User struct {
@@ -96,6 +97,8 @@ type APIKey struct {
 }
 
 type Group struct {
+	ModelHub *hub.Public `json:"model_hub,omitempty"`
+
 	RequestSpeedSelectionEnabled bool     `json:"request_speed_selection_enabled"`
 	DefaultRequestSpeedTier      string   `json:"default_request_speed_tier"`
 	AvailableRequestSpeedTiers   []string `json:"available_request_speed_tiers"`

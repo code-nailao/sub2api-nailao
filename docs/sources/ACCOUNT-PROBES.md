@@ -42,7 +42,7 @@
 
 Responses 和 Codex 使用成功结束事件内的 `response.usage`，Chat 使用正常停止时或停止后的独立用量块，并等待流完整结束。接受和拒绝的预测 Token（`accepted_prediction_tokens`、`rejected_prediction_tokens`）互不重叠，合计不能超过输出 Token。必要计量字段缺失、相互冲突、非整数、越界或总数不符时，不推算用量，也不改变判题。没有更改探针请求内容或新增上游调用。
 
-仅在判定答对或答错时，尝试把有效计量写入独立的 `sources_account_probe_usage`。该表以检测记录编号去重，保留账号、实际请求模型、请求格式和计数。`started_at` 沿用发出请求前创建检测记录的时间，`recorded_at` 由数据库在写入计量行时生成。表中没有上游响应结束时间。
+仅在判定答对或答错时，尝试把有效计量写入独立的 `sources_account_probe_usage`。该表由迁移 [`323_sources_account_probe_usage.sql`](../../backend/migrations/323_sources_account_probe_usage.sql) 创建，以检测记录编号去重，保留账号、实际请求模型、请求格式和计数。`started_at` 沿用发出请求前创建检测记录的时间，`recorded_at` 由数据库在写入计量行时生成。表中没有上游响应结束时间。
 
 计量写入最多等锁 150 毫秒，单条语句最多执行 500 毫秒，原事务已有更短时限时沿用。判题事务剩余时间不超过一秒时跳过计量。写入超时或违反约束时，回滚到保存点，保留判题和隔离决定，本次用量留空。计量表不复制题目、回答、密钥、外部请求标识原文或原始响应。探针计数不写入用户使用记录，不参与用户扣费、重试或自动隔离。
 

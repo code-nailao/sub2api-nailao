@@ -324,6 +324,7 @@ type ContentModerationModelFilter struct {
 }
 
 type ContentModerationCheckInput struct {
+	memoryOnly         bool // Observations run with a fresh worker context.
 	riskControlLogOnly bool // Captured at admission and retained by asynchronous tasks.
 	RequestID          string
 	AccountID          int64
@@ -1001,6 +1002,11 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 		keywordEnabled,
 		needImages,
 	)
+	input.memoryOnly = IsMemoryOnlyModeration(ctx)
+	if input.memoryOnly {
+		// The in-memory observer only needs the extracted inputs.
+		input.Body, input.APIKeyName = nil, ""
+	}
 
 	if cfg.Mode == ContentModerationModePreBlock {
 		if keywordEnabled && keywordText != "" {
@@ -1010,6 +1016,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 					metricAction = ContentModerationActionAllow
 				}
 				s.recordPreBlockSyncMetric(0, metricAction)
+				if input.memoryOnly {
+					keyword = ""
+				}
 				slog.Info("content_moderation.keyword_block",
 					"user_id", input.UserID,
 					"api_key_id", input.APIKeyID,
@@ -1072,6 +1081,9 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 				}
 				s.recordPreBlockSyncMetric(0, metricAction)
 			}
+			if input.memoryOnly {
+				hashText = ""
+			}
 			slog.Info("content_moderation.hash_block",
 				"user_id", input.UserID,
 				"api_key_id", input.APIKeyID,
@@ -1080,7 +1092,7 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 				"protocol", input.Protocol,
 				"input_hash", hashText)
 			message := cfg.BlockMessage
-			if message != "" {
+			if message != "" && hashText != "" {
 				message = fmt.Sprintf("%s（hash: %s）", message, hashText)
 			}
 			scores := map[string]float64{"hash": 1.0}
@@ -1127,6 +1139,10 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"endpoint", input.Endpoint,
 			"protocol", input.Protocol)
 		return allow, nil
+	}
+	if input.memoryOnly {
+		// Do not share in-flight responses with callers that retain diagnostics.
+		hashText = ""
 	}
 	if cfg.Mode == ContentModerationModeObserve {
 		slog.Debug("content_moderation.enqueue_observe",
@@ -1507,6 +1523,9 @@ func (s *ContentModerationService) worker(id int) {
 					slog.Error("content_moderation.worker_panic", "worker_id", id, "recover", r)
 				}
 			}()
+			if task.input.memoryOnly {
+				ctx = WithMemoryOnlyModeration(ctx)
+			}
 			if task.log != nil {
 				s.asyncActive.Add(1)
 				defer s.asyncActive.Add(-1)
@@ -2038,10 +2057,17 @@ func (s *ContentModerationService) callModeration(ctx context.Context, cfg *Cont
 				s.finishModerationAPIKeyCall(key, latency, true, cfg.Engine)
 			}
 			s.markAPIKeySuccess(key, latency, httpStatus, cfg.Engine)
+			if IsMemoryOnlyModeration(ctx) {
+				return moderationScoresOnly(result), nil
+			}
 			return result, nil
 		}
 		if trackLoad {
 			s.finishModerationAPIKeyCall(key, latency, false, cfg.Engine)
+		}
+		if IsMemoryOnlyModeration(ctx) {
+			// Error bodies can echo both the input and credentials.
+			err = errors.New("moderation request failed")
 		}
 		s.markAPIKeyError(key, err.Error(), latency, httpStatus, cfg.Engine)
 		lastErr = err
@@ -2219,6 +2245,9 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		mode = ContentModerationModeRiskControlLogOnly
 		action = ContentModerationActionAllow
 	}
+	if input.memoryOnly {
+		text, errText = "", ""
+	}
 	excerptLimit := maxModerationExcerptRunes
 	if flagged {
 		excerptLimit = maxFlaggedModerationExcerptRunes
@@ -2255,7 +2284,7 @@ func (s *ContentModerationService) persistContentModerationLog(ctx context.Conte
 	if log.Mode == ContentModerationModeRiskControlLogOnly {
 		recordHash, applySideEffects = false, false
 	}
-	if recordHash && s.hashCache != nil {
+	if recordHash && hashText != "" && s.hashCache != nil {
 		if err := s.hashCache.RecordFlaggedInputHash(ctx, hashText); err != nil {
 			slog.Warn("content_moderation.record_hash_failed", "user_id", contentModerationEmailUserID(log), "endpoint", log.Endpoint, "error", err)
 		}

@@ -53,7 +53,7 @@ func (s *Server) leaseMainAPI() (string, *http.Client, func()) {
 // never follow redirects, and forwarded client IP is accepted only from configured proxy peers.
 func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempotency string, target any) error {
 	u, parseErr := url.Parse(path)
-	allowed := parseErr == nil && !u.IsAbs() && u.Host == "" && u.Fragment == "" && ((method == http.MethodPost && path == walletSourceDeletionPath) || managedWalletPath(method, path) || (method == "GET" && (balanceIdentityPath(u) || studioRegistryReadPath(u) || u.Path == "/api/v1/auth/me" || u.Path == "/api/v1/groups/available" || path == mainCanvasModelsPath || u.Path == "/api/v1/keys" || mainKeyPath.MatchString(u.Path))) || (method == "POST" && u.Path == "/api/v1/keys") || (method == "PUT" && mainKeyPath.MatchString(u.Path)) || (method == http.MethodPatch && u.RawPath == "" && u.RawQuery == "" && mainKeyNamePath.MatchString(u.Path)))
+	allowed := parseErr == nil && !u.IsAbs() && u.Host == "" && u.Fragment == "" && ((method == http.MethodPost && path == walletSourceDeletionPath) || managedWalletPath(method, path) || (method == "GET" && (balanceIdentityPath(u) || studioRegistryReadPath(u) || u.Path == "/api/v1/auth/me" || u.Path == "/api/v1/groups/available" || path == mainCanvasModelsPath || path == mainGroupRatesPath || u.Path == "/api/v1/keys" || mainKeyPath.MatchString(u.Path))) || (method == "POST" && u.Path == "/api/v1/keys") || (method == "PUT" && mainKeyPath.MatchString(u.Path)) || (method == http.MethodPatch && u.RawPath == "" && u.RawQuery == "" && mainKeyNamePath.MatchString(u.Path)))
 	if !allowed {
 		return ErrCredential
 	}
@@ -137,8 +137,14 @@ func (s *Server) mainAPI(r *http.Request, method, path string, body any, idempot
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return ErrTransport
 	}
-	b, e := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
-	if e != nil || len(b) > 1<<20 {
+	limit := 1 << 20
+	// These catalogs can contain published model parameters and long voice
+	// lists for multiple groups. Keep the existing bound on all key reads.
+	if method == http.MethodGet && (path == "/api/v1/groups/available" || path == mainGroupListPath || path == mainCanvasModelsPath) {
+		limit = 8 << 20
+	}
+	b, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if e != nil || len(b) > limit {
 		return ErrResponse
 	}
 	var out struct {

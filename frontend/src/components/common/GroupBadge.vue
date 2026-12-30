@@ -6,7 +6,8 @@
     ]"
   >
     <!-- Platform logo -->
-    <PlatformIcon v-if="platform" :platform="platform" size="sm" />
+    <ModelHubIcon v-if="modelHub" :icon="modelHub.icon" class="size-4" />
+    <PlatformIcon v-else-if="platform" :platform="platform" size="sm" />
     <!-- Group name -->
     <span :class="truncate ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere]'">{{ name }}</span>
     <!-- Right side label -->
@@ -29,7 +30,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { SubscriptionType, GroupPlatform } from '@/types'
+import ModelHubIcon from '../../../../extensions/sources-ui/model-plaza/ModelHubIcon.vue'
+import type { SubscriptionType, GroupPlatform, ModelHubGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { groupBadgeClass } from '@/utils/platformColors'
 import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
@@ -38,6 +40,7 @@ import PlatformIcon from './PlatformIcon.vue'
 interface Props {
   name: string
   platform?: GroupPlatform
+  modelHub?: ModelHubGroup
   subscriptionType?: SubscriptionType
   rateMultiplier?: number
   userRateMultiplier?: number | null // 用户专属倍率
@@ -188,5 +191,5 @@ const peakRateClass = computed(() => {
   return 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
 })
 
-const badgeClass = computed(() => groupBadgeClass(props.platform, isSubscription.value))
+const badgeClass = computed(() => groupBadgeClass(props.modelHub ? undefined : props.platform, isSubscription.value))
 </script>

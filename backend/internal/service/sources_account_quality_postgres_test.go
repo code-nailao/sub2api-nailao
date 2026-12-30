@@ -122,7 +122,7 @@ func TestAccountQualityPostgres(t *testing.T) {
 		"020_add_temp_unschedulable.sql", "030_add_account_expires_at.sql",
 		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
 		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
-		"320_sources_account_probe_usage.sql", "320_sources_account_probe_usage.sql"} {
+		"323_sources_account_probe_usage.sql", "323_sources_account_probe_usage.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(raw))
