@@ -6559,8 +6559,8 @@
         "studio_compact_host_shell",
         "user_console_navigation_and_keys"
       ],
-      "sha256": "676f721365aa24604a88647e98fde820c432a5a734781c7717ace870f0fd06aa",
-      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal. Close the account popover on navigation and truncate long translated headings without hiding the actions. Keep account actions available while delegating preference navigation to a submenu. Adds a translated account link and personal notifications tab with independent inbox and email settings."
+      "sha256": "d70441f677bf6f7b0e4000bd2bf12ed689a8afff36ba1cf33f7191c3f97a15c2",
+      "reason": "Hosts the separate Studio and Canvas clients inside the custom page view as same-origin frames, with a bounded presentation handshake that switches the main site to a compact header and layout; no credentials are placed in the embed URL. Retains a model shortcut when the sidebar link is unavailable. Mounts one account menu in the sidebar footer across console roles and screen sizes. Keeps notifications, the mode switch and the wallet in the header. Enables wallet lights for administrators and eligible users, independently of recharge links. Administrator balances remain read-only. Preserves touch balance details, appearance, language, guide and logout. Closes account links with their drawer and restores keyboard focus on dismissal. Close the account popover on navigation and truncate long translated headings without hiding the actions. Keep account actions available while delegating preference navigation to a submenu. Adds a translated account link and personal notifications tab with independent inbox and email settings. Restore the enabled plaza before Docs in the expanded and compact console header, keeping an accessible icon on narrow screens."
     },
     {
       "path": "frontend/src/components/layout/AppLayout.vue",
@@ -10481,8 +10481,8 @@
         "admin_console_navigation",
         "sources_ui_v2"
       ],
-      "sha256": "199bbcffd52e81189fab6cc71de8962bd9ab53f6019bed1414715c7628485466",
-      "reason": "Tests single footer placement for both roles across breakpoints, desktop collapse, drawer focus, profile navigation, touch balances, appearance, language, original wallet artwork, read-only administrator highlights across modes and recharge restrictions for regular users. Check keyboard, mobile, hover and constrained layout account menu behavior."
+      "sha256": "a3b4cdd25d1e8902428dec6391ec0a94a6f495cdc3bda4e403b786076ab35f87",
+      "reason": "Tests single footer placement for both roles across breakpoints, desktop collapse, drawer focus, profile navigation, touch balances, appearance, language, original wallet artwork, read-only administrator highlights across modes and recharge restrictions for regular users. Check keyboard, mobile, hover and constrained layout account menu behavior. Check plaza position, wallet compatibility and visibility across permissions, navigation modes and feature flags."
     },
     {
       "path": "frontend/src/features/sources/console/OrdersSummary.vue",
