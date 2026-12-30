@@ -6,6 +6,7 @@ export interface InflightQuery {
   request_prefix?: string
   api_key_id?: number
   model?: string
+  timezone?: string
 }
 
 export interface AdminInflightQuery extends InflightQuery {
@@ -60,6 +61,15 @@ function timestamp(value: unknown): value is string {
     && Number.isFinite(Date.parse(value))
 }
 
+function validTimeZone(value: unknown) {
+  if (typeof value !== 'string' || value.length > 64 || value === 'Local' || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(value)) return false
+  try {
+    return !!Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone
+  } catch {
+    return false
+  }
+}
+
 // Fail closed even if called directly (outside the view's filter adapter).
 export function validInflightQuery(params: AdminInflightQuery, admin: boolean) {
   if (params.request_id !== undefined && params.request_prefix !== undefined) return false
@@ -68,6 +78,7 @@ export function validInflightQuery(params: AdminInflightQuery, admin: boolean) {
       case 'request_id': return !!usageRequestLookupId(value)
       case 'request_prefix': return !!usageRequestLookupId(value) && !parseUsageSearch(value, 'prefix').error
       case 'model': return label(value) && value === value.trim()
+      case 'timezone': return validTimeZone(value)
       case 'api_key_id': return positiveID(value)
       case 'user_id':
       case 'account_id':
@@ -119,8 +130,8 @@ export async function readInflight(
   admin: boolean, params: AdminInflightQuery, signal?: AbortSignal,
 ): Promise<InflightSnapshot<AdminInflightUsage>> {
   if (!validInflightQuery(params, admin)) throw new TypeError('Invalid live usage filters')
-  // The shared GET interceptor adds timezone. The snapshot endpoint has a strict
-  // allowlist and no calendar filters, so serialize the validated values only.
+  // Preserve an explicitly supplied zone, without injecting the browser default
+  // from the shared GET interceptor into an otherwise zone-independent query.
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) query.set(key, String(value))
   const { data } = await apiClient.get<InflightSnapshot<AdminInflightUsage>>(

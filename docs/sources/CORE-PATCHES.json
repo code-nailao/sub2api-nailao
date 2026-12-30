@@ -18874,8 +18874,8 @@
       "features": [
         "usage_live_lookup"
       ],
-      "reason": "Validates in-flight query parameters and projects unwrapped responses through separate personal and administrative field allowlists.",
-      "sha256": "3345e89259a84d658a8c1f9ad668b5479a6bc256f11d2e81b93143d8f6ebc561"
+      "reason": "Validates in-flight query parameters and projects unwrapped responses through separate personal and administrative field allowlists. Accepts an explicit validated time zone in the scoped live query and preserves requests without a time zone.",
+      "sha256": "7dbbfb4dbed4f55a6370b8df47773131b5216458bd467e66352de79304399f10"
     },
     {
       "path": "frontend/src/features/sources/usage-lookup/liveRows.ts",
@@ -18913,8 +18913,8 @@
         "usage_live_lookup",
         "usage_lookup_integrity"
       ],
-      "reason": "Checks the lookup parameter allowlist and preserves ordinary page filters. Verifies both live endpoints, strict query serialization, field projections and rejection of unsafe or unsupported values. Covers scoped empty snapshots with high precision timestamps and top-level exact match metadata on both list endpoints.",
-      "sha256": "b6cb1233b08829d9c0ec22cf85e77f3ec5c3b5ebb85b62240816b78ddb0af0a2"
+      "reason": "Checks the lookup parameter allowlist and preserves ordinary page filters. Verifies both live endpoints, strict query serialization, field projections and rejection of unsafe or unsupported values. Covers scoped empty snapshots with high precision timestamps and top-level exact match metadata on both list endpoints. Checks explicit time zone serialization with prefix and key filters and rejects invalid or repeated zones.",
+      "sha256": "efa394f70d43d27817410fcf538e217b749c2982f5087a70b2eed57cd8de06a4"
     },
     {
       "path": "frontend/src/features/sources/usage-lookup/messages.ts",

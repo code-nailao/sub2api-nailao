@@ -56,6 +56,14 @@ describe('live usage transport', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ request_prefix: 'lookup_A', api_key_id: '3', model: 'fixture' })
   })
 
+  it('preserves a validated explicit timezone together with the scoped prefix and key', async () => {
+    payload = snapshot
+    const params = { request_prefix: 'lookup_A', api_key_id: 3, model: 'fixture', timezone: 'UTC' }
+    expect(await inflight(params)).toEqual({ ...snapshot, items: [item] })
+    const url = new URL(requestUrl.mock.lastCall?.[0], 'https://example.test')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ ...params, api_key_id: '3' })
+  })
+
   it('keeps only authorized administrative metadata and serializes a single exact ID', async () => {
     const query = { request_id: 'client:lookup_A', user_id: 5, group_id: 4, account_id: 6 }
     payload = { ...snapshot, truncated: true, items: [...snapshot.items, { ...item, ...privileged, user_id: 7 }] }
@@ -70,6 +78,7 @@ describe('live usage transport', () => {
     { user_id: 1 }, { group_id: 1 }, { account_id: 1 }, { api_key_id: 0 }, { model: '  ' },
     { request_id: '' }, { request_id: ['array'] }, { request_id: 'sk-fake' }, { request_prefix: 'client:short' },
     { request_id: 'full', request_prefix: 'lookup_A' }, { request_lookup: 'full' }, { page: 1 },
+    { timezone: 'Local' }, { timezone: 'not-a-zone' }, { timezone: ['UTC', 'UTC'] },
   ])('rejects an unsupported personal filter before sending a request %j', async params => {
     await expect(inflight(params as never)).rejects.toThrow('Invalid live usage filters')
     expect(requestUrl).not.toHaveBeenCalled()
