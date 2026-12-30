@@ -200,7 +200,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	usage := &OpenAIUsage{}
 	meter := StreamUsageEvidence{Protocol: "responses"}
 	var usageFrame streamUsageFrame
-	var bufferedBoundary bool
+	var bufferedBoundary, syntheticLine bool
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
 	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
@@ -630,9 +630,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			logger.LegacyPrintf("service.openai_gateway", "Client disconnected during streaming, continuing to drain upstream for billing")
 		}
 	}
-	processSSELine := func(line string, queueDrained bool) {
+	processSSELine := func(line string, queueDrained, synthetic bool) {
 		rejectionObserver.ObserveLine(line)
-		usageFrame.line(&meter, line)
+		usageFrame.responsesLine(&meter, line, synthetic)
 		if streamEarlyErr != nil {
 			return
 		}
@@ -1064,8 +1064,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	// 无超时/无 keepalive 的常见路径走同步扫描，减少 goroutine 与 channel 开销。
 	if streamInterval <= 0 && keepaliveInterval <= 0 && firstOutputTimeout <= 0 {
 		defer putSSEScannerBuf64K(scanBuf)
-		for documentScanner.Scan() {
-			processSSELine(documentScanner.Text(), true)
+		for documentScanner.scanUsageLine(resp.Body, &syntheticLine) {
+			processSSELine(documentScanner.Text(), true, syntheticLine)
 			if streamEarlyErr != nil {
 				return resultWithUsage(), streamEarlyErr
 			}
@@ -1088,6 +1088,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	type scanEvent struct {
 		line             string
 		bufferedBoundary bool
+		syntheticLine    bool
 		err              error
 		processed        chan struct{}
 	}
@@ -1140,9 +1141,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			logger.LegacyPrintf("service.openai_gateway", "OpenAI SSE reader panic: account=%d model=%s error=%v\n%s", account.ID, originalModel, recovered, debug.Stack())
 			_ = sendEvent(scanEvent{err: errOpenAISSEPanic})
 		}()
-		for documentScanner.Scan() {
+		for documentScanner.scanUsageLine(resp.Body, &syntheticLine) {
 			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: documentScanner.Text(), bufferedBoundary: bufferedBoundary}) {
+			if !sendEvent(scanEvent{line: documentScanner.Text(), bufferedBoundary: bufferedBoundary, syntheticLine: syntheticLine}) {
 				return
 			}
 		}
@@ -1178,7 +1179,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				markEventProcessed(ev)
 				ev.processed = nil
 			}
-			processSSELine(ev.line, queueDrained)
+			processSSELine(ev.line, queueDrained, ev.syntheticLine)
 			markEventProcessed(ev)
 			if streamEarlyErr != nil {
 				return resultWithUsage(), streamEarlyErr

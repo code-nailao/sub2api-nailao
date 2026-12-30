@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -57,6 +58,9 @@ type openAISSEJSONDocumentScanner struct {
 	current  string
 	buffered []string
 	inEvent  bool
+	// The reader may run ahead on a different goroutine. Its synthesized
+	// blank lines cannot attest that a terminal was dispatched upstream.
+	repaired atomic.Bool
 }
 
 func newOpenAISSEJSONDocumentScanner(scanner *bufio.Scanner) *openAISSEJSONDocumentScanner {
@@ -144,6 +148,7 @@ func (s *openAISSEJSONDocumentScanner) Scan() bool {
 		return true
 	}
 
+	s.repaired.Store(true)
 	expanded := make([]string, 0, len(documents)*3)
 	for i, document := range documents {
 		if i > 0 {

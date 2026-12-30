@@ -2648,10 +2648,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		}
 	}
 
-	for documentScanner.Scan() {
+	var syntheticLine bool
+	for documentScanner.scanUsageLine(resp.Body, &syntheticLine) {
 		line := documentScanner.Text()
 		rejectionObserver.ObserveLine(line)
-		usageFrame.line(&meter, line)
+		usageFrame.responsesLine(&meter, line, syntheticLine)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)

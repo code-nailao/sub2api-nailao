@@ -235,6 +235,32 @@ type streamUsageFrame struct {
 	hasData, invalid bool
 }
 
+// Only the scanner goroutine examines pending. Expansion returns its first
+// line immediately and queues the rest, including the final synthetic blank.
+// Carry provenance with each line: a later repair must not invalidate earlier
+// observations, nor should it taint a subsequent independent upstream frame.
+func (s *openAISSEJSONDocumentScanner) scanUsageLine(body io.Reader, synthetic *bool) bool {
+	queued := len(s.pending) != 0
+	if !s.Scan() {
+		return false
+	}
+	_, rewritten := body.(*responsesClientToolStreamBody)
+	*synthetic = rewritten || (s.repaired.Load() && (queued || len(s.pending) != 0))
+	return true
+}
+
+func (f *streamUsageFrame) responsesLine(m *StreamUsageEvidence, line string, synthetic bool) {
+	if synthetic {
+		// The client-tool adapter also emits its own event separators. Only
+		// a real upstream blank can reset the invalid frame for the next one.
+		f.invalid = true
+		if line == "" {
+			return
+		}
+	}
+	f.line(m, line)
+}
+
 // The native Responses reader can stop immediately after the terminal data
 // line when the client disconnects. Check only bytes already in the scanner;
 // never read ahead, alter a token or delay the existing return.
