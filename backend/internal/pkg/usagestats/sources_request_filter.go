@@ -2,10 +2,14 @@ package usagestats
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	apperrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -20,18 +24,55 @@ type RequestAliasResolver func(context.Context, UsageLogFilters) (RequestAliases
 
 var ErrRequestTooBroad = apperrors.BadRequest("USAGE_REQUEST_TOO_BROAD", "Too many matches. Narrow the request ID or date range.")
 
-// Resolve before paging, even if another row directly matches. Never replace
-// a failed probe with a partial result that could be mistaken for a unique hit.
+// RequestMatchState accompanies one lookup through paging. Never send
+// candidate IDs or a diagnostic exception to the client.
+type RequestMatchState struct {
+	Incomplete bool   `json:"request_match_incomplete,omitempty"`
+	Revision   string `json:"request_match_revision,omitempty"`
+}
+
+// Bind an export to the ordered, authorized match set independently of page
+// size. Losing a diagnostic alias between pages invalidates the export.
+func (f UsageLogFilters) SealRequestMatches(ids []int64) {
+	if f.RequestMatch == nil || f.RequestMatch.Incomplete {
+		return
+	}
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	if err := enc.Encode(f); err != nil {
+		f.RequestMatch.Incomplete = true
+		return
+	}
+	for _, id := range ids {
+		_ = enc.Encode(id)
+		_ = enc.Encode(f.RequestAliases[id])
+	}
+	f.RequestMatch.Revision = hex.EncodeToString(h.Sum(nil))
+}
+
+// Keep part of the caller's time budget for the primary usage table even
+// when the diagnostic pool is saturated. A partial match is never unique.
 func (f *UsageLogFilters) ResolveRequestAliases(ctx context.Context, resolve RequestAliasResolver) error {
-	if resolve == nil || f.PersonalRequestID == "" && f.RequestLookup == "" || adminaccess.RestrictedFromContext(ctx) != nil {
+	if f.PersonalRequestID == "" && f.RequestLookup == "" || adminaccess.RestrictedFromContext(ctx) != nil {
 		return nil
 	}
-	matches, err := resolve(ctx, *f)
+	f.RequestMatch = &RequestMatchState{}
+	if resolve == nil {
+		return nil
+	}
+	aliasCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	matches, err := resolve(aliasCtx, *f)
 	if err != nil {
 		if errors.Is(err, ErrRequestTooBroad) {
 			return ErrRequestTooBroad
 		}
-		return apperrors.ServiceUnavailable("USAGE_REQUEST_UNAVAILABLE", "Request lookup unavailable")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		f.RequestAliases = nil
+		f.RequestMatch.Incomplete = true
+		return nil
 	}
 	f.RequestAliases = matches
 	return nil

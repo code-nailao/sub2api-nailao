@@ -157,8 +157,8 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		err  error
 	)
 	switch {
-	case filters.RequestPrefix != "" || filters.PersonalRequestID != "":
-		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params)
+	case filters.RequestPrefix != "" || filters.PersonalRequestID != "" || filters.RequestMatch != nil:
+		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params, filters)
 	case filters.UsageLogID != 0:
 		// The primary key matches at most one row, so page the same result we count.
 		logs, err = r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs "+whereClause, args...)

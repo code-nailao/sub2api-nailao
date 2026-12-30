@@ -97,7 +97,7 @@ func TestPersonalUsageAliasesAreOwnerScopedAndRedacted(t *testing.T) {
 		q      string
 		status int
 	}{
-		{"request_id=unavailable", 503}, {"request_id=over-broad", 400}, {"request_id=fixture&user_id=8&group_id=7&model=sample&page=2", 200},
+		{"request_id=over-broad", 400}, {"request_id=fixture&user_id=8&group_id=7&model=sample&page=2", 200},
 	} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage?"+tt.q, nil))
@@ -116,5 +116,17 @@ func TestPersonalUsageAliasesAreOwnerScopedAndRedacted(t *testing.T) {
 		require.Contains(t, rec.Body.String(), `"request_match":"gateway"`)
 		require.Contains(t, rec.Body.String(), "visible-label")
 	}
-	require.Equal(t, 3, calls)
+	repo.listRows[0].RequestID = "client:unavailable"
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage?request_id=unavailable", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"request_match_incomplete":true`)
+	require.Contains(t, rec.Body.String(), `"request_match":"client"`)
+	require.NotContains(t, rec.Body.String(), "private-")
+	require.NotContains(t, rec.Body.String(), "request_match_revision")
+	repo.listRows = nil
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage?request_id=unavailable", nil))
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Equal(t, 4, calls)
 }

@@ -40,14 +40,21 @@ func TestResolveUsageLogID(t *testing.T) {
  VALUES(1,'slow',true,1,1,'gateway-id','shared','client:shared','up-distinct',true,'completed',1),
  (2,'slow',true,1,2,'other-account','shared','client:shared','up-other',true,'completed',1),
  (3,'slow',true,2,1,'other-key','shared','client:shared','up-reused',true,'completed',1)`)
-	lookup("gateway-id", 1)
-	lookup("up-distinct", 1)
+	// A second gateway alias on a different account contradicts both
+	// observations, despite having the same key and billing request.
+	lookup("gateway-id", 0)
+	lookup("up-distinct", 0)
 	lookup("other-account", 0)
 	lookup("other-key", 0)
+	exec("DELETE FROM sources_timing_samples WHERE slot=2")
+	lookup("gateway-id", 1)
+	lookup("up-distinct", 1)
 	exec("UPDATE sources_timing_samples SET request_id='conflict' WHERE slot=1")
 	lookup("gateway-id", 0)
 	lookup("conflict", 0)
-	exec("UPDATE sources_timing_samples SET request_id='gateway-id' WHERE slot IN (1,2)")
+	exec("UPDATE sources_timing_samples SET request_id='gateway-id' WHERE slot=1")
+	exec(`INSERT INTO sources_timing_samples(slot,reason,slow,api_key_id,account_id,request_id,client_request_id,usage_request_id,upstream_request_id,stream,outcome,attempt_count)
+ VALUES(2,'slow',true,1,2,'gateway-id','shared','client:shared','up-other',true,'completed',1)`)
 	lookup("gateway-id", 0)
 	exec("DELETE FROM sources_timing_samples WHERE slot=2")
 	exec("UPDATE sources_timing_samples SET created_at=now()-interval '25 hours' WHERE slot=1")

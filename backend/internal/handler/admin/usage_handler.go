@@ -263,9 +263,13 @@ func (h *UsageHandler) list(c *gin.Context, resolve usagestats.RequestAliasResol
 		return
 	}
 
+	if filters.RequestMatch != nil && filters.RequestMatch.Incomplete && len(records) == 0 {
+		response.Error(c, http.StatusServiceUnavailable, "Request lookup unavailable")
+		return
+	}
 	data := response.NewPaginatedData(adminUsageLogResponses(c, records, filters), result.Total, page, pageSize)
 	data.TotalIsLowerBound = result.TotalIsLowerBound
-	response.Success(c, data)
+	response.Success(c, dto.UsageMatchPage{PaginatedData: data, RequestMatchState: filters.RequestMatch})
 }
 
 // Stats handles getting usage statistics with filters

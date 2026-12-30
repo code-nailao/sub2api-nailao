@@ -66,7 +66,7 @@ func appendUsagePrefix(conditions []string, args []any, prefix string) ([]string
 	return append(conditions, "("+strings.Join(ranges, " OR ")+")"), args
 }
 
-func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where string, args []any, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult, error) {
+func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where string, args []any, params pagination.PaginationParams, filters UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -81,15 +81,30 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 		return nil, nil, err
 	}
 	if len(ids) > maxMatches {
+		if filters.RequestLookup != "" && filters.RequestMatch != nil {
+			// Large administrative lookups retain their original fast paging.
+			// Without a bounded snapshot the client cannot safely export them.
+			filters.RequestMatch.Incomplete = true
+			return r.listUsageLogsWithFastPagination(ctx, "(SELECT * FROM usage_logs "+where+" OFFSET 0) AS matched", args, params)
+		}
 		return nil, nil, usagestats.ErrRequestTooBroad
 	}
 
+	filters.SealRequestMatches(ids)
 	page := paginationResultFromTotal(int64(len(ids)), params)
 	selected := paginateSlice(ids, params)
+	if filters.RequestLookup != "" && len(ids)-params.Offset() > params.Limit() {
+		page = paginationResultFromTotal(int64(params.Offset()+params.Limit()+1), params)
+		page.TotalIsLowerBound = true
+	}
 	if len(selected) == 0 {
 		return []service.UsageLog{}, page, nil
 	}
 	query = fmt.Sprintf("SELECT %s FROM usage_logs %s AND id = ANY($%d) ORDER BY %s", usageLogSelectColumns, where, len(args)+1, order)
 	logs, err := r.queryUsageLogs(ctx, query, append(args, pq.Array(selected))...)
+	if err == nil && filters.RequestMatch != nil && len(logs) != len(selected) {
+		filters.RequestMatch.Incomplete = true
+		filters.RequestMatch.Revision = ""
+	}
 	return logs, page, err
 }

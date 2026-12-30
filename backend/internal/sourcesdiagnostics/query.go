@@ -137,10 +137,16 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 		// Check just the selected scopes in one batch. Two records in a
 		// single source are enough for the renderer to reject that merge.
 		args = append(args, pq.Array(lookup.billingIDs), pq.Array(lookup.keys), pq.Array(lookup.accounts))
+		accountBinding := " AND account_id=wanted.account"
+		if r.usageLookup && src != usage {
+			// Check the full billing/key identity for contradictory final
+			// accounts, even when the second observation used another alias.
+			accountBinding = ""
+		}
 		sqlText = `SELECT row_to_json(x)
 FROM unnest($4::text[], $5::bigint[], $6::bigint[]) AS wanted(billing_id, key_id, account)
 CROSS JOIN LATERAL (SELECT ` + fields + where +
-			" AND api_key_id=wanted.key_id AND account_id=wanted.account LIMIT 2) x LIMIT $3"
+			" AND api_key_id=wanted.key_id" + accountBinding + " LIMIT 2) x LIMIT $3"
 	} else {
 		order := "created_at DESC,id DESC"
 		if arg != nil {

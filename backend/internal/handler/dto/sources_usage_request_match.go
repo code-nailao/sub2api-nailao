@@ -3,9 +3,15 @@ package dto
 import (
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 )
+
+type UsageMatchPage struct {
+	response.PaginatedData
+	*usagestats.RequestMatchState
+}
 
 // ApplyRequestMatch only runs on list DTOs. No alias value is returned, and
 // neither a protocol-looking prefix nor an arbitrary stored string is a source.

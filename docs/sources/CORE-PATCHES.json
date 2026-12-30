@@ -2608,8 +2608,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "sha256": "187b47e9e60edf984e2fbd45ace916f16c071588112e1a3daa6e523555dacfc5",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows."
+      "sha256": "2daf362e959d303ca4278495a0df3c32dfac611d0242f9940b90a2ded152b403",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows. Route verified lookups through the bounded candidate path."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_request_type_test.go",
@@ -16940,8 +16940,8 @@
         "admin_usage_diagnostic_lookup",
         "usage_request_aliases"
       ],
-      "sha256": "293533c808bfddb78ea5c03bf06467a34f2fae76297728cfc7f78c85ca30a059",
-      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering. Expands identifier matches in scope and loads only page labels and confirmed detail fields. Shares bounded row scanning and limits the usage lookup expansion to identity fields."
+      "sha256": "ba6417329826f4f37a0825b15c3bf3168bf0012a7de9238a009029db8adb5570",
+      "reason": "Combines legacy and partitioned timing history with indexed billing correlation, exact namespace matching and bounded signal filtering. Expands identifier matches in scope and loads only page labels and confirmed detail fields. Shares bounded row scanning and limits the usage lookup expansion to identity fields. Check contradictory accounts before accepting an observed alias."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/store.go",
@@ -18736,8 +18736,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections.",
-      "sha256": "2e4b1e66fc3d184b4d685c221a8b4ec05c63655dce1d24b1495f30f3501b12cd"
+      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections. Expose scoped lookup completeness and match revision to administrative clients.",
+      "sha256": "9829b0851e945f5006ad2fab0cf7830d7e420cf570dd594c3b0440b6f1dd3b76"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_postgres_test.go",
@@ -18746,8 +18746,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL.",
-      "sha256": "2dcd728e35de3e6c3732d7b36a59d14b2fe75d1144a6a403ce129945ebd15310"
+      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL.",
+      "sha256": "1047ff64b404577cfea8c189ae80fdf7ce8acc4dc932d32e995ca9a2b03d4bc4"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_test.go",
@@ -18765,8 +18765,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "reason": "Keeps verified alias row IDs and source labels internal to the existing admin and personal list filters.",
-      "sha256": "7cc594ea9de52b2b5286de96572a6edbb92b0e559ab6fc3513c1317f7eac293f"
+      "reason": "Keeps verified alias row IDs and source labels internal to the existing admin and personal list filters. Provide request-local match metadata without exposing the resolver inputs.",
+      "sha256": "ef6d601720d9b818503cb220350cb90569a90c5914eaf099e107414a7a112bcf"
     },
     {
       "path": "backend/internal/repository/usage_log_repo_lookup_test.go",
@@ -18790,8 +18790,8 @@
         "admin_usage_diagnostic_lookup",
         "usage_request_aliases"
       ],
-      "reason": "Resolves retained client, gateway and result IDs plus bounded attempt evidence to independently verified usage rows. Enforces owner, key, final account, retention, duplicate and conflict checks.",
-      "sha256": "70ae715ade22a77e608615415ebd17feeff8be52f86adbd49135eaa3a26421da"
+      "reason": "Resolves retained client, gateway and result IDs plus bounded attempt evidence to independently verified usage rows. Enforces owner, key, final account, retention, duplicate and conflict checks. Recheck account ambiguity after scoped expansion.",
+      "sha256": "e210320c32547c6896550b0168e9b702047e747773d3a4abe265317a18aea038"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/usage_lookup_integration_test.go",
@@ -18799,8 +18799,8 @@
         "admin_usage_diagnostic_lookup",
         "usage_request_aliases"
       ],
-      "reason": "Rejects ambiguous, expired, mismatched or missing billing references during reverse lookup. Checks conflict rejection, same-ID key and owner isolation, retry and result evidence, expiration, overflow and indexed probe bounds on synthetic PostgreSQL fixtures.",
-      "sha256": "501cc0abef8cd7b2da6ccdc55829344ddbf32d4527e435f36bd79ac02ed82d81"
+      "reason": "Rejects ambiguous, expired, mismatched or missing billing references during reverse lookup. Checks conflict rejection, same-ID key and owner isolation, retry and result evidence, expiration, overflow and indexed probe bounds on synthetic PostgreSQL fixtures. Reject aliases with competing final accounts even across gateway values.",
+      "sha256": "8be961d4a6ce28412ec5d6d16187d16c8748db0bde6907a9056ef3c48a15bc64"
     },
     {
       "path": "frontend/src/api/admin/usage.ts",
@@ -19771,8 +19771,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "sha256": "1a6168867b9f511d75b360020cb94515078b5a77560712b3be45a00d009a7845",
-      "reason": "Tests personal usage list ownership, response redaction, conflicting selectors and DST-aware prefix windows. Covers owner-bound aliases, preserved filters, invalid selectors, bounded failures and suppression of upstream data and credentials."
+      "sha256": "da12c3e1fcde3d07ae58bfae803c2dd24c7f875904fa0419f8724d080e693c57",
+      "reason": "Tests personal usage list ownership, response redaction, conflicting selectors and DST-aware prefix windows. Covers owner-bound aliases, preserved filters, invalid selectors, bounded failures and suppression of upstream data and credentials. Verify personal request lookup never disguises an unavailable source as an empty result."
     },
     {
       "path": "backend/internal/handler/usage_handler.go",
@@ -19780,8 +19780,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "sha256": "fcd0b4211c0c9e1a1582e0d6c625ef82cfd51552a4dfa87eeb4319b41086bb3d",
-      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows."
+      "sha256": "08979efc31c36fc9a8956cdae2920e02f39fbaa759d2e543aa57b4b8b99910f6",
+      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows. Preserve direct personal usage matches when diagnostic enrichment fails."
     },
     {
       "path": "backend/internal/pkg/usagestats/sources_request_filter.go",
@@ -19789,8 +19789,16 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "sha256": "0b3e821c42147e6ff6a11254f9327ca41644ed0e3d0a8a2f310ee57ee7c399cb",
-      "reason": "Validates personal and shared request selectors using the existing safe identifier grammar and a bounded calendar window. Rejects invalid lookup scope parameters, gates alias resolution by permissions and classifies bounded lookup errors without exposing internal details."
+      "sha256": "0fb500d4bd862caa3d248259b78ffced63925bd3fd684c288f9de42a9824b50c",
+      "reason": "Validates personal and shared request selectors using the existing safe identifier grammar and a bounded calendar window. Rejects invalid lookup scope parameters, gates alias resolution by permissions and classifies bounded lookup errors without exposing internal details. Bound optional enrichment and seal only the authorized ordered candidate set for exports."
+    },
+    {
+      "path": "backend/internal/pkg/usagestats/sources_request_revision_test.go",
+      "sha256": "54e0e8e4ff34611a81b4f673b2efd54b33bd9ca6115133d207c37dda7f1f4ddc",
+      "reason": "Verify scoped revision stability, alias changes and ordering.",
+      "features": [
+        "usage_request_aliases"
+      ]
     },
     {
       "path": "backend/internal/repository/sources_usage_request_filter.go",
@@ -19798,8 +19806,8 @@
         "usage_request_filter",
         "usage_request_aliases"
       ],
-      "sha256": "22622a3cf66be17d34f918a280af6319d21945a902d46b1f04d7c23b9208e4c9",
-      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access."
+      "sha256": "07d32dd54161234ea585953682b291849feeaec9db9d239584cc0b1a0b1e6a95",
+      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index.go",
@@ -21828,8 +21836,8 @@
       "features": [
         "usage_request_aliases"
       ],
-      "sha256": "2fe31b3147b07437e113d85d02faceb2c3a00a8d6e58a44b80849cd128745bfe",
-      "reason": "Projects an evidence-based request_match for list hits only, validates legacy IDs and removes key material from lookup DTOs."
+      "sha256": "f0b99b5412b517623f56317e1e7e734c166a9b7453dcb727553af882bce9dd8b",
+      "reason": "Projects an evidence-based request_match for list hits only, validates legacy IDs and removes key material from lookup DTOs. Carry optional paging evidence alongside the standard page shape."
     },
     {
       "path": "backend/internal/handler/dto/sources_usage_request_match_test.go",
