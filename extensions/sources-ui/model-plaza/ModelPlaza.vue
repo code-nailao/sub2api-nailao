@@ -6,6 +6,8 @@
       :groups="groups"
       :platform="selectedPlatform"
       :group-id="selectedGroupId"
+      :capabilities="hubCapabilities"
+      :capability="selectedCapability"
       :search="searchQuery"
       :model-count="filteredRows.length"
       :total-models="allRows.length"
@@ -20,6 +22,7 @@
       :recommendation-label="recommendationSettings.label"
       @update:platform="onPlatformChange"
       @update:group-id="onGroupChange"
+      @update:capability="selectedCapability = $event"
       @update:search="searchQuery = $event"
       @update:scope="selectedScope = $event"
       @update:show-official="showOfficial = $event"
@@ -37,7 +40,7 @@
       </template>
     </PlazaToolbar>
 
-    <!-- 按平台分节的模型清单：一个模型只出现一次 -->
+    <!-- 普通报价按模型合并，按实费结算的模型保留分组与能力。 -->
     <PlazaResults
       v-if="visibleSections.length > 0"
       :sections="visibleSections"
@@ -81,8 +84,8 @@ import PlazaToolPricing from './PlazaToolPricing.vue'
 import PlazaResults from './PlazaResults.vue'
 import { buildPlazaToolRows, filterPlazaToolRows, type PlazaToolNames, type PlazaToolRow } from './plazaTools'
 import {
-  buildPlazaRows, CN_SEGMENT, createDomesticMatcher, groupSegment, isDomesticSection,
-  rowSegment, sortPlatforms, type PlazaRow
+  buildPlazaRows, CN_SEGMENT, HUB_SEGMENT, createDomesticMatcher, groupSegment, isDomesticSection,
+  publishedHubModels, rowSegment, sortPlatforms, type PlazaRow
 } from './plazaDisplay'
 import { defaultPlatformLabel } from './platformLabel'
 import { translatePlazaTable, type PlazaTranslate } from './tableMessages'
@@ -103,6 +106,7 @@ const t: PlazaTranslate = (key, values) => (props.translate ?? translatePlazaTab
 const toolbar = ref<InstanceType<typeof PlazaToolbar> | null>(null)
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
+const selectedCapability = ref('all')
 const searchQuery = ref('')
 const selectedScope = ref<RecommendationScope>(props.initialScope)
 const showOfficial = ref(true)
@@ -113,8 +117,12 @@ const recommendationSettings = computed(() => readRecommendationSettings(
   props.publicSettings,
   t('keys.groupScope.recommendedDefault')
 ))
+// An empty dedicated catalog must not hide other groups on the recommended homepage.
+const catalogGroups = computed(() => (props.response?.groups ?? []).filter(group =>
+  !group.model_hub || publishedHubModels(group).length > 0
+))
 const recommendation = computed(() => resolveRecommendationScope(
-  props.response?.groups ?? [], recommendationSettings.value.ids, selectedScope.value
+  catalogGroups.value, recommendationSettings.value.ids, selectedScope.value
 ))
 const groups = computed(() => recommendation.value.groups)
 const isAllGroups = computed(() => selectedGroupId.value === 'all')
@@ -126,13 +134,13 @@ const selectedGroup = computed<ModelPlazaGroup | null>(() =>
 const isDomestic = computed(() => createDomesticMatcher(props.response?.cn_prefixes))
 
 /** 完整导出只用已授权的原始响应，不受推荐范围、搜索或分组筛选影响。 */
-const exportRows = computed(() => buildPlazaRows(props.response?.groups ?? [], 'all'))
-const exportToolRows = computed(() => buildPlazaToolRows(props.response?.groups ?? []))
+const exportRows = computed(() => buildPlazaRows(catalogGroups.value, 'all'))
+const exportToolRows = computed(() => buildPlazaToolRows(catalogGroups.value))
 
 /** 当前推荐范围内未按平台、搜索过滤的行：用于界面计数。 */
-const allRows = computed(() => groups.value === props.response?.groups
+const allRows = computed(() => groups.value === catalogGroups.value
   ? exportRows.value : buildPlazaRows(groups.value, 'all'))
-const allToolRows = computed(() => groups.value === props.response?.groups
+const allToolRows = computed(() => groups.value === catalogGroups.value
   ? exportToolRows.value : buildPlazaToolRows(groups.value))
 const toolNames = computed<PlazaToolNames>(() => ({
   search: t('modelPlaza.tools.names.search'),
@@ -176,14 +184,27 @@ const platformTabs = computed(() => {
 /** 选定分组时只保留该分组的模型。 */
 const rows = computed(() => isAllGroups.value ? allRows.value : buildPlazaRows(groups.value, selectedGroupId.value))
 
+const hubCapabilities = computed(() => {
+  if (selectedPlatform.value !== HUB_SEGMENT && !selectedGroup.value?.model_hub && !groups.value.every(group => group.model_hub)) return []
+  const capabilities = new Set(rows.value.flatMap(row => row.primary.hub ? [row.primary.hub.capability] : []))
+  return capabilities.size > 1 ? [...capabilities] : []
+})
+
+watch(hubCapabilities, options => {
+  if (!options.includes(selectedCapability.value)) selectedCapability.value = 'all'
+})
+
 const filteredRows = computed(() => {
   let list = rows.value
   if (selectedPlatform.value !== 'all') {
     list = list.filter((row) => rowSegment(row, isDomestic.value) === selectedPlatform.value)
   }
+  if (selectedCapability.value !== 'all') {
+    list = list.filter(row => row.primary.hub?.capability === selectedCapability.value)
+  }
   const q = searchQuery.value.trim().toLowerCase()
   if (q) {
-    list = list.filter((row) => row.name.toLowerCase().includes(q))
+    list = list.filter((row) => row.name.toLowerCase().includes(q) || row.primary.hub?.name?.toLowerCase().includes(q))
   }
   return list
 })
@@ -227,6 +248,7 @@ function sectionNote(rows: PlazaRow[]): string {
 
 /** 国模集合单独命名，其余用平台显示名。 */
 function segmentLabel(segment: string): string {
+  if (segment === HUB_SEGMENT) return t('modelPlaza.hub.category')
   return segment === CN_SEGMENT ? t('modelPlaza.segments.cn') : (props.platformLabel ?? defaultPlatformLabel)(segment)
 }
 

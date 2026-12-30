@@ -224,6 +224,9 @@ func (s *adminServiceImpl) DuplicateGroup(ctx context.Context, id int64, actorSc
 	if existing != nil {
 		return existing, nil
 	}
+	if isHubGroup(id) {
+		return nil, errHubDedicated
+	}
 
 	source, err := s.groupRepo.GetByID(ctx, id)
 	if err != nil {

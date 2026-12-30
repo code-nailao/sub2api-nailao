@@ -253,8 +253,49 @@ func TestWalletQueryCredentialBodiesAreOmittedFromAudit(t *testing.T) {
 	}
 }
 
+func TestModelHubAdminAuditOmitsPrivateInput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &auditCaptureRepository{}
+	audit := service.NewAuditLogService(repo, nil)
+	audit.Start()
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(audit)))
+	const route = "/api/v1/admin/model-hub/review/:id"
+	router.POST(route, func(c *gin.Context) {
+		if c.Param("id") == "rejected" {
+			c.AbortWithStatus(http.StatusConflict)
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+	for _, id := range []string{"accepted", "rejected"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/model-hub/review/"+id+"?reason=private",
+			bytes.NewBufferString(`{"action":"bind","upstream_id":"private-reference","reason":"private-note"}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	audit.Stop()
+
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	require.Len(t, repo.logs, 2)
+	var statuses []int
+	for _, entry := range repo.logs {
+		require.Equal(t, route, entry.Path)
+		require.Equal(t, "<private console body omitted>", entry.RequestBody)
+		require.NotContains(t, entry.Extra, "query")
+		statuses = append(statuses, entry.StatusCode)
+	}
+	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, statuses)
+}
+
 func TestPrivateConsolePayload(t *testing.T) {
 	for path, want := range map[string]bool{
+		"/api/v1/admin/model-hub/groups/:id":      true,
+		"/api/v1/admin/model-hub/groups/:id/sync": true,
+		"/api/v1/admin/model-hub/review/:id":      true,
+		"/api/v1/admin/model-hub-other":           false,
+
 		"/api/v1/invoices/headers/:id": true, "/api/v1/admin/invoices/credits": true,
 		"/api/v1/tickets": true, "/api/v1/admin/tickets/:id/messages": true,
 		"/api/v1/admin/tickets-configuration": false, "/api/v1/admin/orders": false,
