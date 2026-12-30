@@ -21962,7 +21962,7 @@
         "sources_model_hub"
       ],
       "reason": "Exercise pending-task protections against concurrent key and account changes and check settlement after key revocation in PostgreSQL.",
-      "sha256": "fc262da6b85b12488e07c912f6aa85eacec598a91b15faade47dd49fd0dff0c3"
+      "sha256": "6d1de640f49602c6899b79e3288d85cdefac8157f13884072a3e35775ffa7562"
     },
     {
       "path": "backend/internal/repository/sources_model_hub_integration_test.go",
@@ -21970,7 +21970,7 @@
         "sources_model_hub"
       ],
       "reason": "Exercise concurrent holds, catalog locks, identity checks, task recovery and atomic settlement or release against native balances, quotas and usage evidence in PostgreSQL.",
-      "sha256": "87ebdc6cda7da24a700a7412d8be6236a088870cd731c7ed129b5989847a3fbf"
+      "sha256": "2ad47e11609a76d533bb8396d353177fca3bfb42a26e7795145f3a972d5a7be5"
     },
     {
       "path": "backend/internal/repository/sources_model_hub_reserve.go",

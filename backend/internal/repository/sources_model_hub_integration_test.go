@@ -12,29 +12,88 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
 type hubLedgerFixture struct {
 	service.HubLedger
 	base service.HubTask
+	rows *hubFixtureRows
+}
+
+// HubReserve and HubFinish commit their own transactions. Track the exact
+// synthetic owners, including auxiliary candidates created by a subtest.
+type hubFixtureRows struct {
+	users, groups, accounts pq.Int64Array
+	originalKeyHash         string
+}
+
+func (f *hubFixtureRows) cleanup(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tx, err := integrationDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	// Revocation can replace the stored key. The DELETE trigger also
+	// invalidates the final key, so remove both hashes after deleting it.
+	var keys pq.Int64Array
+	var hashes pq.StringArray
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT ARRAY(SELECT id FROM api_keys WHERE user_id=ANY($1)),
+        ARRAY(SELECT encode(sha256(convert_to(key,'UTF8')),'hex') FROM api_keys WHERE user_id=ANY($1))`, f.users).Scan(&keys, &hashes))
+	hashes = append(hashes, f.originalKeyHash)
+	remove := func(query string, args ...any) {
+		t.Helper()
+		_, err := tx.ExecContext(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	remove(`DELETE FROM sources_usage_evidence WHERE event_id IN
+        (SELECT sha256(convert_to(api_key_id::text || ':model-hub:' || id,'UTF8'))
+         FROM sources_model_hub_tasks WHERE group_id=ANY($1))`, f.groups)
+	remove(`DELETE FROM sources_model_hub_review_events WHERE task_id IN
+        (SELECT id FROM sources_model_hub_tasks WHERE group_id=ANY($1))`, f.groups)
+	remove("DELETE FROM sources_model_hub_tasks WHERE group_id=ANY($1)", f.groups)
+	remove("DELETE FROM sources_model_hub_catalog WHERE group_id=ANY($1)", f.groups)
+	remove("DELETE FROM sources_model_hub_bindings WHERE group_id=ANY($1)", f.groups)
+	remove("DELETE FROM usage_logs WHERE api_key_id=ANY($1)", keys)
+	remove("DELETE FROM usage_billing_dedup WHERE api_key_id=ANY($1)", keys)
+	remove("DELETE FROM usage_billing_dedup_archive WHERE api_key_id=ANY($1)", keys)
+	remove("DELETE FROM usage_group_daily_rollups WHERE group_id=ANY($1)", f.groups)
+	remove("DELETE FROM api_keys WHERE user_id=ANY($1)", f.users)
+	remove("DELETE FROM users WHERE id=ANY($1)", f.users)
+	remove("DELETE FROM accounts WHERE id=ANY($1)", f.accounts)
+	remove("DELETE FROM groups WHERE id=ANY($1)", f.groups)
+	// Bulk updates leave the scalar identifiers NULL and use a JSON array.
+	remove(`DELETE FROM scheduler_outbox WHERE account_id=ANY($1) OR group_id=ANY($2)
+        OR (event_type=$3 AND account_id IS NULL AND group_id IS NULL
+            AND payload->'account_ids'=jsonb_build_array(($1::bigint[])[1]))`,
+		f.accounts, f.groups, service.SchedulerOutboxEventAccountBulkChanged)
+	remove("DELETE FROM auth_cache_invalidation_outbox WHERE cache_key=ANY($1)", hashes)
+	require.NoError(t, tx.Commit())
 }
 
 func newHubLedgerFixture(t *testing.T) hubLedgerFixture {
 	t.Helper()
 	c := testEntClient(t)
+	rows := &hubFixtureRows{}
+	t.Cleanup(func() { rows.cleanup(t) })
 	group := mustCreateGroup(t, c, &service.Group{
 		Name: uuid.NewString(), Platform: service.PlatformOpenAI, RateMultiplier: 2,
 	})
+	rows.groups = append(rows.groups, group.ID)
 	user := mustCreateUser(t, c, &service.User{Balance: 20, Concurrency: 4})
+	rows.users = append(rows.users, user.ID)
 	key := mustCreateApiKey(t, c, &service.APIKey{
 		UserID: user.ID, GroupID: &group.ID, Quota: 20, RateLimit5h: 20, RateLimit1d: 20, RateLimit7d: 20,
 	})
+	rows.originalKeyHash = service.HashUsageRequestPayload([]byte(key.Key))
 	account := mustCreateAccount(t, c, &service.Account{
 		Name: uuid.NewString(), Type: service.AccountTypeAPIKey, Platform: group.Platform, Concurrency: 4,
 		Credentials: map[string]any{"base_url": "https://fixture.invalid/api/v1", "api_key": uuid.NewString()},
 		Extra:       map[string]any{"quota_limit": 20, "quota_daily_limit": 20, "quota_weekly_limit": 20},
 	})
+	rows.accounts = append(rows.accounts, account.ID)
 	_, err := c.AccountGroup.Create().SetAccountID(account.ID).SetGroupID(group.ID).Save(t.Context())
 	require.NoError(t, err)
 	_, err = integrationDB.ExecContext(t.Context(), "INSERT INTO sources_model_hub_bindings(group_id,account_ids) VALUES ($1,ARRAY[$2::bigint])", group.ID, account.ID)
@@ -48,20 +107,10 @@ func newHubLedgerFixture(t *testing.T) hubLedgerFixture {
             {"id":"fixture-text","capability":"text","enabled":true,"verified":true,"available":true,"max_cost":"2","params":{"stream":true}}
         ]')`, group.ID, digest)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		for _, query := range []string{
-			"DELETE FROM sources_model_hub_catalog WHERE group_id=$1",
-			"DELETE FROM sources_model_hub_review_events WHERE task_id IN (SELECT id FROM sources_model_hub_tasks WHERE group_id=$1)",
-			"DELETE FROM sources_model_hub_tasks WHERE group_id=$1",
-			"DELETE FROM sources_model_hub_bindings WHERE group_id=$1",
-		} {
-			_, err := integrationDB.Exec(query, group.ID)
-			require.NoError(t, err)
-		}
-	})
 	hold, err := service.HubHold("2", group.RateMultiplier)
 	require.NoError(t, err)
 	return hubLedgerFixture{
+		rows:      rows,
 		HubLedger: NewUsageBillingRepository(c, integrationDB).(service.HubLedger),
 		base: service.HubTask{
 			CatalogRevision: 1, CatalogDigest: digest,
@@ -175,6 +224,7 @@ func TestSourcesModelHubReserveConcurrentLimits(t *testing.T) {
 				tasks[1].UserID, tasks[1].KeyID, tasks[1].UserConcurrency = id, key.ID, f.base.UserConcurrency
 			case "account":
 				other := mustCreateUser(t, testEntClient(t), &service.User{Balance: 20, Concurrency: f.base.UserConcurrency})
+				f.rows.users = append(f.rows.users, other.ID)
 				key := mustCreateApiKey(t, testEntClient(t), &service.APIKey{UserID: other.ID, GroupID: &f.base.GroupID})
 				tasks[1].UserID, tasks[1].KeyID = other.ID, key.ID
 			}
@@ -625,6 +675,7 @@ func TestSourcesModelHubCatalogPeerRotation(t *testing.T) {
 		Name: uuid.NewString(), Type: service.AccountTypeAPIKey, Platform: service.PlatformOpenAI,
 		Credentials: map[string]any{"base_url": "https://fixture.invalid/api/v1", "api_key": uuid.NewString()},
 	})
+	f.rows.accounts = append(f.rows.accounts, peer.ID)
 	_, err := testEntClient(t).AccountGroup.Create().SetAccountID(peer.ID).SetGroupID(draft.GroupID).Save(ctx)
 	require.NoError(t, err)
 	draft.CatalogDigest = service.HubBindingDigest([]string{service.HubAccountRef(peer), draft.AccountRef})

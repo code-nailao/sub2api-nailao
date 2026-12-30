@@ -24,9 +24,12 @@ func TestSourcesModelHubPendingIdentityGuards(t *testing.T) {
 	account, err := accounts.GetByID(ctx, f.base.AccountID)
 	require.NoError(t, err)
 	other := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString(), Platform: account.Platform, Type: account.Type})
+	f.rows.accounts = append(f.rows.accounts, other.ID)
 	second := mustCreateApiKey(t, client, &service.APIKey{UserID: f.base.UserID, GroupID: &f.base.GroupID})
 	next := routeTestGroup(t, client, uuid.NewString())
+	f.rows.groups = append(f.rows.groups, next)
 	backup := routeTestGroup(t, client, uuid.NewString())
+	f.rows.groups = append(f.rows.groups, backup)
 	move := *key
 	move.GroupID = &next
 	unbind := *key
