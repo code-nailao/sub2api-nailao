@@ -1,0 +1,245 @@
+//go:build unit
+
+package service
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSourcesResponsesStreamFrameClassification(t *testing.T) {
+	const kind = "response.output_text.delta"
+	for _, tc := range []struct {
+		name, header, data string
+		plain              bool
+	}{
+		{"text", kind, `{"delta":"示例","type":"response.output_text.delta","response_id":"resp_a","content_index":0,"output_index":1,"sequence_number":3,"logprobs":[],"obfuscation":"x"}`, true},
+		{"empty", "", `{"type":"response.output_text.delta","delta":""}`, true},
+		{"escaped", "", `{"type":"response.output_text.delta","delta":"a\n\"b\"\\c"}`, true},
+		{"reasoning", "", `{"type":"response.reasoning_summary_text.delta","delta":"x","summary_index":1}`, true},
+		{"nested text", kind, `{"type":"response.output_text.delta","delta":"}{\"usage\":1}"}`, true},
+		{"header only", kind, `{"delta":"x"}`, false},
+		{"conflicting header", "response.failed", `{"type":"response.output_text.delta","delta":"x"}`, false},
+		{"duplicate", "", `{"type":"response.output_text.delta","delta":"x","delta":"y"}`, false},
+		{"identity", "", `{"type":"response.output_text.delta","delta":"x","response_id":"resp_a","response_id":"resp_b"}`, false},
+		{"escaped key", "", `{"type":"response.output_text.delta","delta":"x","u\u0073age":{}}`, false},
+		{"surrogate", "", `{"type":"response.output_text.delta","delta":"\udfff"}`, false},
+		{"type mismatch", "", `{"type":"response.output_text.delta","delta":null}`, false},
+		{"index overflow", "", `{"type":"response.output_text.delta","delta":"x","output_index":9223372036854775808}`, false},
+		{"tool", "", `{"type":"response.function_call_arguments.delta","delta":"x"}`, false},
+		{"truncated", "", `{"type":"response.output_text.delta","delta":"x"`, false},
+		{"concatenated", "", `{"type":"response.output_text.delta","delta":"x"}{"type":"response.failed"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event, delta, plain := responsesStreamData(tc.data, tc.header)
+			require.Equal(t, tc.plain, plain)
+			require.Equal(t, effectiveOpenAISSEEventType([]byte(tc.data), tc.header), event)
+			if plain {
+				var decoded apicompat.ResponsesStreamEvent
+				require.NoError(t, json.Unmarshal([]byte(tc.data), &decoded))
+				require.Equal(t, decoded.Delta, delta)
+				require.Equal(t, delta != "", openAIStreamDataStartsClientOutput(tc.data, event))
+				require.Equal(t, delta != "", openAIStreamDataStartsVisibleOutput(tc.data, event))
+			}
+		})
+	}
+	for _, name := range []string{"data", "error", "usage", "response", "status", "model", "service_tier", "tool_calls", "unknown"} {
+		_, _, plain := responsesStreamData(`{"type":"response.output_text.delta","delta":"a","`+name+`":{}}`, "")
+		require.False(t, plain, name)
+	}
+}
+
+func TestSourcesResponsesStreamFrameObservers(t *testing.T) {
+	const data = `{"type":"response.output_text.delta","delta":"x"}`
+	event, _, plain := responsesStreamData(data, "")
+	observer := &upstreamResponseModelObserver{team: &teamRequest{}}
+	observer.observeResponsesStream(data, event, plain)
+	require.True(t, observer.team.visibleOutput)
+	observer.team = nil
+	observer.observeResponsesStream(`{"type":"response.created","response":{"mo\u0064el":"first"}}`, "response.created", false)
+	require.Equal(t, "first", observer.Model())
+
+	// A key that survives a frame must not retain mutable transport bytes.
+	payload := []byte(`{"type":"response.output_item.done","item":{"type":"web_search_call","id":"item_a"}}`)
+	count, keys := countGrokNativeSearchCallsInSSEDataWithKeys(payload)
+	require.Equal(t, 1, count)
+	clear(payload)
+	require.Equal(t, []string{"item_a"}, keys)
+	require.True(t, responsesStreamMayHaveImage(`{"data":[{"b64_js\u006fn":"YQ=="}]}`))
+}
+
+type responsesFrameSink struct {
+	*httptest.ResponseRecorder
+	start time.Time
+	first time.Duration
+	cut   int
+}
+
+func (w *responsesFrameSink) Flush() {
+	w.ResponseRecorder.Flush()
+	if w.cut == 0 && bytes.Contains(w.Body.Bytes(), []byte(`"delta":"first"`)) && bytes.HasSuffix(w.Body.Bytes(), []byte("\n\n")) {
+		w.first = time.Since(w.start)
+		w.cut = w.Body.Len()
+	}
+}
+
+func responsesFrameFixture(n int, tool bool) string {
+	var wire, text strings.Builder
+	wire.WriteString("event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"first"}` + "\n\n")
+	text.WriteString("first")
+	for i := 0; i < n; i++ {
+		piece := fmt.Sprintf("片段-%d ", i)
+		fmt.Fprintf(&wire, "event: response.output_text.delta\n"+`data: {"type":"response.output_text.delta","item_id":"msg_a","output_index":0,"content_index":0,"delta":"%s","sequence_number":%d}`+"\n\n", piece, i+1)
+		text.WriteString(piece)
+	}
+	output := `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + text.String() + `"}]}`
+	if tool {
+		const call = `{"type":"function_call","name":"sample","call_id":"call_a","arguments":"{}","status":"completed"}`
+		wire.WriteString(`data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"sample","call_id":"call_a"}}` + "\n\n")
+		wire.WriteString(`data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}` + "\n\n")
+		wire.WriteString(`data: {"type":"response.output_item.done","output_index":1,"item":` + call + "}\n\n")
+		output += "," + call
+	}
+	wire.WriteString(`data: {"type":"response.completed","response":{"id":"resp_a","created_at":1,"status":"completed","output":[` + output + `],"usage":{"input_tokens":7,"output_tokens":5}}}` + "\n\n")
+	return wire.String()
+}
+
+// Exercise the same service boundary with and without the reader goroutine.
+// A long stream crosses both scanner and short-line storage boundaries.
+func runResponsesFrameFixture(tb testing.TB, mode, wire string) time.Duration {
+	tb.Helper()
+	svc := newOpenAIImageGenerationControlTestService(nil)
+	if mode == "async" {
+		svc.cfg.Gateway.StreamDataIntervalTimeout = 30
+	}
+	account := newOpenAIImageGenerationControlTestAccount()
+	w := &responsesFrameSink{ResponseRecorder: httptest.NewRecorder()}
+	w.Body.Grow(len(wire))
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	resp := &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+		Body: io.NopCloser(strings.NewReader(wire)),
+	}
+	var usage *OpenAIUsage
+	var first *int
+	var id string
+	w.start = time.Now()
+	if mode == "pass" {
+		r, err := svc.handleStreamingResponsePassthrough(tb.Context(), resp, c, account, w.start, "model", "model")
+		if err != nil || r == nil {
+			tb.Fatal("unexpected passthrough error")
+		}
+		usage, first, id = r.usage, r.firstTokenMs, r.responseID
+	} else {
+		r, err := svc.handleStreamingResponse(tb.Context(), resp, c, account, w.start, "model", "model")
+		if err != nil || r == nil {
+			tb.Fatal("unexpected streaming error")
+		}
+		usage, first, id = r.usage, r.firstTokenMs, r.responseID
+	}
+	if usage == nil || usage.InputTokens != 7 || usage.OutputTokens != 5 || id != "resp_a" ||
+		first == nil || w.cut == 0 || w.cut > strings.Index(wire, "response.completed") ||
+		w.Code != http.StatusOK || string(w.Body.Bytes()) != wire {
+		tb.Fatal("stream output, first flush, identity or token mismatch")
+	}
+	return w.first
+}
+
+func TestSourcesResponsesStreamFrameDelivery(t *testing.T) {
+	for _, mode := range []string{"sync", "async", "pass"} {
+		t.Run(mode, func(t *testing.T) {
+			runResponsesFrameFixture(t, mode, responsesFrameFixture(1024, true))
+		})
+	}
+}
+
+func TestSourcesResponsesStreamFrameExtensions(t *testing.T) {
+	const start = `data: {"type":"response.output_text.delta","delta":"mapped"}` + "\n\n"
+	const usage = `data: {"type":"response.output_text.delta","model":"mapped","delta":"x","data":[{"b64_json":"YQ=="}],"usage":{"input_tokens":7,"output_tokens":2}}` + "\n\n"
+	const item = `{"type":"web_search_call","id":"item_a","status":"completed"}`
+	const tool = `data: {"type":"response.output_item.done","item":` + item + "}\n\n"
+	const success = `data: {"type":"response.completed","response":{"id":"resp_a","created_at":1,"model":"other","status":"completed","output":[` + item + `],"usage":{"input_tokens":0,"output_tokens":0}}}` + "\n\n"
+	const failure = `data: {"type":"response.failed","response":{"status":"failed","error":{"code":"upstream_error","message":"synthetic failure"}}}` + "\n\n"
+	for _, mode := range []string{"sync", "async", "pass"} {
+		for _, tc := range []struct {
+			name, terminal string
+		}{{"success", success}, {"failed", failure}, {"truncated", `data: {"type":"response.compl`}} {
+			t.Run(mode+"/"+tc.name, func(t *testing.T) {
+				svc := newOpenAIImageGenerationControlTestService(nil)
+				if mode == "async" {
+					svc.cfg.Gateway.StreamDataIntervalTimeout = 30
+				}
+				c, w := newOpenAIImageGenerationControlTestContext(true, "synthetic")
+				account := newOpenAIImageGenerationControlTestAccount()
+				resp := &http.Response{
+					StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+					Body: io.NopCloser(strings.NewReader(start + usage + tool + tc.terminal)),
+				}
+				var err error
+				var observed *OpenAIUsage
+				var images int
+				if mode == "pass" {
+					var r *openaiStreamingResultPassthrough
+					r, err = svc.handleStreamingResponsePassthrough(t.Context(), resp, c, account, time.Now(), "client", "mapped")
+					require.NotNil(t, r)
+					observed, images = r.usage, r.imageCount
+				} else {
+					var r *openaiStreamingResult
+					r, err = svc.handleStreamingResponse(t.Context(), resp, c, account, time.Now(), "client", "mapped")
+					require.NotNil(t, r)
+					require.Equal(t, 1, r.searchCount)
+					observed, images = r.usage, r.imageCount
+				}
+				if tc.name == "success" {
+					require.NoError(t, err)
+					require.True(t, observedUpstreamResponseModelConflict(c))
+					require.Equal(t, "other", observedUpstreamResponseModel(c))
+				} else {
+					require.Error(t, err)
+					var retry *UpstreamFailoverError
+					require.NotErrorAs(t, err, &retry)
+				}
+				require.Equal(t, 7, observed.InputTokens)
+				require.Equal(t, 2, observed.OutputTokens)
+				require.Equal(t, 1, images)
+				require.Contains(t, w.Body.String(), `"model":"client"`)
+				require.Contains(t, w.Body.String(), `"delta":"mapped"`)
+			})
+		}
+	}
+}
+
+func BenchmarkSourcesResponsesStreamFrame(b *testing.B) {
+	for _, mode := range []string{"sync", "async", "pass"} {
+		for _, tc := range []struct {
+			name string
+			n    int
+			tool bool
+		}{{"short", 8, false}, {"long", 256, false}, {"tool", 64, true}} {
+			b.Run(mode+"/"+tc.name, func(b *testing.B) {
+				wire := responsesFrameFixture(tc.n, tc.tool)
+				var first time.Duration
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					first += runResponsesFrameFixture(b, mode, wire)
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(first.Nanoseconds())/float64(b.N), "first-ns/op")
+				b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "responses/s")
+			})
+		}
+	}
+}

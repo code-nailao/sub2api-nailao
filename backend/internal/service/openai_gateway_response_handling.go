@@ -651,9 +651,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// The scanner's Text gives this line its own immutable storage.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
-			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			eventType, delta, plain := responsesStreamData(data, pendingSSEEventType)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
+				plain = false
 				eventType = "response.failed"
 				data = string(dataBytes)
 				line = "data: " + data
@@ -679,7 +680,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
 				suppressCurrentEvent = true
 			}
-			observer.ObserveOpenAI(dataBytes, eventType)
+			observer.observeResponsesStream(data, eventType, plain)
 			// 初始上游 data 的 type 只解析一次：原始值保持终止事件的精确匹配，规范化值供后续分支复用。
 			if openAIStreamEventIsTerminalWithType(data, eventType) {
 				sawTerminalEvent = true
@@ -809,69 +810,85 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				failedRequestScoped = isOpenAIStreamDeterministicClientError(dataBytes, failedMessage)
 				terminalFailurePending = !codexFailureTerminal || eventType == "response.failed"
 			}
-			if normalizedData, normalized := normalizeCompletedImageGenerationStatus(dataBytes); normalized {
-				dataBytes = normalizedData
-				data = string(normalizedData)
-				line = "data: " + data
-			}
-			imageCounter.AddSSEData(dataBytes)
-			searchCounter += countGrokNativeSearchCallsInSSEDataDedup(dataBytes, streamSearchSeen)
-			searchCounter = grokSearchCountWithTerminalUsage(searchCounter, dataBytes)
-
-			// Correct Codex tool calls if needed (apply_patch -> edit, etc.)
-			if correctedData, corrected := s.toolCorrector.CorrectToolCallsInSSEBytes(dataBytes); corrected {
-				dataBytes = correctedData
-				data = string(correctedData)
-				line = "data: " + data
-				eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
-			}
-			if imageOutput, ok := extractImageGenerationOutputFromSSEData(dataBytes, streamSeenImages); ok {
-				streamImageOutputs = append(streamImageOutputs, imageOutput)
-			}
-			streamDoneItems.Observe(dataBytes)
-			if responsesStreamEventMayContributeToOutput(eventType) {
-				var streamEvent apicompat.ResponsesStreamEvent
-				if err := json.Unmarshal(dataBytes, &streamEvent); err == nil {
-					streamOutputAccumulator.ProcessEvent(&streamEvent)
+			if plain {
+				streamOutputAccumulator.ProcessEvent(&apicompat.ResponsesStreamEvent{Type: eventType, Delta: delta})
+			} else {
+				if responsesStreamMayHaveImage(data) {
+					if normalizedData, normalized := normalizeCompletedImageGenerationStatus(dataBytes); normalized {
+						dataBytes = normalizedData
+						data = string(normalizedData)
+						line = "data: " + data
+					}
+					imageCounter.AddSSEData(dataBytes)
 				}
-			}
-			if normalizedData, normalized := normalizeResponsesStreamingTerminalOutput(dataBytes, streamOutputAccumulator, streamDoneItems, streamImageOutputs); normalized {
-				dataBytes = normalizedData
-				data = string(normalizedData)
-				line = "data: " + data
-				eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
-			}
-			restoredData, restoreErr := restoreGrokResponsesClientToolPayload(c, dataBytes)
-			if restoreErr != nil {
-				streamEarlyErr = fmt.Errorf("restore Grok Responses client tool response: %w", restoreErr)
-				return
-			}
-			restoredData, restoreErr = restoreOpenAIResponsesNamespacePayload(c, restoredData)
-			if restoreErr != nil {
-				streamEarlyErr = fmt.Errorf("restore OpenAI namespace response: %w", restoreErr)
-				return
-			}
-			restoredData = restoreCodexToolNamesFromSSEContext(c, restoredData, eventType)
-			restoredData = restoreOpenAIResponsesInstructionsEchoInEvent(c, restoredData)
-			if !bytes.Equal(restoredData, dataBytes) {
-				dataBytes = restoredData
-				data = string(restoredData)
-				line = "data: " + data
-				eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
-			}
-			if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(
-				dataBytes,
-				eventType,
-				openAIStreamClientOutputStarted(c, clientOutputStarted),
-			); sanitized {
-				dataBytes = sanitizedData
-				data = string(sanitizedData)
-				line = "data: " + data
-			}
-			if stampedData, stamped := createdAtStamper.Stamp(dataBytes, eventType); stamped {
-				dataBytes = stampedData
-				data = string(stampedData)
-				line = "data: " + data
+				searchCounter += countGrokNativeSearchCallsInSSEDataDedup(dataBytes, streamSearchSeen)
+				if sourcesResponsesCompletion(eventType) || eventType == "response.incomplete" {
+					searchCounter = grokSearchCountWithTerminalUsage(searchCounter, dataBytes)
+				}
+
+				// Correct Codex tool calls if needed (apply_patch -> edit, etc.)
+				if correctedData, corrected := s.toolCorrector.CorrectToolCallsInSSEBytes(dataBytes); corrected {
+					dataBytes = correctedData
+					data = string(correctedData)
+					line = "data: " + data
+					eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
+				}
+				if eventType == "response.output_item.done" {
+					if responsesStreamMayHaveImage(data) {
+						if imageOutput, ok := extractImageGenerationOutputFromSSEData(dataBytes, streamSeenImages); ok {
+							streamImageOutputs = append(streamImageOutputs, imageOutput)
+						}
+					}
+					streamDoneItems.Observe(dataBytes)
+				}
+				if responsesStreamEventMayContributeToOutput(eventType) {
+					var streamEvent apicompat.ResponsesStreamEvent
+					if err := json.Unmarshal(dataBytes, &streamEvent); err == nil {
+						streamOutputAccumulator.ProcessEvent(&streamEvent)
+					}
+				}
+				if openAIStreamEventTypeIsTerminal(eventType) {
+					if normalizedData, normalized := normalizeResponsesStreamingTerminalOutput(dataBytes, streamOutputAccumulator, streamDoneItems, streamImageOutputs); normalized {
+						dataBytes = normalizedData
+						data = string(normalizedData)
+						line = "data: " + data
+						eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
+					}
+				}
+				restoredData, restoreErr := restoreGrokResponsesClientToolPayload(c, dataBytes)
+				if restoreErr != nil {
+					streamEarlyErr = fmt.Errorf("restore Grok Responses client tool response: %w", restoreErr)
+					return
+				}
+				restoredData, restoreErr = restoreOpenAIResponsesNamespacePayload(c, restoredData)
+				if restoreErr != nil {
+					streamEarlyErr = fmt.Errorf("restore OpenAI namespace response: %w", restoreErr)
+					return
+				}
+				if len(codexToolNameReverseFromContext(c)) != 0 || len(codexToolNameReverseForKey(c, codexToolNameSessionKey)) != 0 {
+					restoredData = restoreCodexToolNamesFromSSEContext(c, restoredData, eventType)
+				}
+				restoredData = restoreOpenAIResponsesInstructionsEchoInEvent(c, restoredData)
+				if !bytes.Equal(restoredData, dataBytes) {
+					dataBytes = restoredData
+					data = string(restoredData)
+					line = "data: " + data
+					eventType = effectiveOpenAISSEEventType(dataBytes, eventType)
+				}
+				if sanitizedData, sanitized := sanitizeOpenAIResponseFailedEventForClient(
+					dataBytes,
+					eventType,
+					openAIStreamClientOutputStarted(c, clientOutputStarted),
+				); sanitized {
+					dataBytes = sanitizedData
+					data = string(sanitizedData)
+					line = "data: " + data
+				}
+				if stampedData, stamped := createdAtStamper.Stamp(dataBytes, eventType); stamped {
+					dataBytes = stampedData
+					data = string(stampedData)
+					line = "data: " + data
+				}
 			}
 			if checkResponseID {
 				streamID.observeWire(eventType, dataBytes, upstreamData)
@@ -897,13 +914,25 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				}
 			}
 			// Replace model in response if needed.
-			if needModelReplace {
+			if needModelReplace && !plain {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
 			}
-			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
-			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
+			// Once output has committed, a later event cannot start it again.
+			// Timing diagnostics can still need the first *visible* frame.
+			startsClientOutput, startsVisibleOutput := delta != "", delta != ""
+			if !plain {
+				if !clientOutputStarted || !responsesSemanticOutputSeen || (stageFirstOutput && !firstOutputProgressObserved) {
+					startsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
+				}
+				if firstTokenMs == nil || requestTiming != nil {
+					startsVisibleOutput = openAIStreamDataStartsVisibleOutput(data, eventType)
+				}
+			}
 			observeResponsesEvent(requestTiming, eventType, upstreamData, startsVisibleOutput, prewarm)
-			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
+			startsTTFTOutput := startsVisibleOutput
+			if firstTokenMs == nil && ttftMode != OpenAITTFTModeVisible {
+				startsTTFTOutput = forceFlushFailedEvent || openAIStreamDataStartsSemanticTTFT(data, eventType)
+			}
 			if stageFirstOutput {
 				eventStartsClientOutput = eventStartsClientOutput || startsClientOutput
 				eventStartsTTFTOutput = eventStartsTTFTOutput || startsTTFTOutput
@@ -1085,12 +1114,14 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	events := make(chan scanEvent, openAIFirstOutputEventQueueSize(guardFirstOutput))
 	done := make(chan struct{})
 	queueBudget := newSSEQueueBudget(s.cfg)
+	// Before first output there is at most one unacknowledged line.
+	processed := make(chan struct{}, 1)
 	sendEvent := func(ev scanEvent) bool {
 		if !queueBudget.acquire(len(ev.line), done) {
 			return false
 		}
 		if firstOutputScanGuard.Load() {
-			ev.processed = make(chan struct{})
+			ev.processed = processed
 		}
 		select {
 		case events <- ev:
@@ -1110,7 +1141,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 	markEventProcessed := func(ev scanEvent) {
 		if ev.processed != nil {
-			close(ev.processed)
+			ev.processed <- struct{}{}
 		}
 	}
 	var lastReadAt int64
@@ -2712,11 +2743,12 @@ func (r *responsesStreamOutputItems) Observe(data []byte) {
 	if strings.TrimSpace(gjson.GetBytes(data, "type").String()) != "response.output_item.done" {
 		return
 	}
-	item := gjson.GetBytes(data, "item")
+	root := parseRawJSONView(data)
+	item := root.Get("item")
 	if !item.Exists() || !item.IsObject() {
 		return
 	}
-	index := int(gjson.GetBytes(data, "output_index").Int())
+	index := int(root.Get("output_index").Int())
 	r.items[index] = json.RawMessage(append([]byte(nil), item.Raw...))
 }
 
@@ -2761,7 +2793,7 @@ func normalizeResponsesStreamingTerminalOutput(data []byte, acc *apicompat.Buffe
 		return data, false
 	}
 
-	output := gjson.GetBytes(data, "response.output")
+	output := parseRawJSONView(data).Get("response.output")
 	hasAccumulatedOutput := (acc != nil && acc.HasContent()) || len(imageOutputs) > 0 || doneItems.HasItems()
 	if output.Exists() && output.IsArray() {
 		terminalCount := len(output.Array())
