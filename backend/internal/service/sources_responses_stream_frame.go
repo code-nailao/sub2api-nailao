@@ -11,58 +11,133 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+// For a valid compact object without escapes, quotes and commas delimit
+// fields directly. Any whitespace, escape, other shape or unknown field
+// falls back to the ordinary parser. Never use this to validate JSON.
+func compactStreamText(src string) (event, text string, ok bool) {
+	if len(src) < 3 || src[0] != '{' || src[len(src)-1] != '}' || strings.IndexByte(src, '\\') >= 0 {
+		return "", "", false
+	}
+	rest := src[1 : len(src)-1]
+	var seen uint16
+	for len(rest) > 0 {
+		key, value, found := strings.Cut(rest, ":")
+		if !found || len(value) == 0 {
+			return "", "", false
+		}
+		field := deltaField(key)
+		if field == 0 || seen&field != 0 {
+			return "", "", false
+		}
+		seen |= field
+		switch field {
+		case deltaSequence, deltaOutput, deltaContent, deltaSummary:
+			n := 0
+			for n < len(value) && value[n] >= '0' && value[n] <= '9' {
+				n++
+			}
+			if n == 0 || n > 9 {
+				return "", "", false
+			}
+			rest = value[n:]
+		case deltaLogprobs:
+			return "", "", false
+		default:
+			if value[0] != '"' {
+				return "", "", false
+			}
+			end := strings.IndexByte(value[1:], '"') + 1
+			if end == 0 {
+				return "", "", false
+			}
+			switch field {
+			case deltaKind:
+				event = value[1:end]
+			case deltaText:
+				text = value[1:end]
+			}
+			rest = value[end+1:]
+		}
+		if rest == "" {
+			break
+		}
+		if rest[0] != ',' || len(rest) == 1 {
+			return "", "", false
+		}
+		rest = rest[1:]
+	}
+	return event, text, seen&(deltaKind|deltaText) == deltaKind|deltaText
+}
+
+const (
+	deltaKind uint16 = 1 << iota
+	deltaText
+	deltaItem
+	deltaResponse
+	deltaObfuscation
+	deltaSequence
+	deltaOutput
+	deltaContent
+	deltaSummary
+	deltaLogprobs
+)
+
+func deltaField(key string) uint16 {
+	switch key {
+	case `"type"`:
+		return deltaKind
+	case `"delta"`:
+		return deltaText
+	case `"item_id"`:
+		return deltaItem
+	case `"response_id"`:
+		return deltaResponse
+	case `"obfuscation"`:
+		return deltaObfuscation
+	case `"sequence_number"`:
+		return deltaSequence
+	case `"output_index"`:
+		return deltaOutput
+	case `"content_index"`:
+		return deltaContent
+	case `"summary_index"`:
+		return deltaSummary
+	case `"logprobs"`:
+		return deltaLogprobs
+	}
+	return 0
+}
+
 // Only an explicit, unambiguous text delta can bypass the general rewrite
 // pipeline. Any extension (including usage, model, status, tool or image
 // fields) needs the original observers. The header alone is insufficient:
 // the output accumulator consumes the JSON type, not the SSE event name.
 func responsesStreamData(data, header string) (event, text string, plain bool) {
-	const (
-		kind = 1 << iota
-		delta
-		itemID
-		responseID
-		obfuscation
-		sequence
-		output
-		content
-		summary
-		logprobs
-	)
 	if header == "" || header == "response.output_text.delta" || header == "response.reasoning_summary_text.delta" {
 		// Keep invalid UTF-8 and escaped Unicode on the original JSON decoder
 		// (in particular, its replacement rules for unpaired surrogates).
 		if strings.Contains(data, `"delta"`) && !strings.Contains(data, `\u`) && utf8.ValidString(data) && gjson.Valid(data) {
-			seen := 0
+			if k, t, ok := compactStreamText(data); ok {
+				if (header == "" || header == k) && (k == "response.output_text.delta" || k == "response.reasoning_summary_text.delta") {
+					return k, t, true
+				}
+				return effectiveOpenAISSEEventType(streamEventBytes(data), header), "", false
+			}
+			var seen uint16
 			gjson.Parse(data).ForEach(func(key, v gjson.Result) bool {
-				var field int
-				switch key.Raw {
-				case `"type"`:
-					field, event = kind, v.Str
-				case `"delta"`:
-					field, text = delta, v.Str
-				case `"item_id"`:
-					field = itemID
-				case `"response_id"`:
-					field = responseID
-				case `"obfuscation"`:
-					field = obfuscation
-				case `"sequence_number"`:
-					field = sequence
-				case `"output_index"`:
-					field = output
-				case `"content_index"`:
-					field = content
-				case `"summary_index"`:
-					field = summary
-				case `"logprobs"`:
-					field = logprobs
+				field := deltaField(key.Raw)
+				if field == deltaKind {
+					event = v.Str
+				}
+				if field == deltaText {
+					text = v.Str
 				}
 				valid := field != 0 && seen&field == 0
 				switch field {
-				case sequence, output, content, summary:
+				case deltaSequence, deltaOutput, deltaContent, deltaSummary:
 					_, err := strconv.Atoi(v.Raw)
 					valid = valid && v.Type == gjson.Number && err == nil
-				case logprobs:
+				case deltaLogprobs:
 					valid = valid && (v.Raw == "[]" || v.Raw == "null")
 				default:
 					valid = valid && v.Type == gjson.String
@@ -74,7 +149,7 @@ func responsesStreamData(data, header string) (event, text string, plain bool) {
 				seen |= field
 				return true
 			})
-			if seen&(kind|delta) == kind|delta && (header == "" || event == header) &&
+			if seen&(deltaKind|deltaText) == deltaKind|deltaText && (header == "" || event == header) &&
 				(event == "response.output_text.delta" || event == "response.reasoning_summary_text.delta") {
 				return event, text, true
 			}
@@ -135,7 +210,7 @@ func (r *responsesStreamOutputItems) flushText(acc *apicompat.BufferedResponseAc
 func (r *responsesStreamOutputItems) accumulate(acc *apicompat.BufferedResponseAccumulator, event *apicompat.ResponsesStreamEvent) {
 	if event.Type == "response.output_text.delta" && event.Delta != "" && !r.directText {
 		if r.text == nil && len(event.Delta) <= responsesTextPrefixLimit {
-			r.text = responsesTextPrefixes.Get().(*responsesTextPrefix)
+			r.text, _ = responsesTextPrefixes.Get().(*responsesTextPrefix)
 		}
 		if r.text != nil && len(event.Delta) <= len(r.text.data)-r.text.n {
 			r.text.n += copy(r.text.data[r.text.n:], event.Delta)

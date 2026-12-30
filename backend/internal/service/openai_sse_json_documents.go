@@ -87,7 +87,7 @@ func (s *openAISSEJSONDocumentScanner) ownLine(raw []byte) string {
 		s.lines.Grow(pageSize)
 	}
 	start := s.lines.Len()
-	s.lines.Write(raw)
+	_, _ = s.lines.Write(raw) // strings.Builder always accepts the full slice.
 	return s.lines.String()[start:]
 }
 

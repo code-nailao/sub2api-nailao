@@ -1122,17 +1122,29 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	// Before first output there is at most one unacknowledged line.
 	processed := make(chan struct{}, 1)
 	sendEvent := func(ev scanEvent) bool {
-		if !queueBudget.acquire(len(ev.line), done) {
+		if ev.line != "" && !queueBudget.acquire(len(ev.line), done) {
 			return false
 		}
 		if firstOutputScanGuard.Load() {
 			ev.processed = processed
 		}
-		select {
-		case events <- ev:
-		case <-done:
-			queueBudget.release(len(ev.line))
-			return false
+		if len(events) < cap(events) {
+			// The only other participant is the consumer. A send to
+			// this available slot cannot block the single producer.
+			select {
+			case <-done:
+				queueBudget.release(len(ev.line))
+				return false
+			default:
+			}
+			events <- ev
+		} else {
+			select {
+			case events <- ev:
+			case <-done:
+				queueBudget.release(len(ev.line))
+				return false
+			}
 		}
 		if ev.processed == nil {
 			return true
@@ -1178,42 +1190,51 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	for {
 		select {
 		case ev, ok := <-events:
-			if ok {
-				queueBudget.release(len(ev.line))
-			}
-			if !ok {
-				if stageFirstOutput && eventInProgress {
-					// EOF dispatches the final SSE event even without a trailing blank
-					// line. Do not synthesize extra bytes on the downstream wire.
-					completeGuardedEvent(true)
+			// Drain only immediately available lines in a short burst.
+			// First-output and heartbeat waits retain their normal timer select.
+			for burst := 0; ; burst++ {
+				if ok {
+					queueBudget.release(len(ev.line))
 				}
-				return finalizeStream()
-			}
-			if result, err, done := handleScanErr(ev.err); done {
+				if !ok {
+					if stageFirstOutput && eventInProgress {
+						// EOF dispatches the final SSE event even without a trailing blank
+						// line. Do not synthesize extra bytes on the downstream wire.
+						completeGuardedEvent(true)
+					}
+					return finalizeStream()
+				}
+				if result, err, done := handleScanErr(ev.err); done {
+					markEventProcessed(ev)
+					return result, err
+				}
+				queueDrained := len(events) == 0
+				if ev.processed != nil && ev.line == "" && eventStartsClientOutput && !suppressCurrentEvent {
+					// The complete first event is here. Allow bounded read-ahead
+					// while the downstream flush is blocked, not during a partial event.
+					firstOutputScanGuard.Store(false)
+					markEventProcessed(ev)
+					ev.processed = nil
+				}
+				processSSELine(ev.line, queueDrained)
 				markEventProcessed(ev)
-				return result, err
-			}
-			queueDrained := len(events) == 0
-			if ev.processed != nil && ev.line == "" && eventStartsClientOutput && !suppressCurrentEvent {
-				// The complete first event is here. Allow bounded read-ahead
-				// while the downstream flush is blocked, not during a partial event.
-				firstOutputScanGuard.Store(false)
-				markEventProcessed(ev)
-				ev.processed = nil
-			}
-			processSSELine(ev.line, queueDrained)
-			markEventProcessed(ev)
-			if streamEarlyErr != nil {
-				return resultWithUsage(), streamEarlyErr
-			}
-			// Terminal 事件（response.completed 等）已完整写出后不再等上游 EOF：
-			// 上游在 keep-alive/HTTP2 复用连接上可能拖延关闭连接，空等期间只能
-			// 靠 keepalive 维持，白白拉长尾延迟。usage 已在 terminal 事件中解析。
-			// Codex bare error 序列（error 后可能跟 response.failed 或翻盘的 completed）
-			// 必须继续读取，不适用提前结束。
-			if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
-				_ = resp.Body.Close()
-				return finalizeStream()
+				if streamEarlyErr != nil {
+					return resultWithUsage(), streamEarlyErr
+				}
+				// Terminal 事件（response.completed 等）已完整写出后不再等上游 EOF：
+				// 上游在 keep-alive/HTTP2 复用连接上可能拖延关闭连接，空等期间只能
+				// 靠 keepalive 维持，白白拉长尾延迟。usage 已在 terminal 事件中解析。
+				// Codex bare error 序列（error 后可能跟 response.failed 或翻盘的 completed）
+				// 必须继续读取，不适用提前结束。
+				if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
+					_ = resp.Body.Close()
+					return finalizeStream()
+				}
+				if burst >= 7 || firstOutputCh != nil || keepaliveCh != nil || !clientOutputStarted || len(events) == 0 {
+					break
+				}
+				// Only this goroutine receives from events.
+				ev = <-events
 			}
 
 		case <-intervalCh:

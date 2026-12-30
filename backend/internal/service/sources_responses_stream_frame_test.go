@@ -312,3 +312,48 @@ func BenchmarkSourcesResponsesStreamFrame(b *testing.B) {
 		}
 	}
 }
+
+func TestSourcesResponsesStreamFrameCompact(t *testing.T) {
+	const kind = "response.output_text.delta"
+	// A compact delta can contain commas, braces, keys, and non-ASCII text.
+	// A different ordering of the fields must not affect its classification.
+	for _, wire := range []string{
+		`{"type":"response.output_text.delta","delta":"你好, {data}: "}`,
+		`{"content_index":0,"delta":"first","item_id":"msg_one","response_id":"resp_one","type":"response.output_text.delta","sequence_number":123}`,
+		`{"type":"response.reasoning_summary_text.delta","summary_index":2,"delta":"a:b,c","obfuscation":".."}`,
+	} {
+		var payload struct {
+			Type  string
+			Delta string
+		}
+		require.NoError(t, json.Unmarshal([]byte(wire), &payload))
+		name, text, ok := compactStreamText(wire)
+		require.True(t, ok)
+		require.Equal(t, payload.Type, name)
+		require.Equal(t, payload.Delta, text)
+		ev, value, plain := responsesStreamData(wire, name)
+		require.True(t, plain)
+		require.Equal(t, name, ev)
+		require.Equal(t, text, value)
+		_, _, plain = responsesStreamData(wire, "response.failed")
+		require.False(t, plain)
+	}
+	for _, wire := range []string{
+		`{"type":"response.output_text.delta","delta":"x","usage":{}}`,
+		`{"delta":"x","type":"response.output_text.delta","delta":"y"}`,
+		`{"delta":"x","type":"response.output_text.delta","output_index":"1"}`,
+		`{"delta":true,"type":"response.output_text.delta"}`,
+		`{"delta":"x","type":"response.output_text.delta","nested":{"delta":"other"}}`,
+		`{"delta":"x","type":"response.output_text.delta","item_id":"a","item_id":"b"}`,
+		`{"delta":"x","type":"response.output_text.delta","output_index":0.2}`,
+		`{"delta":"x","type":"response.output_text.delta","response_id":null}`,
+	} {
+		_, _, ok := compactStreamText(wire)
+		require.False(t, ok)
+		_, _, ok = responsesStreamData(wire, kind)
+		require.False(t, ok)
+	}
+	for _, n := range []int{1, 7, 8, 9, 17, 96} {
+		runResponsesFrameFixture(t, "async", responsesFrameFixture(n, n%2 == 1))
+	}
+}
