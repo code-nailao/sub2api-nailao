@@ -211,6 +211,12 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
+	// Dedicated accounts use the same health checks, but must never be
+	// selected by the regular scheduler, including via a stale sticky entry.
+	return !HubAccount(a.ID) && a.isSchedulable()
+}
+
+func (a *Account) isSchedulable() bool {
 	if !a.IsActive() || !a.Schedulable {
 		return false
 	}

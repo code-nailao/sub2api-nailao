@@ -17,16 +17,19 @@ import (
 )
 
 type StudioGroup struct {
-	IsExclusive    bool   `json:"is_exclusive"`
-	ID             int64  `json:"id"`
-	Name           string `json:"name"`
-	Description    string `json:"description"`
-	Platform       string `json:"platform"`
-	Status         string `json:"status"`
-	AllowImages    bool   `json:"allow_image_generation"`
-	ClaudeCodeOnly bool   `json:"claude_code_only,omitempty"`
+	ModelHub       *canvasModelHub `json:"model_hub,omitempty"`
+	RateMultiplier *float64        `json:"rate_multiplier,omitempty"`
+	IsExclusive    bool            `json:"is_exclusive"`
+	ID             int64           `json:"id"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	Platform       string          `json:"platform"`
+	Status         string          `json:"status"`
+	AllowImages    bool            `json:"allow_image_generation"`
+	ClaudeCodeOnly bool            `json:"claude_code_only,omitempty"`
 }
 type StudioCapability struct {
+	modelHub    *canvasModelHub
 	DisplayName string   `json:"-"`
 	Protocol    string   `json:"-"`
 	GroupID     int64    `json:"group_id"`
@@ -86,32 +89,35 @@ func studioMediaEngineSelector(legacyName string) (string, error) {
 	return legacyName, nil
 }
 
+type studioKeyGroup struct {
+	Name     string    `json:"name"`
+	Platform string    `json:"platform"`
+	ModelHub *struct{} `json:"model_hub,omitempty"`
+}
+
 type studioKey struct {
-	ID          int64      `json:"id"`
-	UserID      int64      `json:"user_id"`
-	GroupID     int64      `json:"group_id"`
-	GroupIDs    []int64    `json:"group_ids"`
-	RouteMode   string     `json:"route_mode"`
-	TeamID      int64      `json:"team_id"`
-	Key         string     `json:"key"`
-	Name        string     `json:"name"`
-	Status      string     `json:"status"`
-	ExpiresAt   *time.Time `json:"expires_at"`
-	LastUsedAt  *time.Time `json:"last_used_at"`
-	IPWhitelist []string   `json:"ip_whitelist"`
-	IPBlacklist []string   `json:"ip_blacklist"`
-	Quota       float64    `json:"quota"`
-	QuotaUsed   float64    `json:"quota_used"`
-	RateLimit5h float64    `json:"rate_limit_5h"`
-	RateLimit1d float64    `json:"rate_limit_1d"`
-	RateLimit7d float64    `json:"rate_limit_7d"`
-	Usage5h     float64    `json:"usage_5h"`
-	Usage1d     float64    `json:"usage_1d"`
-	Usage7d     float64    `json:"usage_7d"`
-	Group       *struct {
-		Name     string `json:"name"`
-		Platform string `json:"platform"`
-	} `json:"group"`
+	ID          int64           `json:"id"`
+	UserID      int64           `json:"user_id"`
+	GroupID     int64           `json:"group_id"`
+	GroupIDs    []int64         `json:"group_ids"`
+	RouteMode   string          `json:"route_mode"`
+	TeamID      int64           `json:"team_id"`
+	Key         string          `json:"key"`
+	Name        string          `json:"name"`
+	Status      string          `json:"status"`
+	ExpiresAt   *time.Time      `json:"expires_at"`
+	LastUsedAt  *time.Time      `json:"last_used_at"`
+	IPWhitelist []string        `json:"ip_whitelist"`
+	IPBlacklist []string        `json:"ip_blacklist"`
+	Quota       float64         `json:"quota"`
+	QuotaUsed   float64         `json:"quota_used"`
+	RateLimit5h float64         `json:"rate_limit_5h"`
+	RateLimit1d float64         `json:"rate_limit_1d"`
+	RateLimit7d float64         `json:"rate_limit_7d"`
+	Usage5h     float64         `json:"usage_5h"`
+	Usage1d     float64         `json:"usage_1d"`
+	Usage7d     float64         `json:"usage_7d"`
+	Group       *studioKeyGroup `json:"group"`
 }
 
 // CheckStudioCapabilities validates registration configuration without loading
@@ -184,13 +190,14 @@ type studioCatalog struct {
 }
 
 type studioCatalogSet struct {
-	images, videos, texts    studioCatalog
-	ordered, textUnavailable bool
+	images, videos, audios, texts studioCatalog
+	hubVideoHistory               []int64
+	ordered, textUnavailable      bool
 }
 
 // A connection only looks up its requested media type. Studio never needs
 // the per-user text catalog, nor do the Canvas session heartbeat or video calls.
-func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet, error) {
+func (s *Server) studioCatalogs(r *http.Request, scope string, requested *studioConnectionRequest) (studioCatalogSet, error) {
 	canvas := scope == "canvas"
 	var available []StudioGroup
 	if err := s.mainAPI(r, http.MethodGet, "/api/v1/groups/available", nil, "", &available); err != nil {
@@ -202,10 +209,36 @@ func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet
 	st.mu.Unlock()
 	images := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
 	videos := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
-	for _, g := range available {
+	audios := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
+	var hubVideoHistory []int64
+	rates := s.canvasGroupRates(r, available, requested)
+	for i, g := range available {
+		available[i].RateMultiplier = nil
 		if g.Status != "active" {
 			continue
 		}
+		if g.ModelHub != nil {
+			// Presence is authoritative, including a paused or empty catalog.
+			// These protocols are unavailable on the standalone image client.
+			if !canvas && (requested == nil || r.URL.Path != "/api/canvas/connection" || requested.GroupID != g.ID) ||
+				g.Platform != "openai" || g.ID <= 0 || g.ID >= studioReservedGroupID || st.mediaEngineGroup(g.ID) {
+				continue
+			}
+			if canvas {
+				hubVideoHistory = append(hubVideoHistory, g.ID)
+			}
+			if canvas || scope == "image" {
+				images.addCanvasHub(g, "image", rates, false)
+			}
+			if canvas || scope == "video" {
+				videos.addCanvasHub(g, "video", rates, requested != nil && requested.RestoreOnly)
+			}
+			if canvas || scope == "audio" {
+				audios.addCanvasHub(g, "audio", rates, false)
+			}
+			continue
+		}
+		g.RateMultiplier = nil
 		if (canvas || scope == "image") && g.AllowImages {
 			for _, c := range capabilities {
 				if c.GroupID != g.ID {
@@ -240,9 +273,11 @@ func (s *Server) studioCatalogs(r *http.Request, scope string) (studioCatalogSet
 	}
 	state.applyDisplay(images.Groups)
 	state.applyDisplay(videos.Groups)
+	state.applyDisplay(audios.Groups)
 	images.recommended = state.Recommendations["image"]
 	videos.recommended = state.Recommendations["video"]
-	result := studioCatalogSet{images: images, videos: videos, ordered: len(state.DisplayOrder) > 0}
+	audios.recommended = state.Recommendations["audio"]
+	result := studioCatalogSet{images: images, videos: videos, audios: audios, hubVideoHistory: hubVideoHistory, ordered: len(state.DisplayOrder) > 0}
 	heartbeat := r.URL.Path == "/api/canvas/groups" && r.URL.Query().Get("session_check") == "1"
 	if scope == "text" || canvas && !heartbeat {
 		texts, err := s.canvasTextCatalog(r, state.TextVisibility.filter(available), canvas)
@@ -278,7 +313,7 @@ type studioConnectionRequest struct {
 }
 
 func (s *Server) studioRegisteredCapability(r *http.Request, in studioConnectionRequest) (StudioCapability, error) {
-	catalogs, err := s.studioCatalogs(r, in.MediaType)
+	catalogs, err := s.studioCatalogs(r, in.MediaType, &in)
 	if err != nil {
 		return StudioCapability{}, err
 	}
@@ -286,10 +321,15 @@ func (s *Server) studioRegisteredCapability(r *http.Request, in studioConnection
 	switch in.MediaType {
 	case "video":
 		media = catalogs.videos
+	case "audio":
+		media = catalogs.audios
 	case "text":
 		media = catalogs.texts
 	}
 	if capability, ok := media.ByID[in.GroupID]; ok {
+		if capability.modelHub != nil && in.KeyID == 0 && !in.CreateKey {
+			return StudioCapability{}, errStudioExistingAuthorizationRequired
+		}
 		return capability, nil
 	}
 	return StudioCapability{}, ErrCredential
@@ -411,6 +451,8 @@ func (s *Server) studioConnection(r *http.Request, capability StudioCapability, 
 		switch in.MediaType {
 		case "video":
 			name = studioNamedKey("视频 · ", capability.DisplayName)
+		case "audio":
+			name = studioNamedKey("语音 · ", capability.DisplayName)
 		case "text":
 			name = studioNamedKey("文本 · ", capability.DisplayName)
 		}
@@ -448,7 +490,7 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /api/studio/groups", func(w http.ResponseWriter, r *http.Request) {
-		catalogs, e := s.studioCatalogs(r, "image")
+		catalogs, e := s.studioCatalogs(r, "image", nil)
 		if e != nil {
 			apiError(w, e)
 			return
@@ -467,9 +509,9 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 			in.MediaType = "image"
 		}
 		canvas := r.URL.Path == "/api/canvas/connection"
-		canvasOnly := in.MediaType == "video" || in.MediaType == "text"
-		// Only legacy image requests can omit both fields. A Canvas text or
-		// video request always needs a chosen key or explicit creation action.
+		canvasOnly := in.MediaType == "video" || in.MediaType == "audio" || in.MediaType == "text"
+		// Only legacy image requests can omit both fields. Other media
+		// always need a chosen key or an explicit creation action.
 		if (in.MediaType != "image" && !canvasOnly) || canvasOnly && (!canvas || in.GroupID >= studioReservedGroupID || in.KeyID == 0 && !in.CreateKey) ||
 			in.GroupID < 1 || in.CreateKey && (in.KeyID > 0 || in.RestoreOnly) ||
 			in.GroupID == studioCustomGroupID && (in.CreateKey || !canvas && in.KeyID > 0) {
@@ -517,16 +559,27 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		}
 		if canvasOnly {
 			connectionID = fmt.Sprintf("%s-group-%d-key-%d", in.MediaType, in.GroupID, key.ID)
+		} else if c.modelHub != nil {
+			connectionID = fmt.Sprintf("group-%d-key-%d", in.GroupID, key.ID)
 		}
 		models := []map[string]any{}
-		for i, m := range c.Models {
-			models = append(models, map[string]any{"id": m, "label": m, "isDefault": i == 0, "parameters": studioModelParameters(c.Engine == s.Studio.mediaEngine, c.Protocol, m)})
+		inputs := []string{"text", "image"}
+		if c.modelHub != nil {
+			models, inputs = c.canvasHubModels()
+		} else {
+			for i, m := range c.Models {
+				models = append(models, map[string]any{"id": m, "label": m, "isDefault": i == 0, "parameters": studioModelParameters(c.Engine == s.Studio.mediaEngine, c.Protocol, m)})
+			}
+		}
+		defaults := map[string]string{}
+		if len(c.Models) > 0 {
+			defaults[in.MediaType] = connectionID + ":" + c.Models[0]
 		}
 		transport := map[string]any{"baseUrl": apiOrigin + basePath, "credentialRef": key.Key}
 		if key.ExpiresAt != nil {
 			transport["expiresAt"] = key.ExpiresAt.Unix()
 		}
-		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": connectionID, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": connectionID, "displayName": c.DisplayName, "connectionId": connectionID, "protocol": c.Protocol, "mediaType": in.MediaType, "inputModes": []string{"text", "image"}, "models": models, "task": task}}, "defaults": map[string]string{in.MediaType: connectionID + ":" + c.Models[0]}, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
+		payload := map[string]any{"version": 2, "surface": "image_studio", "retainGrantedConnections": true, "connections": []any{map[string]any{"id": connectionID, "protocol": c.Protocol, "transport": transport}}, "capabilities": []any{map[string]any{"id": connectionID, "displayName": c.DisplayName, "connectionId": connectionID, "protocol": c.Protocol, "mediaType": in.MediaType, "inputModes": inputs, "models": models, "task": task}}, "defaults": defaults, "limits": map[string]int{"maxParallelRequests": 2, "timeoutSeconds": 1800}}
 		payload["selectedConnectionId"] = connectionID
 		payload["selectActive"] = !in.RestoreOnly
 		payload["authorizationName"] = key.displayName()
@@ -546,13 +599,13 @@ func (s *Server) studioRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("PUT /api/studio/admin/video-groups", s.saveCanvasVideoGroups)
 		mux.HandleFunc("POST /api/canvas/connection", connection)
 		mux.HandleFunc("GET /api/canvas/groups", func(w http.ResponseWriter, r *http.Request) {
-			catalogs, e := s.studioCatalogs(r, "canvas")
+			catalogs, e := s.studioCatalogs(r, "canvas", nil)
 			if e != nil {
 				apiError(w, e)
 				return
 			}
 			user := r.Context().Value(identityKey{}).(Identity)
-			out := map[string]any{"user_id": user.ID, "groups": catalogs.images.Groups, "video_groups": catalogs.videos.Groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"}
+			out := map[string]any{"user_id": user.ID, "groups": catalogs.images.Groups, "video_groups": catalogs.videos.Groups, "audio_groups": catalogs.audios.Groups, "canvas_url": s.CanvasURL, "main_origin": s.SubOrigin, "custom": s.studioCustomInfo(user), "can_manage": user.Role == "admin"}
 			if catalogs.texts.Groups != nil {
 				out["text_groups"] = catalogs.texts.Groups
 			}
@@ -607,7 +660,13 @@ func studioTask(engine, protocol string) map[string]any {
 	if protocol == "openai_text" {
 		return map[string]any{"engine": engine, "modes": []string{"stream"}, "createPath": "/v1/responses", "streamPath": "/v1/responses", "resultKind": "text"}
 	}
-	if protocol == "grok_video" {
+	if protocol == "hub_image" {
+		return map[string]any{"engine": engine, "modes": []string{"sync"}, "createPath": "/v1/images/generations", "resultKind": "image"}
+	}
+	if protocol == "hub_speech" {
+		return map[string]any{"engine": engine, "modes": []string{"sync"}, "createPath": "/v1/audio/speech", "resultKind": "audio"}
+	}
+	if protocol == "grok_video" || protocol == "hub_video" {
 		return map[string]any{"engine": engine, "modes": []string{"async"}, "createPath": "/v1/videos", "statusPathTemplate": "/v1/videos/{id}", "resultKind": "video"}
 	}
 	if protocol == "gemini_native" {

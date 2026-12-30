@@ -22,6 +22,7 @@ import (
 // APIKeyHandler handles API key-related requests
 type APIKeyHandler struct {
 	apiKeyService *service.APIKeyService
+	ModelHub      *service.ModelHub
 }
 
 // NewAPIKeyHandler creates a new APIKeyHandler
@@ -375,8 +376,10 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 	lang := c.GetHeader("Accept-Language")
 	out := make([]availableGroup, 0, len(groups))
 	for i := range groups {
+		group := dto.GroupFromService(&groups[i]).Localized(lang)
+		group.LoadModelHub(c.Request.Context(), h.ModelHub.Visible)
 		out = append(out, availableGroup{
-			Group:          dto.GroupFromService(&groups[i]).Localized(lang),
+			Group:          group,
 			KeyGroupSignal: signals[groups[i].ID],
 		})
 	}

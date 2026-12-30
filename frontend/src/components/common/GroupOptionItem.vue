@@ -15,6 +15,7 @@
         <GroupBadge
           :name="name"
           :platform="platform"
+          :model-hub="modelHub"
           :subscription-type="subscriptionType"
           :show-rate="false"
           :truncate="!wrap"
@@ -81,7 +82,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from './GroupBadge.vue'
-import type { SubscriptionType, GroupPlatform } from '@/types'
+import type { SubscriptionType, GroupPlatform, ModelHubGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 import { groupBadgeClass } from '@/utils/platformColors'
 import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
@@ -91,6 +92,7 @@ const { t } = useI18n()
 interface Props {
   name: string
   platform: GroupPlatform
+  modelHub?: ModelHubGroup
   subscriptionType?: SubscriptionType
   rateMultiplier?: number
   userRateMultiplier?: number | null
@@ -145,7 +147,7 @@ const peakRateTitle = computed(() => {
 })
 
 const ratePillClass = computed(() => {
-  if (props.wrap) return groupBadgeClass(props.platform, props.subscriptionType === 'subscription')
+  if (props.wrap) return groupBadgeClass(props.modelHub ? undefined : props.platform, props.subscriptionType === 'subscription')
   // Keep the original palette in the non-wrapping administrative lists.
   return ['anthropic', 'openai', 'gemini'].includes(props.platform)
     ? groupBadgeClass(props.platform)

@@ -7,13 +7,15 @@ import (
 	"errors"
 	"image"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
+	"time"
 )
 
 var errAssetInvalid = errors.New("invalid_image")
@@ -91,7 +93,49 @@ func (s *ContentStore) assetPublished(name string) bool {
 	}
 	return false
 }
+
+// LoadModelHubIcon snapshots one deployment file at startup. No request can
+// select a filename, expose adjacent files or replace the validated content.
+func (s *Server) LoadModelHubIcon(path string) error {
+	const maxSize = 1 << 20
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return errAssetInvalid
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSize {
+		return errAssetInvalid
+	}
+	body, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if err != nil || len(body) > maxSize {
+		return errAssetInvalid
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(body))
+	if err != nil || cfg.Width > 2048 || cfg.Height > 2048 {
+		return errAssetInvalid
+	}
+	input := bytes.NewReader(body)
+	icon, err := png.Decode(input)
+	if err != nil || input.Len() != 0 {
+		return errAssetInvalid
+	}
+	// Publish pixels only, without private source metadata.
+	var clean bytes.Buffer
+	if png.Encode(&clean, icon) != nil || clean.Len() > maxSize {
+		return errAssetInvalid
+	}
+	s.modelHubIcon = clean.Bytes()
+	return nil
+}
+
 func (s *Server) assetRoutes(mux *http.ServeMux) {
+	if len(s.modelHubIcon) > 0 {
+		mux.HandleFunc("GET /ops-assets/model-hub.png", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			http.ServeContent(w, r, "model-hub.png", time.Time{}, bytes.NewReader(s.modelHubIcon))
+		})
+	}
 	if s.Content == nil {
 		return
 	}

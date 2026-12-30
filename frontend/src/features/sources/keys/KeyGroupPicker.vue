@@ -101,7 +101,7 @@ import KeyGroupOption from './KeyGroupOption.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { ApiKey, Group } from '@/types'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
-import { groupBadge } from './keyGroups'
+import { groupBadge, keyGroup } from './keyGroups'
 import { isImeKey } from './keyboard'
 import { isSmartRouting } from './keyRouting'
 
@@ -109,7 +109,7 @@ const props = defineProps<{ row: ApiKey; groups: Group[]; rates: Record<number, 
 const emit = defineEmits<{ change: [group: Group]; edit: [] }>()
 const smart = computed(() => isSmartRouting(props.row))
 const additional = computed(() => Math.max(0, (props.row.group_ids?.length ?? 0) - 1))
-const primary = computed(() => props.row.group ?? props.groups.find(group => group.id === props.row.group_id))
+const primary = computed(() => keyGroup(props.row, props.groups))
 const { t } = useI18n()
 const trigger = ref<HTMLButtonElement>()
 const search = ref<HTMLInputElement>()

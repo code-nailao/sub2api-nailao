@@ -83,6 +83,14 @@ describe('team key creation', () => {
     expect(view.get(recommended).text()).toBe(zh.keys.groupScope.recommendedDefault)
   })
 
+  it('excludes bound groups even when recommended and the published catalog is empty', async () => {
+    get.mockResolvedValue({data: [{ ...groups[1], group_version: undefined, model_hub: { models: [] } }, groups[4]]})
+    const view = await render()
+    expect(view.find(recommended).exists()).toBe(false)
+    expect(view.find('[role=alert]').exists()).toBe(false)
+    expect(view.getComponent(Select).props('options').map(item => item.value)).toEqual([5])
+  })
+
   it('falls back to all groups without a switch or an invented platform when no recommendation is usable', async () => {
     settings.key_recommended_group_ids = [99]
     get.mockResolvedValue({data: [groups[0], groups[1], {...groups[4], platform: ''}]})
@@ -147,6 +155,7 @@ describe('team key creation', () => {
   })
 
   it.each([
+    ['bound to a hub', [{...groups[1], model_hub: { models: [] }}]],
     ['removed', []],
     ['renamed', [{...groups[1], name:'New'}]],
     ['different platform', [{...groups[1], platform:'gemini'}]],
