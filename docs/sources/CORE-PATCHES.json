@@ -18812,8 +18812,8 @@
         "usage_request_aliases",
         "usage_lookup_read_performance"
       ],
-      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL. Verify paging does not decode a malformed billing snapshot outside the requested page.",
-      "sha256": "63887be58028d76c6d5be27d798ea91ef59287f5480df122461261cdacd9635e"
+      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL. Verify paging does not decode a malformed billing snapshot outside the requested page. Check the malformed lookahead on a full bounded probe as well as on a narrow page.",
+      "sha256": "bfb3ee637ff1fffe3c5831b6ac20b3e70ce7429b3fdfee5f4bdc33dbdf8f2cb6"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_test.go",

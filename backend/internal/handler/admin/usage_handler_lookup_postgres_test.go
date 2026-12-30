@@ -231,6 +231,27 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 			require.ErrorContains(t, err, "decode billing snapshot")
 		}
 	})
+	t.Run("a full probe does not decode the damaged lookahead row", func(t *testing.T) {
+		const term = "full-page-check"
+		old := insertLog(key1, "earliest-check", term, "fixture", start)
+		_, err := db.ExecContext(ctx, "UPDATE usage_logs SET billing_snapshot='[]'::jsonb WHERE id=$1", old)
+		require.NoError(t, err)
+		var newest int64
+		for i := 1; i <= 8; i++ {
+			newest = insertLog(key2, fmt.Sprintf("visible-check-%d", i), term, "fixture", start.Add(time.Duration(i)*time.Minute))
+		}
+		f := usagestats.UsageLogFilters{RequestLookup: term, RequestMatch: &usagestats.RequestMatchState{}}
+		p := pagination.PaginationParams{Page: 1, PageSize: 8, SortBy: "created_at", SortOrder: "desc"}
+		rows, page, err := usageService.ListWithFilters(ctx, p, f)
+		require.NoError(t, err)
+		require.Len(t, rows, p.PageSize)
+		require.Equal(t, newest, rows[0].ID)
+		require.True(t, page.TotalIsLowerBound)
+		require.NotEmpty(t, f.RequestMatch.Revision)
+		p.Page++
+		_, _, err = usageService.ListWithFilters(ctx, p, f)
+		require.ErrorContains(t, err, "decode billing snapshot")
+	})
 	t.Run("literal prefix, mixed filters, isolation and overflow", func(t *testing.T) {
 		previousResolutions := len(resolutions)
 		raw := insertLog(key1, "msg_page-one", nil, "a-requested", start)
