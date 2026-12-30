@@ -101,6 +101,56 @@ func TestProbeRelayControlsAndAnswerBoundaries(t *testing.T) {
 	}
 }
 
+func TestProbeGatewayStatusPrelude(t *testing.T) {
+	const kind = "gateway.status.delta"
+	const payload = `{"type":"gateway.status.delta","delta":"waiting","metadata":{"gateway_status":"waiting"}}`
+	status := "event: " + kind + "\n" + probeSSE(payload)
+	start := probeSSE(`{"type":"response.created","response":{"id":"r","status":"in_progress","output":[]}}`)
+	answer := probeSSE(`{"type":"response.output_text.delta","delta":"42"}`)
+	end := probeSSE(`{"type":"response.completed","response":{"id":"r","status":"completed","output_text":"42"}}`)
+	for _, format := range []string{"responses", "codex"} {
+		t.Run(format, func(t *testing.T) {
+			s, a, up := newProbeScript(format, status+probeSSE(`{"type":"codex.rate_limits"}`)+start+answer+end)
+			obs := s.ObserveOpenAIAccount(t.Context(), a, "text", "question")
+			require.Empty(t, obs.ErrorCode)
+			require.Equal(t, "42", obs.Output)
+			require.NotNil(t, obs.FirstTokenMS)
+			require.Equal(t, 1, up.count)
+		})
+	}
+	for _, tc := range []struct{ name, wire, code string }{
+		{"no completion", status, "incomplete"},
+		{"failed", status + probeSSE(`{"type":"response.failed"}`), "response_failed"},
+		{"conflicting identity", status + start + strings.Replace(end, `"r"`, `"other"`, 1), "response_id_conflict"},
+		{"late status", start + status + answer + end, "unexpected_payload"},
+		{"missing type", "event: " + kind + "\n" + probeSSE(`{"delta":"wait","metadata":{"gateway_status":"wait"}}`), "unexpected_payload"},
+		{"missing metadata", probeSSE(`{"type":"gateway.status.delta","delta":"42"}`), "unexpected_payload"},
+		{"non-text delta", strings.Replace(status, `"waiting"`, "42", 1), "unexpected_payload"},
+		{"empty status", strings.Replace(status, `"gateway_status":"waiting"`, `"gateway_status":" "`, 1), "unexpected_payload"},
+		{"extra output", strings.Replace(status, `"delta"`, `"output_text":"42","delta"`, 1), "unexpected_payload"},
+		{"extra metadata", strings.Replace(status, `"gateway_status"`, `"item":{},"gateway_status"`, 1), "unexpected_payload"},
+		{"explicit error", strings.Replace(status, `"delta"`, `"error":{},"delta"`, 1), "upstream_error"},
+		{"conflicting type", "event: response.created\n" + probeSSE(payload), "event_type_conflict"},
+		{"other status", strings.ReplaceAll(status, kind, "gateway.status.other"), "unsupported_event"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, up := newProbeScript("responses", tc.wire)
+			obs := s.ObserveOpenAIAccount(t.Context(), a, "text", "question")
+			r := &ProbeRun{Question: ProbeQuestion{Answer: "42"}}
+			gradeProbe(r, obs)
+			require.Equal(t, tc.code, r.ErrorCode)
+			require.Empty(t, r.Output)
+			require.Nil(t, obs.FirstTokenMS)
+			require.Equal(t, 1, up.count)
+			if tc.code == "incomplete" {
+				require.Equal(t, "unknown", r.Status)
+			} else {
+				require.Equal(t, "error", r.Status)
+			}
+		})
+	}
+}
+
 func TestProbeGradeExplicitAndUnknownErrors(t *testing.T) {
 	for _, code := range []string{"upstream_403", "upstream_408", "upstream_429", "upstream_500", "upstream_502", "upstream_503", "upstream_504", "invalid_response", "upstream_error", "response_too_large", "empty_output", "unsafe_output", "invalid_configuration", "transport_error", "canceled", "timeout", "interrupted", "incomplete"} {
 		r := &ProbeRun{Question: ProbeQuestion{Answer: "42"}}
