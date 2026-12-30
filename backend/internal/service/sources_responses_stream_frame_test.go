@@ -79,6 +79,65 @@ func TestSourcesResponsesStreamFrameObservers(t *testing.T) {
 	require.True(t, responsesStreamMayHaveImage(`{"data":[{"b64_js\u006fn":"YQ=="}]}`))
 }
 
+func TestSourcesResponsesStreamFrameRebuild(t *testing.T) {
+	const terminal = `{"type":"response.completed","response":{"output":[]}}`
+	const completed = `{"type":"response.completed","response":{"output":[{"type":"message","content":[]}]}}`
+	const tool = "response.function_call_arguments.delta"
+	for _, size := range []int{0, 1, responsesTextPrefixLimit - 1, responsesTextPrefixLimit, responsesTextPrefixLimit + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			buffered, original := apicompat.NewBufferedResponseAccumulator(), apicompat.NewBufferedResponseAccumulator()
+			items := newResponsesStreamOutputItems()
+			defer items.releaseText()
+			const text = "response.output_text.delta"
+			events := []apicompat.ResponsesStreamEvent{
+				{Type: text, Delta: strings.Repeat("a", size)},
+				{Type: "response.reasoning_summary_text.delta", Delta: "summary"},
+				{Type: "response.output_item.added", OutputIndex: 1, Item: &apicompat.ResponsesOutput{Type: "function_call", Name: "sample", CallID: "call_a"}},
+				{Type: tool, OutputIndex: 1, Delta: "{}"},
+				{Type: text, Delta: "b"},
+				{Type: text, Delta: "结尾\n"},
+			}
+			for i := range events {
+				original.ProcessEvent(&events[i])
+				items.accumulate(buffered, &events[i])
+				if i == 0 {
+					wire, changed := normalizeResponsesStreamingTerminalOutput([]byte(completed), buffered, items, nil)
+					require.False(t, changed)
+					require.Equal(t, completed, string(wire))
+				}
+			}
+			for i := 0; i < 2; i++ {
+				got, changed := normalizeResponsesStreamingTerminalOutput([]byte(terminal), buffered, items, nil)
+				expected, wantChanged := normalizeResponsesStreamingTerminalOutput([]byte(terminal), original, nil, nil)
+				require.Equal(t, wantChanged, changed)
+				require.Equal(t, expected, got)
+			}
+			require.Nil(t, items.text)
+		})
+	}
+}
+
+func TestSourcesResponsesStreamFrameDoneItemOwnership(t *testing.T) {
+	const envelope = `{"type":"response.output_item.done","item":`
+	for _, padding := range []int{0, 16384} {
+		item := `{"type":"message","extra":"` + strings.Repeat("x", 8192) + `"}`
+		wire := envelope + item + `,"padding":"` + strings.Repeat("z", padding) + `"}`
+		items := newResponsesStreamOutputItems()
+		items.observeLine(wire)
+		got, ok := items.BuildOutput()
+		require.True(t, ok)
+		require.Equal(t, "["+item+"]", string(got))
+
+		// The byte-slice entry point still accepts a reusable caller buffer.
+		scratch := []byte(wire)
+		items.Observe(scratch)
+		clear(scratch)
+		got, ok = items.BuildOutput()
+		require.True(t, ok)
+		require.Equal(t, "["+item+"]", string(got))
+	}
+}
+
 type responsesFrameSink struct {
 	*httptest.ResponseRecorder
 	start time.Time

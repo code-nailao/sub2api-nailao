@@ -432,6 +432,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	streamOutputAccumulator := apicompat.NewBufferedResponseAccumulator()
 	streamOutputAccumulator.XAIServerSideSearch = account != nil && account.IsGrok()
 	streamDoneItems := newResponsesStreamOutputItems()
+	defer streamDoneItems.releaseText()
 	streamImageOutputs := make([]json.RawMessage, 0, 1)
 	streamSeenImages := make(map[string]struct{})
 	searchCounter := 0
@@ -811,7 +812,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				terminalFailurePending = !codexFailureTerminal || eventType == "response.failed"
 			}
 			if plain {
-				streamOutputAccumulator.ProcessEvent(&apicompat.ResponsesStreamEvent{Type: eventType, Delta: delta})
+				streamDoneItems.accumulate(streamOutputAccumulator, &apicompat.ResponsesStreamEvent{Type: eventType, Delta: delta})
 			} else {
 				mayHaveImage := responsesStreamMayHaveImage(data)
 				if mayHaveImage {
@@ -841,12 +842,12 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 							streamImageOutputs = append(streamImageOutputs, imageOutput)
 						}
 					}
-					streamDoneItems.Observe(dataBytes)
+					streamDoneItems.observeLine(data)
 				}
 				if responsesStreamEventMayContributeToOutput(eventType) {
 					var streamEvent apicompat.ResponsesStreamEvent
 					if err := json.Unmarshal(dataBytes, &streamEvent); err == nil {
-						streamOutputAccumulator.ProcessEvent(&streamEvent)
+						streamDoneItems.accumulate(streamOutputAccumulator, &streamEvent)
 					}
 				}
 				if openAIStreamEventTypeIsTerminal(eventType) {
@@ -2730,30 +2731,41 @@ func normalizeCompletedImageGenerationStatus(data []byte) ([]byte, bool) {
 // item types it does not know about. The streaming path had no equivalent
 // because it never sees the whole body at once; this collector gives it one.
 type responsesStreamOutputItems struct {
-	items map[int]json.RawMessage
+	items      map[int]string
+	text       *responsesTextPrefix
+	directText bool
 }
 
 func newResponsesStreamOutputItems() *responsesStreamOutputItems {
-	return &responsesStreamOutputItems{items: make(map[int]json.RawMessage)}
+	return &responsesStreamOutputItems{items: make(map[int]string)}
 }
 
 // Observe records the item of a response.output_item.done event verbatim. The
 // raw JSON is kept byte for byte so vendor extensions and future fields survive
 // the rebuild.
 func (r *responsesStreamOutputItems) Observe(data []byte) {
-	if r == nil || len(data) == 0 || !gjson.ValidBytes(data) {
+	r.observeLine(string(data))
+}
+
+func (r *responsesStreamOutputItems) observeLine(data string) {
+	if r == nil || len(data) == 0 || !gjson.Valid(data) {
 		return
 	}
-	if strings.TrimSpace(gjson.GetBytes(data, "type").String()) != "response.output_item.done" {
+	root := gjson.Parse(data)
+	if strings.TrimSpace(root.Get("type").String()) != "response.output_item.done" {
 		return
 	}
-	root := parseRawJSONView(data)
 	item := root.Get("item")
-	if !item.Exists() || !item.IsObject() {
+	if !item.IsObject() {
 		return
 	}
-	index := int(root.Get("output_index").Int())
-	r.items[index] = json.RawMessage(append([]byte(nil), item.Raw...))
+	// A large item usually fills its own immutable scanner line. Never
+	// pin a whole short-line page or an oversized envelope for a small item.
+	raw := item.Raw
+	if len(raw) < 4096 || len(data)-len(raw) > 512 {
+		raw = strings.Clone(raw)
+	}
+	r.items[int(root.Get("output_index").Int())] = raw
 }
 
 func (r *responsesStreamOutputItems) HasItems() bool {
@@ -2780,7 +2792,7 @@ func (r *responsesStreamOutputItems) BuildOutput() ([]byte, bool) {
 	sort.Ints(indexes)
 	ordered := make([]json.RawMessage, 0, len(indexes))
 	for _, index := range indexes {
-		ordered = append(ordered, r.items[index])
+		ordered = append(ordered, streamEventBytes(r.items[index]))
 	}
 	encoded, err := json.Marshal(ordered)
 	if err != nil {
@@ -2798,7 +2810,8 @@ func normalizeResponsesStreamingTerminalOutput(data []byte, acc *apicompat.Buffe
 	}
 
 	output := parseRawJSONView(data).Get("response.output")
-	hasAccumulatedOutput := (acc != nil && acc.HasContent()) || len(imageOutputs) > 0 || doneItems.HasItems()
+	hasAccumulatedOutput := (acc != nil && acc.HasContent()) || len(imageOutputs) > 0 || doneItems.HasItems() ||
+		(doneItems != nil && doneItems.text != nil)
 	if output.Exists() && output.IsArray() {
 		terminalCount := len(output.Array())
 		// A terminal output carrying at least as many items as the stream
@@ -2819,8 +2832,11 @@ func normalizeResponsesStreamingTerminalOutput(data []byte, acc *apicompat.Buffe
 	// items arrive as done events too, so imageOutputs would duplicate them here.
 	if reconstructed, ok := doneItems.BuildOutput(); ok {
 		outputJSON = reconstructed
-	} else if reconstructed, ok := buildResponsesOutputJSON(acc, imageOutputs); ok {
-		outputJSON = reconstructed
+	} else {
+		doneItems.flushText(acc)
+		if reconstructed, ok := buildResponsesOutputJSON(acc, imageOutputs); ok {
+			outputJSON = reconstructed
+		}
 	}
 	updated, err := sjson.SetRawBytes(data, "response.output", outputJSON)
 	if err != nil {

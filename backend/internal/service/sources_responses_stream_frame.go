@@ -3,7 +3,10 @@ package service
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 
 	"github.com/tidwall/gjson"
 )
@@ -94,4 +97,52 @@ func (o *upstreamResponseModelObserver) observeResponsesStream(data, event strin
 	if o.team != nil || (!plain && (strings.Contains(data, "model") || strings.Contains(data, `\u`))) {
 		o.ObserveOpenAI(streamEventBytes(data), event)
 	}
+}
+
+// A complete terminal output or the raw done items normally win. Keep only
+// a bounded text prefix for the fallback instead of growing another copy of
+// the whole answer on every delta. Once full, resume the original accumulator.
+const responsesTextPrefixLimit = 8 << 10
+
+type responsesTextPrefix struct {
+	data [responsesTextPrefixLimit]byte
+	n    int
+}
+
+var responsesTextPrefixes = sync.Pool{New: func() any { return new(responsesTextPrefix) }}
+
+func (r *responsesStreamOutputItems) releaseText() {
+	if r.text != nil {
+		clear(r.text.data[:r.text.n])
+		r.text.n = 0
+		responsesTextPrefixes.Put(r.text)
+		r.text = nil
+	}
+}
+
+func (r *responsesStreamOutputItems) flushText(acc *apicompat.BufferedResponseAccumulator) {
+	if r == nil || r.text == nil {
+		return
+	}
+	// ProcessEvent synchronously copies text into its own strings.Builder.
+	acc.ProcessEvent(&apicompat.ResponsesStreamEvent{
+		Type:  "response.output_text.delta",
+		Delta: openAIWSPayloadStringView(r.text.data[:r.text.n]),
+	})
+	r.releaseText()
+}
+
+func (r *responsesStreamOutputItems) accumulate(acc *apicompat.BufferedResponseAccumulator, event *apicompat.ResponsesStreamEvent) {
+	if event.Type == "response.output_text.delta" && event.Delta != "" && !r.directText {
+		if r.text == nil && len(event.Delta) <= responsesTextPrefixLimit {
+			r.text = responsesTextPrefixes.Get().(*responsesTextPrefix)
+		}
+		if r.text != nil && len(event.Delta) <= len(r.text.data)-r.text.n {
+			r.text.n += copy(r.text.data[r.text.n:], event.Delta)
+			return
+		}
+		r.flushText(acc)
+		r.directText = true
+	}
+	acc.ProcessEvent(event)
 }
