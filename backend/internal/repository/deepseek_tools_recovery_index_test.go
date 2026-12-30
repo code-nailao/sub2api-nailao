@@ -3,6 +3,7 @@
 package repository
 
 import (
+	"io/fs"
 	"testing"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
@@ -11,6 +12,10 @@ import (
 )
 
 func TestDeepSeekRecoveryIndexRetry(t *testing.T) {
+	names, err := fs.Glob(migrations.FS, "*_sources_deepseek_usage_recovery_notx.sql")
+	require.NoError(t, err)
+	require.Equal(t, []string{"321_sources_deepseek_usage_recovery_notx.sql"}, names)
+	require.Equal(t, names[0], deepSeekUsageRecoveryMigration)
 	ddl, err := migrations.FS.ReadFile(deepSeekUsageRecoveryMigration)
 	require.NoError(t, err)
 	concurrent, err := validateMigrationExecutionMode(deepSeekUsageRecoveryMigration, string(ddl))

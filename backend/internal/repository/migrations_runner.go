@@ -70,7 +70,7 @@ const usageLogsAPIKeyCostIndexMigration = "249_add_usage_logs_api_key_cost_index
 const usageLogsAPIKeyCostIndex = "idx_usage_logs_api_key_created_cost"
 const upstreamRejectionReleaseDueIndexMigration = "273_upstream_rejection_release_due_index_notx.sql"
 const upstreamRejectionReleaseDueIndex = "idx_upstream_rejection_release_due"
-const deepSeekUsageRecoveryMigration = "320_sources_deepseek_usage_recovery_notx.sql"
+const deepSeekUsageRecoveryMigration = "321_sources_deepseek_usage_recovery_notx.sql"
 const deepSeekUsageRecoveryIndex = "idx_deepseek_usage_recovery_due"
 
 type migrationChecksumCompatibilityRule struct {
