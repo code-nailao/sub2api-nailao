@@ -9,7 +9,7 @@
       <span class="rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
         ×{{ effectiveRate(group) }}
       </span>
-      <span v-if="savedPercent" class="text-emerald-600 dark:text-emerald-400">
+      <span v-if="!group.model_hub && savedPercent" class="text-emerald-600 dark:text-emerald-400">
         {{ t('modelPlaza.toolbar.saved', { percent: savedPercent }) }}
       </span>
       <span v-if="group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier" class="text-amber-600 dark:text-amber-400">
@@ -30,7 +30,7 @@
       <span v-if="group.video_rate_independent">
         {{ t('modelPlaza.toolbar.videoRate', { rate: group.video_rate_multiplier }) }}
       </span>
-      <span v-if="group.long_context_pricing_enabled === false" class="text-muted">
+      <span v-if="!group.model_hub && group.long_context_pricing_enabled === false" class="text-muted">
         {{ t('modelPlaza.detail.longContextDisabledNote') }}
       </span>
     </div>

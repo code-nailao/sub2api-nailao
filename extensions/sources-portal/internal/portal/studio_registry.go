@@ -221,18 +221,20 @@ func (s *StudioService) commitRegistryLocked(next studioRegistryState, revision,
 
 // studioRegistryRow is one group as the settings dialog shows it.
 type studioRegistryRow struct {
-	TextEligible       bool     `json:"text_eligible"`
-	VideoEligible      bool     `json:"video_eligible"`
-	VideoModels        []string `json:"video_models"`
-	Description        string   `json:"description"`
-	DisplayDescription string   `json:"display_description,omitempty"`
-	GroupID            int64    `json:"group_id"`
-	Name               string   `json:"name"`
-	Platform           string   `json:"platform"`
-	// Source is "file" (registry file only), "managed" (added in the browser),
-	// "override" (file entry changed in the browser) or "none".
+	ModelHub           *canvasModelHub `json:"model_hub,omitempty"`
+	AudioEligible      bool            `json:"audio_eligible,omitempty"`
+	AudioModels        []string        `json:"audio_models,omitempty"`
+	TextEligible       bool            `json:"text_eligible"`
+	VideoEligible      bool            `json:"video_eligible"`
+	VideoModels        []string        `json:"video_models"`
+	Description        string          `json:"description"`
+	DisplayDescription string          `json:"display_description,omitempty"`
+	GroupID            int64           `json:"group_id"`
+	Name               string          `json:"name"`
+	Platform           string          `json:"platform"`
+	// Source is "file", "managed", "override", "model_hub" (Main only) or "none".
 	Source string `json:"source"`
-	// Locked marks a media engine group: it is configured in the file only.
+	// Locked groups are managed outside the Portal registry.
 	Locked  bool     `json:"locked"`
 	Enabled bool     `json:"enabled"`
 	Models  []string `json:"models"`
@@ -310,6 +312,19 @@ func (s *Server) studioRegistryRows(r *http.Request, state studioRegistryState, 
 		if !studioNativePlatform(g.Platform) || out.Locked && g.Platform == "grok" {
 			out.Blockers = append(out.Blockers, "unsupported_platform")
 		}
+		if g.ModelHub != nil {
+			out.Source, out.Locked = "model_hub", true
+			out.ModelHub = &canvasModelHub{Icon: g.ModelHub.Icon, Models: []canvasHubModel{}}
+			out.Models, out.VideoModels, out.FileModels = []string{}, []string{}, nil
+			if s.CanvasURL != "" && !s.Studio.mediaEngineGroup(g.ID) {
+				out.Models = g.canvasHubCapability("image", nil).Models
+				out.VideoModels = g.canvasHubCapability("video", nil).Models
+				out.AudioModels = g.canvasHubCapability("audio", nil).Models
+			}
+			out.Enabled = len(out.Models) > 0
+			out.VideoEligible = len(out.VideoModels) > 0
+			out.AudioEligible = len(out.AudioModels) > 0
+		}
 		rows = append(rows, out)
 	}
 	// A registered group Main no longer lists is shown so it can be removed.
@@ -333,7 +348,7 @@ func (s *Server) studioRegistryRows(r *http.Request, state studioRegistryState, 
 	if withText {
 		// Selections survive temporary unavailability. In particular,
 		// text-only groups need not have any entry in the image registry.
-		for _, kind := range []string{"image", "video", "text"} {
+		for _, kind := range []string{"image", "video", "audio", "text"} {
 			for _, id := range state.Recommendations[kind] {
 				missing(id)
 			}
@@ -367,6 +382,9 @@ func (s *Server) studioRegistryView(r *http.Request) (map[string]any, error) {
 		for _, kind := range []string{"image", "video", "text"} {
 			recommendations[kind] = append([]int64{}, state.Recommendations[kind]...)
 		}
+		if len(state.Recommendations["audio"]) > 0 {
+			recommendations["audio"] = append([]int64{}, state.Recommendations["audio"]...)
+		}
 		out["recommendations"] = recommendations
 		visibility := state.TextVisibility
 		if visibility.Mode == "" {
@@ -387,6 +405,25 @@ func studioAdmin(w http.ResponseWriter, r *http.Request) (Identity, bool) {
 		return user, false
 	}
 	return user, true
+}
+
+// Full-list edits must keep any previous Portal settings for groups now
+// controlled by Main. The browser does not see or submit their old rows.
+func (s *Server) studioRegistrationGroups(w http.ResponseWriter, r *http.Request) (map[int64]StudioGroup, bool) {
+	var groups []StudioGroup
+	if err := s.mainAPI(r, http.MethodGet, mainGroupListPath, nil, "", &groups); err != nil || groups == nil {
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, ErrCredential) {
+			status = http.StatusForbidden
+		}
+		jsonResponse(w, status, map[string]string{"error": "studio_registry_unavailable"})
+		return nil, false
+	}
+	out := make(map[int64]StudioGroup, len(groups))
+	for _, g := range groups {
+		out[g.ID] = g
+	}
+	return out, true
 }
 
 // The /api/studio/ prefix is open to every signed-in user, so each of these
@@ -425,6 +462,24 @@ func (s *Server) studioRegistryRoutes(mux *http.ServeMux) {
 		if decode(w, r, &in) != nil {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_json"})
 			return
+		}
+		state, _ := s.Studio.registrySnapshot()
+		if len(in.Groups) > 0 || len(state.Groups) > 0 {
+			mainGroups, ok := s.studioRegistrationGroups(w, r)
+			if !ok {
+				return
+			}
+			for _, g := range in.Groups {
+				if mainGroups[g.GroupID].ModelHub != nil {
+					jsonResponse(w, http.StatusConflict, map[string]string{"error": ErrStudioServerManaged.Error()})
+					return
+				}
+			}
+			for _, g := range state.Groups {
+				if mainGroups[g.GroupID].ModelHub != nil {
+					in.Groups = append(in.Groups, g)
+				}
+			}
 		}
 		switch e := s.Studio.saveRegistry(in.Revision, in.CustomDisabled, in.Groups, admin.ID, in.CustomAPILabels, in.CustomAPIDefault); {
 		case e == nil:

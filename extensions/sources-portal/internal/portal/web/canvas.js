@@ -34,11 +34,27 @@ const validRequestID = (value) => typeof value === "string" && /^[\w-]{16,80}$/.
 const CUSTOM_CONNECTION_NEEDS_UPDATE = "custom_connection_needs_update";
 
 let catalog, pickerRead, launch;
-const kinds = ["image", "video", "text"];
+const kinds = ["image", "video", "audio", "text"];
 const preferenceKey = user => "sources:creation:" + user + ":canvas-enabled";
 const kindOf = body => body.media_type || "image";
 function optionsByType(data) {
-  return { image: choices(data, "canvas"), video: choices(data, "canvas-video"), text: choices(data, "canvas-text") };
+  return Object.fromEntries(kinds.map(kind => [kind, choices(data, kind === "image" ? "canvas" : "canvas-" + kind)]));
+}
+// Recheck all purposes before the first authorization, including when a
+// selection was transferred to a new tab with a more recent catalog.
+function choicesAvailable(items, catalogs, restoring = false) {
+  const slots = new Set();
+  return items.length > 0 && items.every(item => {
+    const kind = item?.media_type ?? "image";
+    if (!item || !kinds.includes(kind) || item.restore_only || !Number.isSafeInteger(item.group_id) || item.group_id < 1) return false;
+    const slot = kind + ":" + item.group_id;
+    if (slots.has(slot)) return false;
+    slots.add(slot);
+    const group = catalogs[kind].groups.find(g => g.id === item.group_id);
+    return group && (item.create_key === true
+      ? !restoring && item.key_id === undefined && !group.keys.length && !group.create_blocked && !group.custom
+      : Number.isSafeInteger(item.key_id) && item.key_id > 0 && group.keys.some(key => key.id === item.key_id));
+  });
 }
 // A stored preference is never a creation request. Reconstruct each body
 // from the live user's visible groups and exact, usable Key IDs.
@@ -57,6 +73,54 @@ function savedChoices(data, catalogByType) {
     result.push({ group_id: item.group_id, key_id: item.key_id, ...(kind === "image" ? {} : { media_type: kind }) });
   }
   return result;
+}
+// If every confirmed generation option has gone away, the original key can
+// still query a paid video. Recheck Main's group access and the exact key.
+// A prior selection is never a request to create a key or start generation.
+async function openVideoHistory(data) {
+  if (!Array.isArray(data.hub_video_history_groups) || !data.hub_video_history_groups.length) return false;
+  const groups = new Set(data.hub_video_history_groups);
+  let previous = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey(data.user_id)));
+    if (Array.isArray(saved)) previous = saved.filter(row => row?.media_type === "video");
+    if (!previous.length) {
+      const last = JSON.parse(localStorage.getItem(`sources:creation:${data.user_id}:canvas-video`));
+      if (last) previous.push({ group_id: last.group, key_id: last.key });
+    }
+  } catch { return false; }
+  const current = rounds.capture();
+  const isCurrent = () => !locked && !configuration && current();
+  for (const row of previous) {
+    const { group_id, key_id } = row;
+    if (row.create_key || !Number.isSafeInteger(group_id) || group_id < 1 ||
+        !Number.isSafeInteger(key_id) || key_id < 1 || !groups.delete(group_id)) continue;
+    const id = `video-group-${group_id}-key-${key_id}`;
+    let grant;
+    try {
+      grant = await api("/api/canvas/connection", { group_id, key_id, media_type: "video", restore_only: true }, isCurrent);
+    } catch {
+      if (!isCurrent()) return false;
+      continue;
+    }
+    if (!isCurrent()) return false;
+    const connection = grant?.connections?.[0], capability = grant?.capabilities?.[0];
+    if (grant?.user_id !== data.user_id || grant.main_origin !== location.origin ||
+        grant.authorizationKeyId !== key_id || grant.selectedConnectionId !== id || grant.selectActive !== false ||
+        grant.connections?.length !== 1 || connection?.id !== id || connection.protocol !== "hub_video" ||
+        connection.transport?.baseUrl !== location.origin || grant.capabilities?.length !== 1 ||
+        capability?.id !== id || capability.connectionId !== id || capability.mediaType !== "video" ||
+        capability.protocol !== "hub_video") continue;
+    const history = { ...grant, historyOnly: true, selectActive: false, defaults: {},
+      capabilities: [{ ...capability, models: [] }] };
+    pendingGrants = new Map([[id, history]]);
+    configuration = composeConfiguration({}, id, pendingGrants);
+    armStartupTimeout();
+    frame.src = studioURL.href;
+    watchSession();
+    return true;
+  }
+  return false;
 }
 function currentChoices(config = confirmedConfiguration) {
   return Object.values(config?.enabledConnections || {}).flat().map(id => ({
@@ -117,13 +181,14 @@ document.querySelector("#canvas-reselect").onclick = () => {
   void openPicker();
 };
 function showPicker(data, reason, preferredId, mediaType) {
-  const { image: options, video: videoOptions, text: textOptions } = optionsByType(data);
-  mediaType ??= options.groups.length ? "image" : videoOptions.groups.length ? "video" : textOptions.groups.length || data.text_groups_unavailable ? "text" : "image";
+  const catalogs = optionsByType(data);
+  const { image: options, video: videoOptions, audio: audioOptions, text: textOptions } = catalogs;
+  mediaType ??= kinds.find(kind => catalogs[kind].groups.length) ?? (data.text_groups_unavailable ? "text" : "image");
   clearTimeout(startupTimer);
   const switching = ack && !!confirmedConfiguration && !resaveHint;
   if (!switching) showState("guide");
   else showState("ready");
-  guide.show(data, options, { reason, preferredId, switching, mediaType, videoOptions, textOptions, selectedChoices: currentChoices(),
+  guide.show(data, options, { reason, preferredId, switching, mediaType, videoOptions, audioOptions, textOptions, selectedChoices: currentChoices(),
     standaloneUrl: hostConfig?.shellMode === "embedded" ? hostConfig.standaloneUrl : null });
   notifyHost(true);
 }
@@ -277,14 +342,25 @@ async function api(path, body, isCurrent) {
 }
 function composeConfiguration(enabled, selectedId, grants) {
   const active = grants.get(selectedId);
-  const activeConnections = {}, defaults = {};
-  for (const [kind, ids] of Object.entries(enabled)) {
+  // Reloading this mode must not turn later restore grants into enabled
+  // connections, or populate an empty picker as an implicit default.
+  if (active.historyOnly) return { ...active, activeConnections: {}, enabledConnections: {}, defaults: {},
+    retainGrantedConnections: false, shellMode: document.body.dataset.shellMode, requestId: crypto.randomUUID() };
+  const activeConnections = {}, defaults = {}, enabledConnections = { ...enabled };
+  // An empty audio list lets Canvas offer the picker before the first speech
+  // grant. Omit the field for accounts with no published speech models.
+  if (!enabled.audio?.length) {
+    if (choices(catalog, "canvas-audio").groups.length) enabledConnections.audio = [];
+    else delete enabledConnections.audio;
+  }
+  for (const [kind, ids] of Object.entries(enabledConnections)) {
+    if (!ids.length) continue;
     activeConnections[kind] = ids[0];
     defaults[kind] = grants.get(ids[0]).defaults[kind];
   }
   // The selected ID identifies this delivery. Only enabled IDs can be used
   // for new work. Other grants are for queries on already accepted tasks.
-  return { ...active, activeConnections, enabledConnections: enabled, defaults, retainGrantedConnections: false,
+  return { ...active, activeConnections, enabledConnections, defaults, retainGrantedConnections: false,
     selectedGroupName: active.capabilities.find(item => item.id === selectedId)?.displayName,
     shellMode: document.body.dataset.shellMode,
     connections: [...grants.values()].flatMap(item => item.connections),
@@ -383,6 +459,7 @@ window.addEventListener("message", async (event) => {
   if (locked || event.source !== frame.contentWindow || event.origin !== studioURL?.origin || !configuration) return;
   if (data?.type === "sub2api:open-creation-guide" && data.version === 1 && ack && !connecting && !guide.open) {
     if (data.mediaType !== undefined && !kinds.includes(data.mediaType)) return;
+    if (data.mediaType === "audio" && !choices(catalog, "canvas-audio").groups.length) return;
     guide.prepare();
     void openPicker("", undefined, data.mediaType || "image");
     return;
@@ -426,7 +503,7 @@ window.addEventListener("message", async (event) => {
   ack = true;
   confirmedConfiguration = pending;
   granted = pendingGrants;
-  rememberEnabled(pending);
+  if (!pending.historyOnly) rememberEnabled(pending);
   setImageSelection(pending);
   for (const id of Object.values(pending.activeConnections)) {
     const active = granted.get(id);
@@ -454,20 +531,12 @@ async function connect(choice, restoring = false) {
     }
   }
   const requested = multi ? choice : [choice];
-  if (!requested.length) return false;
-  const slots = new Set();
-  for (const item of requested) {
-    const kind = kindOf(item);
-    const slot = kind + ":" + item.group_id;
-    if (!kinds.includes(kind) || slots.has(slot) || !Number.isSafeInteger(item.group_id) || item.group_id < 1) return false;
-    slots.add(slot);
-    if (item.group_id === custom.groupId && !item.key_id && !multi && catalog.custom?.key) {
-      item.key_id = catalog.custom.key.id;
-    }
-    if (multi) {
-      const useKey = Number.isSafeInteger(item.key_id) && item.key_id > 0;
-      if (useKey === (item.create_key === true) || item.restore_only || (restoring && !useKey)) return false;
-      if (!useKey && item.key_id !== undefined) return false;
+  if (multi) {
+    if (!choicesAvailable(requested, optionsByType(catalog), restoring)) return false;
+  } else {
+    if (!kinds.includes(kindOf(choice)) || !Number.isSafeInteger(choice.group_id) || choice.group_id < 1) return false;
+    if (choice.group_id === custom.groupId && !choice.key_id && catalog.custom?.key) {
+      choice.key_id = catalog.custom.key.id;
     }
   }
   rounds.connectionChanged();
@@ -613,7 +682,7 @@ async function reloadGroups(selectId) {
     const previous = select.value;
     const count = renderGroups(data, selectId || previous);
     select.disabled = !count;
-    if (!count && !data.video_groups?.length && !data.text_groups?.length && !data.can_manage) {
+    if (!count && !data.video_groups?.length && !data.audio_groups?.length && !data.text_groups?.length && !data.can_manage) {
       recover(noGroups());
       return;
     }
@@ -640,7 +709,7 @@ function dropCustomGrant(id) {
   if (!enabled.image.length) delete enabled.image;
   clearInterval(sendTimer);
   ack = false;
-  const remaining = Object.values(enabled)[0]?.[0];
+  const remaining = Object.values(enabled).find(ids => ids.length)?.[0];
   pendingGrants = granted;
   confirmedConfiguration = configuration = remaining ? composeConfiguration(enabled, remaining, granted) : null;
   return true;
@@ -704,37 +773,29 @@ async function bootstrap() {
     studioURL.searchParams.set("src_host", location.origin);
     studioURL.searchParams.set("theme", hostConfig?.theme || initialTheme);
     document.querySelector("#keys").href = data.main_origin + "/keys";
-    if (!renderGroups(data) && !data.video_groups?.length && !data.text_groups?.length &&
-        !data.text_groups_unavailable && !custom.enabled && !data.can_manage) {
-      select.disabled = true;
-      recover(noGroups());
-      return;
-    }
+    const imageCount = renderGroups(data);
     select.onchange = () => connect();
     const catalogByType = optionsByType(data);
     const incoming = await takeCanvasLaunch(data.user_id);
     if (locked) return;
     if (incoming !== null) {
-      // Check the entire selection before authorizing even the first group.
-      const seen = new Set();
-      const available = incoming.length && incoming.every(item => {
-        const kind = item?.media_type ?? "image";
-        if (!item || !kinds.includes(kind) || item.restore_only) return false;
-        const slot = kind + ":" + item.group_id;
-        if (seen.has(slot)) return false;
-        seen.add(slot);
-        const group = catalogByType[kind].groups.find(g => g.id === item.group_id);
-        return group && (item.create_key === true
-          ? item.key_id === undefined && !group.keys.length && !group.create_blocked && !group.custom
-          : group.keys.some(key => key.id === item.key_id));
-      });
-      if (available) await chooseConnection(incoming);
+      if (choicesAvailable(incoming, catalogByType)) await chooseConnection(incoming);
       else showPicker(data, "未能沿用刚才的选择，请重新确认分组和密钥。");
       return;
     }
     const saved = savedChoices(data, catalogByType);
-    if (saved.length) await chooseConnection(saved, true);
-    else showPicker(data);
+    if (saved.length) {
+      await chooseConnection(saved, true);
+      return;
+    }
+    if (await openVideoHistory(data) || locked) return;
+    if (!imageCount && !data.video_groups?.length && !data.audio_groups?.length && !data.text_groups?.length &&
+        !data.text_groups_unavailable && !custom.enabled && !data.can_manage) {
+      select.disabled = true;
+      recover(noGroups());
+      return;
+    }
+    showPicker(data);
   } catch (error) {
     if (!locked) recover(error.message);
   } finally {

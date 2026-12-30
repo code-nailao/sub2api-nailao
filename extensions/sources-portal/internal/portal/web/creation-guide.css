@@ -67,7 +67,16 @@ body[data-surface] .guide-option input { width: 17px; height: 17px; margin: 3px 
   border-radius: 7px;
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.guide-mark svg, .guide-provider-marks > svg { width: 16px; height: 16px; }
+.guide-mark img, .guide-mark svg, .guide-provider-marks > svg { width: 16px; height: 16px; }
+.guide-mark img[src="/ops-assets/model-hub.png"] {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  background: #16181c;
+  border-radius: inherit;
+  object-fit: contain;
+}
 .guide-mark[data-platform=anthropic] { color: light-dark(#e25410,#ffae78); }
 .guide-mark[data-platform=openai] { color: light-dark(#07954b,#77e4ac); }
 .guide-mark[data-platform=deepseek] { color: light-dark(#06877f,#5de2d2); }
@@ -318,6 +327,24 @@ body[data-surface] .creation-guide button.guide-reset-filter { color: var(--stud
 }
 .guide-dual .guide-option label:has(input:disabled) { cursor: default; }
 .guide-dual .guide-summary { grid-template-columns: 36% minmax(0,1fr); gap: 12px; }
+.guide-dual .guide-hub-limits {
+  grid-column: 1 / -1;
+  margin: -6px 0 8px 28px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.guide-hub-limits summary { width: fit-content; padding-block: 3px; color: var(--studio-accent); }
+.guide-hub-limits div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  padding: 4px 0;
+  border-top: 1px solid var(--studio-border);
+}
+.guide-hub-limits div:first-of-type { margin-top: 6px; }
+.guide-hub-limits div span:first-child { color: var(--studio-text); }
 .guide-dual .guide-row-key { min-width: 0; color: var(--studio-muted); font-size: 12px; text-align: end; }
 body[data-surface] .guide-dual .guide-row-key select {
   width: 100%;
@@ -361,9 +388,13 @@ body[data-surface] .guide-dual button.guide-go { margin-top: 18px; }
   .guide-mark svg { width: 15px; height: 15px; }
   .guide-dual .guide-option { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 10px 7px; }
   .guide-dual .guide-option label { padding: 8px 0 4px; align-items: start; }
+  .guide-dual .guide-hub-limits { margin-block: 6px 0; }
   .guide-dual .guide-row-key { padding-inline-start: 28px; text-align: start; }
   .guide-dual .guide-credentials { padding-top: 0; margin-top: 4px; }
   body[data-surface] .guide-dual button.guide-go { margin-top: 8px; }
+}
+@media (max-width: 440px) {
+  body[data-surface] .guide-media:has([data-media=audio]:not([hidden])) .guide-search { width: 100%; }
 }
 @media (max-width: 360px) {
   body[data-surface] .guide-media .guide-search { width: 37%; font-size: 11px; padding-inline: 4px; }

@@ -85,7 +85,7 @@ func groupRateForRequest(ctx context.Context, userID, groupID int64, g *Group, r
 // request speed or per-user RPM override into a different group.
 func (key *APIKey) ForSmartRoute(group *Group) (*APIKey, error) {
 	if !key.IsSmartRouting() || key.UserID <= 0 || key.User == nil || key.User.ID != key.UserID ||
-		!IsGroupContextValid(group) || !group.IsActive() || group.SubscriptionType != SubscriptionTypeStandard ||
+		!IsGroupContextValid(group) || isHubGroup(group.ID) || !group.IsActive() || group.SubscriptionType != SubscriptionTypeStandard ||
 		!slices.Contains(key.RouteGroupIDs, group.ID) || !key.User.CanBindGroup(group.ID, group.IsExclusive) {
 		return nil, ErrGroupNotAllowed
 	}

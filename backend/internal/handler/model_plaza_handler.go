@@ -21,6 +21,7 @@ import (
 //     若该用户开启了公开分组限制，则公开分组同样需要落在授权集合内。
 type ModelPlazaHandler struct {
 	plazaService   *service.ModelPlazaService
+	modelHub       *service.ModelHub
 	apiKeyService  *service.APIKeyService
 	settingService *service.SettingService
 }
@@ -127,6 +128,7 @@ type modelPlazaGroup struct {
 	LongContextPricingEnabled bool                    `json:"long_context_pricing_enabled"`
 	Models                    []modelPlazaModel       `json:"models"`
 	ToolPricing               []modelPlazaToolPricing `json:"tool_pricing,omitempty"`
+	ModelHub                  *modelPlazaHub          `json:"model_hub,omitempty"`
 }
 
 // modelPlazaResponse 广场页响应。
@@ -156,7 +158,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	groups, err := h.plazaService.ListGroupCandidates(c.Request.Context(), h.modelHub)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -166,6 +168,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	var allowedGroups map[int64]struct{}
 	var restrictPublicGroups bool
 	var userRates map[int64]float64
+	var ratesUnavailable bool
 	if authed {
 		allowedGroups, restrictPublicGroups, err = h.apiKeyService.GetUserGroupVisibility(c.Request.Context(), subject.UserID)
 		if err != nil {
@@ -178,6 +181,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			// 专属倍率仅是展示增强，失败降级为分组默认倍率。
 			slog.Warn("model_plaza_user_rates_failed", "error", err, "user_id", subject.UserID)
 			userRates = nil
+			ratesUnavailable = true
 		}
 	}
 
@@ -187,6 +191,11 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
+	out, err = projectModelPlazaHubs(c.Request.Context(), out, h.modelHub.Visible, ratesUnavailable)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	references, err := h.settingService.GetModelPlazaReferencePrices(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)

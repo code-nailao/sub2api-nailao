@@ -30,6 +30,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
           </svg>
         </span>
+        <ModelHubIcon v-else-if="item.platform === HUB_SEGMENT" class="size-4" />
         <PlazaPlatformIcon v-else :platform="item.platform" />
         <span class="min-w-0">{{ platformLabel(item.platform) }}</span>
         <span class="count">{{ item.count }}</span>
@@ -51,7 +52,7 @@
         >
           <button data-group-all type="button" class="pill order-first" :aria-pressed="groupId === 'all'" @click="$emit('update:groupId', 'all')">
             {{ t('modelPlaza.filters.all') }}
-            <span class="text-[11px] font-normal">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
+            <span v-if="showLowest" class="text-[11px] font-normal">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
           </button>
           <button
             v-for="group in visibleGroups"
@@ -63,6 +64,7 @@
             :aria-pressed="groupId === group.id"
             @click="$emit('update:groupId', group.id)"
           >
+            <ModelHubIcon v-if="group.model_hub" :icon="group.model_hub.icon" class="size-4" />
             <span class="min-w-0 truncate">{{ group.name }}</span>
             <span class="shrink-0 font-mono text-[11px]">{{ effectiveRate(group) }}x</span>
           </button>
@@ -87,15 +89,33 @@
         >
           <span data-row-leading class="pill">
             {{ t('modelPlaza.filters.all') }}
-            <span class="text-[11px] font-normal">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
+            <span v-if="showLowest" class="text-[11px] font-normal">{{ t('modelPlaza.filters.lowestSuffix') }}</span>
           </span>
           <span v-for="item in filteredGroups" :key="item.id" :data-row-id="item.id" class="pill max-w-[min(16rem,100%)]">
+            <span v-if="item.model_hub" class="size-4 shrink-0"></span>
             <span class="min-w-0 truncate">{{ item.name }}</span>
             <span class="shrink-0 font-mono text-[11px]">{{ effectiveRate(item) }}x</span>
           </span>
           <span data-row-more class="pill more-groups absolute left-0 top-0 w-max"></span>
         </div>
       </div>
+    </div>
+
+    <div v-if="capabilities?.length" class="flex w-full items-start gap-2">
+      <span class="group-label shrink-0 text-xs font-medium">{{ t('modelPlaza.hub.capability') }}</span>
+      <fieldset class="flex min-w-0 flex-wrap items-center gap-1.5" :aria-label="t('modelPlaza.hub.capability')">
+        <button
+          v-for="value in ['all', ...capabilities]"
+          :key="value"
+          type="button"
+          class="pill"
+          :data-capability="value"
+          :aria-pressed="capability === value"
+          @click="$emit('update:capability', value)"
+        >
+          {{ value === 'all' ? t('modelPlaza.filters.all') : t(`modelPlaza.hub.capabilities.${value}`) }}
+        </button>
+      </fieldset>
     </div>
 
     <!-- 搜索、计数与导出（导出做成低存在感的图标，不影响主视觉） -->
@@ -122,7 +142,7 @@
               :translate="t"
               @update:model-value="$emit('update:search', $event)"
             />
-            <label class="official-switch inline-flex cursor-pointer items-center gap-2 text-xs max-md:ml-auto">
+            <label v-if="showReferenceSwitch" class="official-switch inline-flex cursor-pointer items-center gap-2 text-xs max-md:ml-auto">
               <input
                 type="checkbox"
                 role="switch"
@@ -158,7 +178,8 @@ import PlazaSearch from './PlazaSearch.vue'
 import PlazaGroupSummary from './PlazaGroupSummary.vue'
 import PlazaPlatformIcon from './PlazaPlatformIcon.vue'
 import type { ModelPlazaGroup } from './types'
-import { CN_SEGMENT, effectiveRate } from './plazaDisplay'
+import ModelHubIcon from './ModelHubIcon.vue'
+import { CN_SEGMENT, HUB_SEGMENT, effectiveRate } from './plazaDisplay'
 import type { PlazaTranslate } from './tableMessages'
 
 const props = defineProps<{
@@ -166,6 +187,8 @@ const props = defineProps<{
   groups: ModelPlazaGroup[]
   platform: string
   groupId: number | 'all'
+  capabilities?: string[]
+  capability?: string
   search: string
   modelCount: number
   totalModels: number
@@ -184,6 +207,7 @@ const props = defineProps<{
 defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
+  'update:capability': [value: string]
   'update:search': [value: string]
   'update:scope': [value: RecommendationScope]
   'update:showOfficial': [value: boolean]
@@ -216,9 +240,15 @@ const filteredGroups = computed(() => {
     return props.groups.filter((g) => props.cnGroupIds.includes(g.id))
   }
   return props.groups.filter(
-    (g) => g.platform === props.platform && !props.cnGroupIds.includes(g.id)
+    (g) => (g.model_hub ? HUB_SEGMENT : g.platform) === props.platform && !props.cnGroupIds.includes(g.id)
   )
 })
+
+const showLowest = computed(() => !filteredGroups.value.some(group => group.model_hub))
+
+const showReferenceSwitch = computed(() => props.group
+  ? !props.group.model_hub
+  : showLowest.value || filteredGroups.value.some(group => !group.model_hub))
 
 const visibleGroups = computed(() => {
   const list = filteredGroups.value

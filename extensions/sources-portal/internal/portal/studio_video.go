@@ -63,25 +63,26 @@ func (s *Server) saveCanvasVideoGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups, err := studioVideoGroups(in.Groups)
-	if err == nil && len(groups) > 0 {
-		var mainGroups []StudioGroup
-		if err = s.mainAPI(r, http.MethodGet, mainGroupListPath, nil, "", &mainGroups); err != nil {
-			status := http.StatusServiceUnavailable
-			if errors.Is(err, ErrCredential) {
-				status = http.StatusForbidden
-			}
-			jsonResponse(w, status, map[string]string{"error": "studio_registry_unavailable"})
+	state, _ := s.Studio.registrySnapshot()
+	if err == nil && (len(groups) > 0 || len(state.VideoGroups) > 0) {
+		mainGroups, ok := s.studioRegistrationGroups(w, r)
+		if !ok {
 			return
 		}
-		eligible := make(map[int64]bool, len(mainGroups))
-		for _, g := range mainGroups {
-			eligible[g.ID] = s.Studio.videoEligible(g.ID, g.Status, g.Platform, g.AllowImages)
-		}
 		for _, g := range groups {
-			if !eligible[g.GroupID] {
+			registered := mainGroups[g.GroupID]
+			if registered.ModelHub != nil || !s.Studio.videoEligible(registered.ID, registered.Status, registered.Platform, registered.AllowImages) {
 				err = ErrStudioRegistry
 				break
 			}
+		}
+		for _, g := range state.VideoGroups {
+			if mainGroups[g.GroupID].ModelHub != nil {
+				groups = append(groups, g)
+			}
+		}
+		if len(groups) > 200 {
+			err = ErrStudioRegistry
 		}
 	}
 	if err == nil {

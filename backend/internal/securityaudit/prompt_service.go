@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/processrole"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 type PromptService struct {
@@ -111,7 +112,7 @@ func (s *PromptService) EffectiveMode() Mode {
 	return s.config.EffectiveMode()
 }
 
-func (s *PromptService) Enqueue(_ context.Context, req Request) error {
+func (s *PromptService) Enqueue(ctx context.Context, req Request) error {
 	if s == nil || s.enqueuer == nil || s.EffectiveMode() != ModeAsync {
 		return nil
 	}
@@ -138,6 +139,13 @@ func (s *PromptService) Enqueue(_ context.Context, req Request) error {
 		}
 		LogWarn(EventEnqueueDropped, map[string]any{"request_id": req.RequestID, "status": "dropped", "error_code": "local_enqueue_busy"})
 		return nil
+	}
+	// An async job would persist its payload. Scan the full transcript inline
+	// instead. The coordinator still treats this mode as advisory.
+	if service.IsMemoryOnlyModeration(ctx) {
+		defer func() { <-s.enqueueSlots }()
+		_, err := s.evaluateSnapshot(ctx, cfg, req, false)
+		return err
 	}
 	s.lifecycleMu.Lock()
 	background := s.background
@@ -175,7 +183,11 @@ func (s *PromptService) Evaluate(ctx context.Context, req Request) (*PromptDecis
 	if cfg.EffectiveMode() != ModeBlocking || !cfg.IncludesGroup(req.GroupID) {
 		return &PromptDecision{Kind: DecisionAllow, AllowNextStage: true}, nil
 	}
-	snapshot, err := ExtractBlockingPromptSnapshot(req, cfg.BlockingLatestTurnOnly)
+	return s.evaluateSnapshot(ctx, cfg, req, cfg.BlockingLatestTurnOnly)
+}
+
+func (s *PromptService) evaluateSnapshot(ctx context.Context, cfg ActiveConfig, req Request, latestTurnOnly bool) (*PromptDecision, error) {
+	snapshot, err := extractPromptSnapshot(req, latestTurnOnly)
 	if errors.Is(err, ErrNoPromptText) {
 		return &PromptDecision{Kind: DecisionAllow, AllowNextStage: true}, nil
 	}

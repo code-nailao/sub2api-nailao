@@ -24,6 +24,7 @@ import (
 // GroupHandler handles admin group management
 type GroupHandler struct {
 	adminService         service.AdminService
+	ModelHub             *service.ModelHub
 	dashboardService     *service.DashboardService
 	groupCapacityService *service.GroupCapacityService
 	cfg                  *config.Config
@@ -629,7 +630,9 @@ func (h *GroupHandler) GetAll(c *gin.Context) {
 	}
 	outGroups := make([]dto.AdminGroup, 0, len(groups))
 	for i := range groups {
-		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(&groups[i]))
+		group := dto.GroupFromServiceAdmin(&groups[i])
+		group.LoadModelHub(c.Request.Context(), h.ModelHub.Visible)
+		outGroups = append(outGroups, *group)
 	}
 	response.Success(c, outGroups)
 }

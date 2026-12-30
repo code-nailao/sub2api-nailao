@@ -925,3 +925,75 @@ test('Canvas shows every recommendation for the current use and keeps unrelated 
   assert.deepEqual(selected.at(-1), selectedChoices);
   window.close();
 });
+
+test('Hub publication is purpose-specific and cannot enter Studio, text or an unsupported audio group', async () => {
+  const { choices, parseConnection } = await helpers();
+  const active = { id: 'voice', capability: 'speech', enabled: true, available: true, verified: true };
+  const models = [active, { ...active, id: 'inactive', enabled: false }, { ...active, id: 'draft', verified: false },
+    { ...active, id: 'missing', available: false }, { ...active, id: 'hidden' },
+    { ...active, id: 'still', capability: 'image' }, { ...active, id: 'clip', capability: 'video' },
+    { ...active, id: 'words', capability: 'text' }, { ...active, id: 'dictation', capability: 'transcription' }];
+  const shared = [group(1, [guideKey(11)], {
+    models: models.map(m => m.id).filter(id => id !== 'hidden'), model_hub: { models },
+  })];
+  const data = { groups: shared, video_groups: shared, audio_groups: [...shared, group(2)], text_groups: shared };
+  for (const [surface, id] of [['canvas', 'still'], ['canvas-video', 'clip'], ['canvas-audio', 'voice']]) {
+    const result = choices(data, surface);
+    assert.equal(result.groups.length, 1);
+    assert.deepEqual([...result.groups[0].models], [id]);
+    assert.deepEqual(result.groups[0].model_hub.models.map(model => model.id), [id]);
+  }
+  for (const surface of ['studio', 'canvas-text']) assert.equal(choices(data, surface).groups.length, 0);
+  assert.equal(parseConnection('audio-group-1'), null);
+  assert.equal(parseConnection('audio-group-1-key-0'), null);
+  assert.deepEqual({ ...parseConnection('audio-group-1-key-11') }, { group_id: 1, key_id: 11, media_type: 'audio' });
+});
+
+test('Canvas places Hub groups under Other, renders safe marks and offers exact per-model ceilings', async () => {
+  const cost = String(1 / 8), credits = String(Number(cost) * 2);
+  const hub = group(1, [guideKey(11)], { platform: 'openai', model_hub: { icon: '/ops-assets/neutral.svg',
+    models: [{ id: 'still', name: '<b>Example</b>', max_credits: credits, max_cost: cost },
+      { id: 'sketch', max_cost: cost }] } });
+  const { get, window, check, tab, selected } = await openGuide([hub, group(2, [], { platform: 'openai' })], {
+    surface: 'canvas', switching: true,
+    audioOptions: { groups: [group(1, [guideKey(11)], { model_hub: { icon: '/ops-assets/../outside.svg', models: [
+      { id: 'voice', max_cost: cost },
+    ] } })] },
+  });
+  get('[data-provider=other]').click();
+  assert.equal(check(1).closest('.guide-option').hidden, false);
+  assert.equal(check(2).closest('.guide-option').hidden, true);
+  assert.match(get('.guide-note').textContent, /审核.*待核验/);
+  assert.equal(get('.guide-mark img').getAttribute('src'), '/ops-assets/neutral.svg');
+  get('.guide-mark img').dispatchEvent(new window.Event('error'));
+  assert.equal(get('.guide-option use').getAttribute('href'), '/ops-assets/creation-platforms.svg#generic');
+  assert.equal(get('.guide-hub-limits b'), null);
+  const limits = [...window.document.querySelectorAll('.guide-hub-limits div')].map(row => row.textContent);
+  assert.ok(limits[0].includes(credits) && !limits[0].includes(cost));
+  assert.ok(limits[1].includes(cost) && limits[1].includes('分组倍率'));
+  get('.guide-hub-limits summary').click();
+  assert.equal(check(1).checked, false);
+  check(1).click();
+  tab('audio');
+  assert.equal(get('[data-media=audio]').hidden, false);
+  assert.equal(get('.guide-mark img'), null);
+  assert.match(get('.guide-hub-limits').textContent, /voice/);
+  assert.doesNotMatch(get('.guide-hub-limits').textContent, /still/);
+  check(1).click();
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, key_id: 11 }, { group_id: 1, key_id: 11, media_type: 'audio' }]]);
+  window.close();
+});
+
+test('first speech-only confirmation cannot create a key before the user chooses to enter', async () => {
+  const { window, selected, get, check } = await openGuide([], {
+    surface: 'canvas', mediaType: 'audio', audioOptions: { groups: [group(1)], initialId: 1 },
+  });
+  assert.equal(get('[data-media=audio]').getAttribute('aria-pressed'), 'true');
+  assert.equal(check(1).checked, true);
+  assert.match(get('.guide-go').textContent, /创建密钥/);
+  assert.deepEqual(selected, []);
+  get('.guide-go').click();
+  assert.deepEqual(selected, [[{ group_id: 1, media_type: 'audio', create_key: true }]]);
+  window.close();
+});
