@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -25,6 +26,8 @@ import (
 // separate clients and cannot affect the measurement.
 type listProbe struct {
 	reads  atomic.Int32
+	evals  atomic.Int32
+	sha    atomic.Int32
 	result func(context.Context, *redis.Cmd)
 }
 
@@ -37,6 +40,11 @@ func (p *listProbe) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 		switch cmd.Name() {
 		case "eval", "evalsha", "mget", "get":
 			p.reads.Add(1)
+			if cmd.Name() == "eval" {
+				p.evals.Add(1)
+			} else if cmd.Name() == "evalsha" {
+				p.sha.Add(1)
+			}
 			if p.result != nil {
 				p.result(ctx, cmd.(*redis.Cmd))
 				return cmd.Err()
@@ -89,6 +97,41 @@ func TestInflightListOneReadAndNoCompletedReuse(t *testing.T) {
 	m.SetError("")
 	require.True(t, reader.List(t.Context(), q).Available)
 	require.EqualValues(t, 4, probe.reads.Load())
+}
+
+func TestInflightListScriptReload(t *testing.T) {
+	m := miniredis.RunT(t)
+	writer := fixture(t, m.Addr())
+	l := writer.Begin(sample())
+	defer l.End()
+	q := query(t, "request_id=same-identifier", true)
+	expected := waitList(t, writer, q, 1, "waiting")
+	probe := new(listProbe)
+	reader := instrumentReader(t, m, probe)
+	for _, s := range []*Store{reader, writer} {
+		opt := s.client.Options()
+		require.Equal(t, 8, opt.PoolSize)
+		require.Equal(t, 8, opt.MaxActiveConns)
+		require.Zero(t, opt.MinIdleConns)
+	}
+	read := func(sha, eval int) {
+		t.Helper()
+		got := reader.List(t.Context(), q)
+		require.True(t, got.Available)
+		require.False(t, got.Truncated)
+		require.Equal(t, expected, got.Items)
+		require.EqualValues(t, sha, probe.sha.Load())
+		require.EqualValues(t, eval, probe.evals.Load())
+	}
+	read(1, 0)
+	require.NoError(t, reader.client.ScriptFlush(t.Context()).Err())
+	read(2, 1)
+	read(3, 1)
+	m.SetError("ERR fixture offline")
+	require.False(t, reader.List(t.Context(), q).Available)
+	require.EqualValues(t, 1, probe.evals.Load())
+	m.SetError("")
+	read(5, 1)
 }
 
 // A synthetic Redis reply lets the test hold a command in flight without
@@ -285,6 +328,150 @@ func TestInflightListExpiredReplyCannotSucceed(t *testing.T) {
 		}
 		require.True(t, reader.List(t.Context(), f).Available)
 		require.EqualValues(t, 2, probe.reads.Load())
+	})
+}
+
+func requireUnavailableNow(t *testing.T, ch <-chan Snapshot) {
+	t.Helper()
+	select {
+	case out := <-ch:
+		require.False(t, out.Available)
+		require.Equal(t, []Record{}, out.Items)
+		require.False(t, out.AsOf.IsZero())
+	default:
+		t.Fatal("caller is still waiting on blocked Redis")
+	}
+}
+
+func TestInflightListSaturatedAndUnshareable(t *testing.T) {
+	for _, mode := range []string{"saturated", "unshareable"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				probe := &listProbe{result: func(_ context.Context, cmd *redis.Cmd) {
+					<-release // Ignore cancellation like a stuck transport.
+					cmd.SetVal([]any{"ok", []any{}, []any{}})
+				}}
+				s := blockedReader(t, probe)
+				ctx := t.Context()
+				if mode == "unshareable" {
+					// A principal with no stable key ID must never join another read.
+					ctx = adminaccess.WithPrincipal(ctx, &adminaccess.Principal{Policy: adminaccess.Policy{FullAccess: true}})
+				}
+				var waiting []<-chan Snapshot
+				for i := range maxPendingLists {
+					raw := fmt.Sprintf("model=fixture-%d", i)
+					if mode == "unshareable" {
+						raw = ""
+					}
+					waiting = append(waiting, asyncList(ctx, s, query(t, raw, true)))
+				}
+				synctest.Wait()
+				require.EqualValues(t, maxPendingLists, probe.reads.Load())
+				if mode == "saturated" {
+					require.Len(t, s.reads.pending, maxPendingLists)
+					// A follower can still join a running scope at capacity.
+					follower := asyncList(ctx, s, query(t, "model=fixture-0", true))
+					synctest.Wait()
+					require.Empty(t, follower)
+					waiting = append(waiting, follower)
+				} else {
+					require.Empty(t, s.reads.pending)
+				}
+				excess := asyncList(ctx, s, query(t, "model=overflow", true))
+				synctest.Wait()
+				requireUnavailableNow(t, excess)
+				require.Equal(t, maxPendingLists, s.reads.running)
+				time.Sleep(cacheTimeout)
+				synctest.Wait()
+				for _, ch := range waiting {
+					requireUnavailableNow(t, ch)
+				}
+				require.Empty(t, s.reads.pending)
+				// Deadlines must not free execution slots until the blocked work exits.
+				again := asyncList(ctx, s, query(t, "model=again", true))
+				synctest.Wait()
+				requireUnavailableNow(t, again)
+				require.EqualValues(t, maxPendingLists, probe.reads.Load())
+				unblock()
+				synctest.Wait()
+				require.Zero(t, s.reads.running)
+				require.True(t, s.List(ctx, query(t, "", true)).Available)
+			})
+		})
+	}
+}
+
+func TestInflightListCanceledWorkersStayBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		probe := &listProbe{result: func(_ context.Context, cmd *redis.Cmd) {
+			<-release
+			cmd.SetVal([]any{"ok", []any{}, []any{}})
+		}}
+		s := blockedReader(t, probe)
+		f := query(t, "", true)
+		for i := range maxPendingLists + 2 {
+			parent := t.Context()
+			if i%2 == 0 {
+				parent = adminaccess.WithPrincipal(parent, &adminaccess.Principal{Policy: adminaccess.Policy{FullAccess: true}})
+			}
+			ctx, cancel := context.WithCancel(parent)
+			ch := asyncList(ctx, s, f)
+			synctest.Wait()
+			cancel()
+			synctest.Wait()
+			requireUnavailableNow(t, ch)
+			require.Empty(t, s.reads.pending)
+		}
+		require.EqualValues(t, maxPendingLists, probe.reads.Load())
+		require.Equal(t, maxPendingLists, s.reads.running)
+		unblock()
+		synctest.Wait()
+		require.Zero(t, s.reads.running)
+		require.True(t, s.List(t.Context(), f).Available)
+	})
+}
+
+func TestInflightListUnshareableCancellationLeavesSharedReadIntact(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		probe := &listProbe{result: func(_ context.Context, cmd *redis.Cmd) {
+			<-release
+			cmd.SetVal([]any{"partial", []any{}, []any{}})
+		}}
+		s := blockedReader(t, probe)
+		f := query(t, "", true)
+		key := adminaccess.Principal{KeyID: "fixture", Policy: adminaccess.Policy{FullAccess: true}}
+		full := adminaccess.WithPrincipal(t.Context(), &key)
+		a := asyncList(full, s, f)
+		synctest.Wait()
+		// Exercise the internal non-sharing path with the same key identity.
+		// The HTTP permission check remains outside this package.
+		restricted := adminaccess.Principal{KeyID: key.KeyID}
+		ctx, cancel := context.WithCancel(adminaccess.WithPrincipal(t.Context(), &restricted))
+		b := asyncList(ctx, s, f)
+		synctest.Wait()
+		require.EqualValues(t, 2, probe.reads.Load())
+		cancel()
+		synctest.Wait()
+		requireUnavailableNow(t, b)
+		c := asyncList(full, s, f)
+		synctest.Wait()
+		require.EqualValues(t, 2, probe.reads.Load())
+		unblock()
+		for _, result := range []<-chan Snapshot{a, c} {
+			got := <-result
+			require.True(t, got.Available)
+			require.True(t, got.Truncated)
+			require.Equal(t, []Record{}, got.Items)
+		}
 	})
 }
 
