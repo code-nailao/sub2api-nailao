@@ -102,10 +102,12 @@
           <template v-else>
             <UsageLookupBar
               :model-value="draft"
-              :clearable="Boolean(draft || applied || error)"
+              :mode="requestFilter.mode.value"
+              :clearable="Boolean(draft || applied || error || requestFilter.mode.value === 'prefix')"
               :invalid="Boolean(error || rangeInvalid)"
               :message="error ? lookupText(error) : rangeInvalid ? lookupText('prefixRange') : ''"
               @update:model-value="requestFilter.edit"
+              @update:mode="requestFilter.chooseMode"
               @search="submitSearch"
               @clear="clearSearch"
             />
@@ -192,7 +194,7 @@
           </div>
         </div>
         <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 break-all text-xs text-muted">
-          {{ lookupText('filtered', { id: applied }) }}
+          {{ lookupText('filtered', { mode: lookupText(applied.startsWith('^') ? 'prefix' : 'exact'), id: applied.replace(/^\^/, '') }) }}
         </p>
       </div>
 
@@ -206,6 +208,16 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
+        <UsageLivePanel
+          v-if="!rangeInvalid"
+          v-model:paused="livePaused"
+          :params="liveParams"
+          :history="usageLogs"
+          :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
+          :read="(params, options) => usageAPI.inflight(params, options)"
+          :read-page="signal => usageAPI.query(liveParams, { signal })"
+          @refresh="applyLivePage"
+        />
         <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
         <div v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length" role="status" class="card p-6 text-center text-sm text-muted">
           {{ lookupText('noPersonalMatch') }}
@@ -218,6 +230,7 @@
           :server-side-sort="true"
           :show-account-billing="false"
           :show-upstream-endpoint="false"
+          @inspecting="inspecting = $event"
           :default-sort-key="sortState.sort_by"
           :default-sort-order="sortState.sort_order"
           @sort="handleSort"
@@ -257,7 +270,9 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
-import { isBroadRequestSearch } from '@/features/sources/usage-lookup/query'
+import { isBroadRequestSearch, usageRequestLookupId } from '@/features/sources/usage-lookup/query'
+import UsageLivePanel from '@/features/sources/usage-lookup/UsageLivePanel.vue'
+import { reconcileHistory } from '@/features/sources/usage-lookup/liveRows'
 import { validBillingRange } from '@/features/sources/billing/api'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -287,6 +302,7 @@ import type {
   Group,
   GroupStat,
   ModelStat,
+  PaginatedResponse,
   TrendDataPoint,
   UsageLog,
   UsageQueryParams,
@@ -495,9 +511,17 @@ const buildUsageListParams = (page: number, pageSize: number): UsageQueryParams 
   sort_order: sortState.sort_order,
 })
 
+const livePaused = ref(false)
+const inspecting = ref(false)
+const liveParams = computed(() => buildUsageListParams(pagination.page, pagination.page_size))
+function applyLivePage(page: PaginatedResponse<UsageLog>) {
+  usageLogs.value = reconcileHistory(usageLogs.value, page.items)
+  pagination.total = page.total
+}
+
 function submitSearch(value: string) {
   if (!requestFilter.submit(value)) return
-  applied.value = draft.value
+  requestFilter.commit()
   reloadDetails()
 }
 
@@ -783,7 +807,7 @@ const exportToCSV = async () => {
       'Duration (ms)',
     ]
     const rows = allLogs.map((log) => [
-      ...(includeRequestId ? [log.request_id || ''] : []),
+      ...(includeRequestId ? [usageRequestLookupId(log.request_id)] : []),
       log.created_at,
       log.api_key?.name || '',
       log.model,
@@ -825,6 +849,9 @@ const exportToCSV = async () => {
 const ALWAYS_VISIBLE = ['created_at']
 const DEFAULT_HIDDEN_COLUMNS = ['user_agent']
 const HIDDEN_COLUMNS_KEY = 'user-usage-hidden-columns'
+// Old hidden-column preferences predate the request ID column. Keep it opt-in.
+const REQUEST_ID_VISIBLE_KEY = 'user-usage-show-request-id'
+const showRequestId = ref(false)
 
 const allColumns = computed<Column[]>(() => [
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
@@ -840,23 +867,30 @@ const allColumns = computed<Column[]>(() => [
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'cache_hit_rate', label: t('usage.performanceCache'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },
+  { key: 'request_id', label: lookupText('inputLabel'), sortable: false },
   { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
 ])
 
 const hiddenColumns = reactive<Set<string>>(new Set())
-const toggleableColumns = computed(() => allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key)))
+const toggleableColumns = computed(() => allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key) && !(applied.value && col.key === 'request_id')))
+const isColumnVisible = (key: string) => key === 'request_id' ? showRequestId.value : !hiddenColumns.has(key)
 const visibleColumns = computed(() => [
   ...(applied.value ? [{ key: 'request_id', label: lookupText('inputLabel'), sortable: false }] : []),
-  ...allColumns.value.filter((col) => ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key))
+  ...allColumns.value.filter((col) => !(applied.value && col.key === 'request_id') && (ALWAYS_VISIBLE.includes(col.key) || isColumnVisible(col.key)))
 ])
-const isColumnVisible = (key: string) => !hiddenColumns.has(key)
 const toggleColumn = (key: string) => {
+  if (key === 'request_id') {
+    showRequestId.value = !showRequestId.value
+    localStorage.setItem(REQUEST_ID_VISIBLE_KEY, String(showRequestId.value))
+    return
+  }
   if (hiddenColumns.has(key)) hiddenColumns.delete(key)
   else hiddenColumns.add(key)
   localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
 }
 const loadSavedColumns = () => {
   try {
+    showRequestId.value = localStorage.getItem(REQUEST_ID_VISIBLE_KEY) === 'true'
     const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
     const values = saved ? JSON.parse(saved) as string[] : DEFAULT_HIDDEN_COLUMNS
     values.forEach((key) => hiddenColumns.add(key))

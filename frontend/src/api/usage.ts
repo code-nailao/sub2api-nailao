@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import { readInflight, type InflightQuery, type InflightSnapshot } from '@/features/sources/usage-lookup/inflight'
 import type {
   UsageLog,
   UsageQueryParams,
@@ -380,8 +381,13 @@ export async function getMyErrorDetail(id: number): Promise<UserErrorRequestDeta
   return data
 }
 
+export function inflight(params: InflightQuery, options?: { signal?: AbortSignal }): Promise<InflightSnapshot> {
+  return readInflight(false, params, options?.signal)
+}
+
 export const usageAPI = {
   list,
+  inflight,
   query,
   getStats,
   getStatsByDateRange,

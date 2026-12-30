@@ -1,24 +1,86 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '@/api/client'
-import { list } from '@/api/admin/usage'
+import { inflight as adminInflight, list } from '@/api/admin/usage'
+import { inflight } from '@/api/usage'
 
 vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
 
 const adapter = apiClient.defaults.adapter
 const requestUrl = vi.fn()
+let payload: unknown
 
 beforeEach(() => {
+  payload = { items: [], total: 0 }
   requestUrl.mockClear()
   apiClient.defaults.adapter = async config => {
     requestUrl(apiClient.getUri(config))
     return {
       config, headers: {}, status: 200, statusText: 'OK',
-      data: { code: 0, data: { items: [], total: 0 } },
+      data: { code: 0, data: payload },
     }
   }
 })
 
 afterEach(() => { apiClient.defaults.adapter = adapter })
+
+const asOf = '2001-02-03T12:00:00Z'
+const item = {
+  live_id: 'event-a', api_key_id: 3, request_id: 'client:lookup_A', model: 'fixture',
+  started_at: asOf, updated_at: asOf, stage: 'streaming', stream: true,
+  first_token_ms: 0, group_id: 4, group_name: 'Fixture group', input_tokens: 0, output_tokens: 8, turn: 1,
+}
+const privileged = { user_id: 5, user_email: 'viewer@example.test', account_id: 6, account_name: 'Fixture account', attempt_count: 1 }
+const extra = { prompt: 'omitted', api_key: 'omitted', headers: 'omitted', upstream_request_id: 'omitted', actual_cost: 'omitted', user_agent: 'omitted' }
+const snapshot = { available: true, as_of: asOf, items: [{ ...item, ...privileged, ...extra }], truncated: false }
+
+describe('live usage transport', () => {
+  it('unwraps the personal snapshot and only returns the user projection', async () => {
+    payload = snapshot
+    const result = await inflight({ request_prefix: 'lookup_A', api_key_id: 3, model: 'fixture' })
+    expect(result).toEqual({ ...snapshot, items: [item] })
+    const url = new URL(requestUrl.mock.lastCall?.[0], 'https://example.test')
+    expect(url.pathname).toBe('/api/v1/usage/inflight')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ request_prefix: 'lookup_A', api_key_id: '3', model: 'fixture' })
+  })
+
+  it('keeps only authorized administrative metadata and serializes a single exact ID', async () => {
+    const query = { request_id: 'client:lookup_A', user_id: 5, group_id: 4, account_id: 6 }
+    payload = { ...snapshot, truncated: true, items: [...snapshot.items, { ...item, ...privileged, user_id: 7 }] }
+    const result = await adminInflight(query)
+    expect(result).toEqual({ ...snapshot, truncated: true, items: [{ ...item, ...privileged }] })
+    const url = new URL(requestUrl.mock.lastCall?.[0], 'https://example.test')
+    expect(url.pathname).toBe('/api/v1/admin/usage/inflight')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ request_id: query.request_id, user_id: '5', group_id: '4', account_id: '6' })
+  })
+
+  it.each([
+    { user_id: 1 }, { group_id: 1 }, { account_id: 1 }, { api_key_id: 0 }, { model: '  ' },
+    { request_id: '' }, { request_id: ['array'] }, { request_id: 'sk-fake' }, { request_prefix: 'client:short' },
+    { request_id: 'full', request_prefix: 'lookup_A' }, { request_lookup: 'full' }, { page: 1 },
+  ])('rejects an unsupported personal filter before sending a request %j', async params => {
+    await expect(inflight(params as never)).rejects.toThrow('Invalid live usage filters')
+    expect(requestUrl).not.toHaveBeenCalled()
+  })
+
+  it('omits unsafe optional values and flags invalid rows without inventing measurements', async () => {
+    payload = { ...snapshot, items: [
+      { ...item, request_id: 'client:sk-fake', group_name: 'Bearer dummy', first_token_ms: null, input_tokens: -1 },
+      { ...item, stage: 'finished' }, { ...item, api_key_id: 0 }, { ...item, started_at: 'invalid' },
+    ] }
+    const result = await inflight({})
+    expect(result.truncated).toBe(true)
+    expect(result.items).toHaveLength(1)
+    for (const key of ['request_id', 'group_name', 'first_token_ms', 'input_tokens']) expect(result.items[0]).not.toHaveProperty(key)
+    expect(result.items[0].output_tokens).toBe(8)
+  })
+
+  it('does not expose a cached list on an unavailable or malformed response', async () => {
+    payload = { ...snapshot, available: false }
+    expect((await inflight({})).items).toEqual([])
+    payload = { ...snapshot, as_of: 'not-a-time' }
+    await expect(inflight({})).rejects.toThrow('Invalid live usage response')
+  })
+})
 
 describe('admin usage lookup transport', () => {
   it('serializes only exact lookup parameters and pagination/sort on the wire', async () => {

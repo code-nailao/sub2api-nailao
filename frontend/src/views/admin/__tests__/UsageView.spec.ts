@@ -115,7 +115,8 @@ vi.mock('vue-i18n', async () => {
 
 const replaceRoute = vi.fn()
 let currentRoute = reactive({ path: '/admin/usage', query: routeQuery, hash: '' })
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
   useRoute: () => currentRoute,
   useRouter: () => ({ replace: replaceRoute })
 }))
@@ -343,6 +344,7 @@ describe('admin UsageView route filters', () => {
     await flushPromises()
     expect(getById).not.toHaveBeenCalled()
     expect((wrapper.vm as any).breakdownFilters).toEqual({})
+    expect(wrapper.find('[data-testid="usage-live"]').exists()).toBe(false)
     expect(list.mock.calls[0][0].start_date).toBe(formatLocalDate(new Date(Date.now() - 86400000)))
     currentRoute.path = '/admin/users'
     currentRoute.query = {}
@@ -1092,6 +1094,29 @@ describe('admin UsageView Excel export', () => {
 		} finally {
 			wrapper.unmount()
 			currentRoute = previous
+		}
+	})
+
+	it('freezes the export sort across pages and drops unsafe historic IDs', async () => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			const vm = wrapper.vm as any
+			const row = { model: 'fixture', request_id: 'client:sk-fixture', upstream_request_id: 'invalid/header' }
+			exportList.mockImplementationOnce(async () => {
+				vm.handleSort('model', 'asc')
+				return { items: Array.from({ length: 100 }, () => row), total: 101 }
+			}).mockResolvedValueOnce({ items: [row], total: 101 })
+			await vm.exportToExcel()
+			expect(exportList).toHaveBeenCalledTimes(2)
+			for (const [params] of exportList.mock.calls) {
+				expect(params).toMatchObject({ sort_by: 'created_at', sort_order: 'desc' })
+			}
+			expect(JSON.stringify(sheetAddAoa.mock.calls)).not.toContain('sk-fixture')
+			expect(JSON.stringify(sheetAddAoa.mock.calls)).not.toContain('invalid/header')
+			expect(saveAs).toHaveBeenCalledOnce()
+		} finally {
+			wrapper.unmount()
 		}
 	})
 

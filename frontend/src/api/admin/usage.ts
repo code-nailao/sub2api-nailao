@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { readInflight, type AdminInflightQuery } from '@/features/sources/usage-lookup/inflight'
 import type { AdminUsageLog, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
 import type { EndpointStat } from '@/types'
 
@@ -225,8 +226,13 @@ export async function cancelCleanupTask(taskId: number): Promise<{ id: number; s
   return data
 }
 
+export function inflight(params: AdminInflightQuery, options?: { signal?: AbortSignal }) {
+  return readInflight(true, params, options?.signal)
+}
+
 export const adminUsageAPI = {
   list,
+  inflight,
   getStats,
   searchUsers,
   searchApiKeys,

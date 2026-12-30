@@ -8,8 +8,9 @@ import UsageView from '@/views/admin/UsageView.vue'
 import enCommon from '@/i18n/locales/en/common'
 import zhCommon from '@/i18n/locales/zh/common'
 
-const { list, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser, listGroups, listErrors } = vi.hoisted(() => ({
+const { list, inflight, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser, listGroups, listErrors } = vi.hoisted(() => ({
   list: vi.fn(),
+  inflight: vi.fn(),
   getStats: vi.fn(),
   getModelStats: vi.fn(),
   getSnapshotV2: vi.fn(),
@@ -21,7 +22,7 @@ const { list, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser,
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    usage: { list, getStats },
+    usage: { list, inflight, getStats },
     dashboard: { getModelStats, getSnapshotV2 },
     users: { getById: getUser },
     groups: { list: listGroups },
@@ -108,6 +109,7 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
   list.mockReset().mockResolvedValue(page())
+  inflight.mockReset().mockResolvedValue({ available: true, items: [], as_of: new Date().toISOString(), truncated: false })
   getStats.mockReset().mockResolvedValue({})
   getModelStats.mockReset().mockResolvedValue({ models: [{ model: record.model }] })
   getSnapshotV2.mockReset().mockResolvedValue({ trend: [], groups: [] })
@@ -118,10 +120,60 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe('admin usage request lookup', () => {
+  it('polls the committed scope and applies a background page without reloading charts or losing the lower bound', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2001, 0, 2, 14))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-testid="usage-live"]')) this.callback([{ target, isIntersecting: true }])
+      }
+      disconnect() {}
+    })
+    list.mockResolvedValue({ ...page([record], 21), total_is_lower_bound: true })
+    const { view, input, form, router } = await render('?user_id=4&api_key_id=3&account_id=5&group_id=6', 'zh')
+    expect(inflight.mock.lastCall?.[0]).toEqual({ user_id: 4, api_key_id: 3, account_id: 5, group_id: 6 })
+    await vi.advanceTimersByTimeAsync(500)
+    await form().get('input[value="prefix"]').setValue()
+    await input().setValue('fixture_')
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(inflight).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    await form().trigger('submit')
+    await flushPromises()
+    expect(inflight.mock.lastCall?.[0]).toEqual({ user_id: 4, api_key_id: 3, account_id: 5, group_id: 6, request_prefix: 'fixture_' })
+    list.mockResolvedValueOnce({ ...page([{ ...record, id: 7, request_id: 'fixture_next', request_match: 'client' }], 22), total_is_lower_bound: true })
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(view.text()).toContain('fixture_next')
+    expect(view.text()).toContain('命中 · 客户端 ID')
+    expect(view.getComponent(Pagination).props('totalIsLowerBound')).toBe(true)
+    expect(view.getComponent(Pagination).props('total')).toBe(22)
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'fixture_', page: 1, exact_total: false })
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+    expect(getStats).toHaveBeenCalledTimes(1)
+    const count = inflight.mock.calls.length
+    await view.get('[data-testid="usage-column-settings"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(inflight).toHaveBeenCalledTimes(count)
+    await view.get('[data-testid="usage-column-settings"]').trigger('click')
+    await form().get('input[value="exact"]').setValue()
+    await input().setValue('fixture_next')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_lookup: 'fixture_next' })
+    expect(inflight.mock.lastCall?.[0]).toEqual({ request_id: 'fixture_next' })
+    const afterExact = inflight.mock.calls.length
+    await router.push({ query: { usage_log_id: '6' } })
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(view.find('[data-testid="usage-live"]').exists()).toBe(false)
+    expect(inflight).toHaveBeenCalledTimes(afterExact)
+  })
+
   it('places one control before the user, retains mixed filters on prefix pages and resets safely', async () => {
     list.mockResolvedValue(page([record], 51))
     const { view, form, input, router } = await render('?user_id=17&start_date=2001-01-01&end_date=2001-01-07')
@@ -363,6 +415,8 @@ describe('admin usage request lookup', () => {
   it.each([
     ['?request_lookup', 'Enter a full request ID'],
     ['?request_lookup=ok:Test&request_lookup=other:Test', 'Enter a full request ID'],
+    ['?request_id=ok:Test&request_lookup=other:Test', 'Enter a full request ID'],
+    ['?request_id=ok:Test&request_prefix=example_', 'Enter a full request ID'],
     ['?request_lookup=test%2Ffragment', 'Enter a full request ID'],
     ['?request_id=sk-fake-test', 'Enter a full request ID'],
     ['?usage_log_id=0', 'usage log ID in this link is invalid'],

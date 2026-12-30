@@ -180,10 +180,22 @@
           </template>
         </UsageFilters>
         <p v-if="!lookupActive && activeTab === 'usage' && applied && !rangeInvalid" role="status" class="break-all px-4 pt-3 text-xs text-muted sm:px-6">
-          {{ lookupText('filtered', { id: applied }) }}
+          {{ lookupText('filtered', { mode: lookupText('prefix'), id: applied.slice(1) }) }}
         </p>
 
         <div v-if="lookupRoute.mode !== 'invalid' && !rangeInvalid" v-show="lookupActive || activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
+          <p v-if="invalidLiveLink" class="px-4 py-3 text-xs text-muted sm:px-6">{{ lookupText('incompatible') }}</p>
+          <UsageLivePanel
+            v-else-if="liveParams"
+            v-model:paused="livePaused"
+            admin
+            :params="liveParams"
+            :history="usageLogs"
+            :busy="liveBusy"
+            :read="(params, options) => adminAPI.usage.inflight(params, options)"
+            :read-page="signal => adminAPI.usage.list(buildUsageListParams(1, pagination.page_size, false), { signal })"
+            @refresh="applyLivePage"
+          />
           <SourcesAdminLoadError v-if="logsFailed" :message="tooBroad ? lookupText('tooBroad') : t('admin.usage.failedToLoad')" @retry="loadLogs" />
           <div v-show="!logsFailed">
             <div v-if="lookupActive && loading && usageLogs.length === 0" class="grid min-h-40 place-items-center">
@@ -192,6 +204,8 @@
             <UsageTable
               v-else
               flat
+              diagnostics
+              @inspecting="inspecting = $event"
               :data="usageLogs"
               :loading="loading"
               :columns="visibleColumns"
@@ -204,16 +218,6 @@
               @userClick="handleUserClick"
               @ipGeoBatchFailed="handleIpGeoBatchFailed"
             >
-              <template #request-id="{ requestId }">
-                <RouterLink
-                  v-if="diagnosticRequestId(requestId)"
-                  :to="{ path: '/admin/connections', query: { request_id: diagnosticRequestId(requestId) } }"
-                  :title="`${t('nav.requestDiagnostics')} · ${requestId}`"
-                  class="rounded font-mono text-xs text-primary-600 hover:underline focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-primary-400"
-                  :class="singleLookup ? 'min-w-0 [overflow-wrap:anywhere]' : 'truncate'"
-                >{{ requestId }}</RouterLink>
-                <span v-else class="font-mono text-xs text-gray-500 dark:text-gray-400" :class="singleLookup ? 'min-w-0 [overflow-wrap:anywhere]' : 'truncate'" :title="requestId">{{ requestId }}</span>
-              </template>
               <template #empty>
                 <div v-if="lookupActive" class="space-y-1.5 text-center text-sm" role="status">
                   <p class="font-medium text-highlighted">{{ lookupText('noMatch') }}</p>
@@ -290,7 +294,8 @@ import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
-import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
+import UsageLivePanel from '@/features/sources/usage-lookup/UsageLivePanel.vue'
+import { reconcileHistory } from '@/features/sources/usage-lookup/liveRows'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
 import { isBroadRequestSearch, readUsageLookup, usageDiagnosticsLink, usageRequestLookupId, withoutUsageLookup } from '@/features/sources/usage-lookup/query'
@@ -316,7 +321,7 @@ import EndpointDistributionChart from '@/components/charts/EndpointDistributionC
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
+import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser, PaginatedResponse } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
 const { t } = useI18n()
 const { t: lookupText } = useUsageLookupText()
@@ -339,7 +344,7 @@ const diagnosticsTo = computed(() => {
   const target = lookupRoute.value
   if (target.mode !== 'lookup') return usageDiagnosticsLink()
   const linkedId = target.params.usage_log_id ? usageLogs.value[0]?.request_id : undefined
-  return usageDiagnosticsLink(diagnosticRequestId(linkedId) || target.params.request_lookup)
+  return usageDiagnosticsLink(usageRequestLookupId(linkedId) || target.params.request_lookup)
 })
 const exporting = ref(false)
 const statsFailed = ref(false)
@@ -611,12 +616,17 @@ const lookupMessage = computed(() => {
 
 const lookupControl = computed(() => ({
   modelValue: lookupDraft.value,
-  clearable: Boolean(lookupActive.value || lookupError.value || lookupDraft.value || applied.value),
+  mode: requestFilter.mode.value,
+  clearable: Boolean(lookupActive.value || lookupError.value || lookupDraft.value || applied.value || requestFilter.mode.value === 'prefix'),
   diagnosticsTo: diagnosticsTo.value,
   diagnosticsLabel: t('nav.requestDiagnostics'),
   invalid: Boolean(lookupError.value || rangeInvalid.value || lookupRoute.value.mode === 'invalid'),
   message: lookupMessage.value,
   'onUpdate:modelValue': editLookupDraft,
+  'onUpdate:mode': (mode: 'exact' | 'prefix') => {
+    lookupDraftEdited = true
+    requestFilter.chooseMode(mode)
+  },
   onSearch: submitLookup,
   onClear: clearLookup,
 }))
@@ -640,7 +650,7 @@ function submitLookup(value: string) {
   if (!result) return
   if (result.prefix) {
     activeTab.value = 'usage'
-    applied.value = lookupDraft.value
+    requestFilter.commit()
     if (lookupActive.value) {
       void router.push({ query: withoutUsageLookup(route.query), hash: route.hash })
     } else {
@@ -894,6 +904,8 @@ const exportToExcel = async () => {
   if (exporting.value || rangeInvalid.value || logsFailed.value || lookupRoute.value.mode === 'invalid') return
   exporting.value = true; exportProgress.show = true
   const c = new AbortController(); exportAbortController = c
+  const exportParams = buildUsageListParams(1, 100, true)
+  const filename = lookupActive.value ? 'usage_lookup.xlsx' : `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`
   try {
     let p = 1; let total = pagination.total; let exportedCount = 0
     const XLSX = await import('xlsx')
@@ -914,7 +926,7 @@ const exportToExcel = async () => {
     const ws = XLSX.utils.aoa_to_sheet([headers])
     while (!c.signal.aborted) {
       const res = await adminUsageAPI.list(
-        buildUsageListParams(p, 100, true),
+        { ...exportParams, page: p },
         { signal: c.signal }
       )
       if (c.signal.aborted) break
@@ -932,7 +944,7 @@ const exportToExcel = async () => {
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         log.total_cost?.toFixed(6) || '0.000000', log.actual_cost?.toFixed(6) || '0.000000',
         ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
-        log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || ''
+        usageRequestLookupId(log.request_id), usageRequestLookupId(log.upstream_request_id), log.user_agent || '', log.ip_address || ''
       ])
       if (rows.length) {
         XLSX.utils.sheet_add_aoa(ws, rows, { origin: -1 })
@@ -945,7 +957,6 @@ const exportToExcel = async () => {
     if(!c.signal.aborted) {
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Usage')
-      const filename = lookupActive.value ? 'usage_lookup.xlsx' : `usage_${filters.value.start_date}_to_${filters.value.end_date}.xlsx`
       saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename)
       appStore.showSuccess(t('usage.exportSuccess'))
     }
@@ -1005,9 +1016,11 @@ const visibleColumns = computed(() => {
     ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key)
   )
   if (!lookupActive.value && !applied.value) return columns
+  const priority = ['request_id']
+  if (usageLogs.value.some(row => row.request_match === 'upstream')) priority.push('upstream_request_id')
   return [
-    ...allColumns.value.filter(col => col.key === 'request_id'),
-    ...columns.filter(col => col.key !== 'request_id'),
+    ...allColumns.value.filter(col => priority.includes(col.key)),
+    ...columns.filter(col => !priority.includes(col.key)),
   ]
 })
 
@@ -1194,6 +1207,33 @@ const onErrPageSize = (s: number) => { errPageSize.value = s; errPage.value = 1;
 const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.value = true }
 
 const { open: showColumnDropdown, root: columnDropdownRef, style: columnMenuStyle } = useToolbarMenu(192)
+
+const livePaused = ref(false)
+const inspecting = ref(false)
+// A malformed legacy drill-down can fall back to ordinary history. Do not
+// turn that fallback into a subscription to every live request.
+const invalidLiveLink = computed(() => {
+  if (lookupActive.value) return false
+  const { query } = route
+  return routeFilterKeys.some(key => key in query && (key === 'start_date' || key === 'end_date'
+    ? !queryDate(query[key]) : !queryId(query[key])))
+    || (typeof query.start_date === 'string' && typeof query.end_date === 'string' && query.start_date > query.end_date)
+})
+const liveParams = computed(() => {
+  const target = lookupRoute.value
+  if (target.mode === 'invalid' || (target.mode === 'lookup' && target.params.usage_log_id)) return
+  if (target.mode === 'browse' && activeTab.value !== 'usage') return
+  return buildUsageListParams(pagination.page, pagination.page_size, false)
+})
+const liveBusy = computed(() => loading.value || logsFailed.value || exporting.value || inspecting.value ||
+  showColumnDropdown.value || showBalanceHistoryModal.value || showErrorModal.value || cleanupDialogVisible.value ||
+  requestFilter.editing(liveParams.value?.request_lookup ?? applied.value))
+
+function applyLivePage(page: PaginatedResponse<AdminUsageLog>) {
+  usageLogs.value = reconcileHistory(usageLogs.value, page.items)
+  pagination.total = page.total
+  pagination.totalIsLowerBound = page.total_is_lower_bound === true
+}
 
 function resetUsageResults() {
   usageLogs.value = []
