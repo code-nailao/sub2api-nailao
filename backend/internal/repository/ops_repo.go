@@ -1151,7 +1151,7 @@ func buildOpsSystemLogsWhere(filter *service.OpsSystemLogFilter) (string, []any,
 			hasConstraint = true
 		}
 		if v := strings.TrimSpace(filter.Query); v != "" {
-			like := "%" + v + "%"
+			like := "%" + escapeLikePattern(v) + "%"
 			args = append(args, like)
 			n := itoa(len(args))
 			clauses = append(clauses, "(l.message ILIKE $"+n+" OR COALESCE(l.request_id,'') ILIKE $"+n+" OR COALESCE(l.client_request_id,'') ILIKE $"+n+" OR COALESCE(l.extra::text,'') ILIKE $"+n+")")
