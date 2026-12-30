@@ -79,12 +79,14 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 	// complete small result from a sample. Sort only the bounded set. If
 	// the probe fills up, discard it and rerun the existing complete ID
 	// path under the SAME deadline. A hit never short-circuits diagnostics.
-	if params.Page == 1 && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
+	// Narrow pages go straight to IDs so they don't pay for a wide read
+	// before paging through even a small set of ambiguous matches.
+	const probeRows = 8
+	if params.Page == 1 && params.Limit() >= probeRows && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
 		filters.RequestPrefix == "" && (filters.RequestLookup != "" || filters.PersonalRequestID != "") {
-		probeLimit := min(8, params.Limit()) + 1
 		probe := fmt.Sprintf("SELECT * FROM (SELECT %s FROM usage_logs %s LIMIT %d) AS probe ORDER BY %s",
-			usageLogSelectColumns, where, probeLimit, order)
-		logs, err := r.smallUsagePage(ctx, probe, args, probeLimit-1)
+			usageLogSelectColumns, where, probeRows+1, order)
+		logs, err := r.smallUsagePage(ctx, probe, args, probeRows)
 		if err != nil {
 			return nil, nil, err
 		}

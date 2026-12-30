@@ -18837,10 +18837,11 @@
     {
       "path": "backend/internal/repository/usage_log_repo_lookup_test.go",
       "features": [
-        "admin_usage_diagnostic_lookup"
+        "admin_usage_diagnostic_lookup",
+        "usage_lookup_read_performance"
       ],
-      "reason": "Covers exact lookup predicates, paging and unchanged ordinary filters.",
-      "sha256": "84a4c1c8f1479cdd9014d9e685fcf3def02c1be3f6e1748a6c3aa33e7219ac7f"
+      "reason": "Covers exact lookup predicates, paging and unchanged ordinary filters. Verifies narrow exact pages issue only the ID-first read and ordinary pages retain the bounded probe.",
+      "sha256": "8d924b444fc24fa287d3b23181f118dc4220c5bf714d87c8b33995eba8e83fb7"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/group_query.go",
@@ -19871,8 +19872,8 @@
         "usage_request_aliases",
         "usage_lookup_read_performance"
       ],
-      "sha256": "968cc2d46c496fdb2e9e083f5e23335ac15b4860d920974cb0ec263f10cc2729",
-      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row."
+      "sha256": "36556ad1192f1771a0b1f7e7f109a347da3283df839cdbbab7f98f91d27486e9",
+      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row. Skip the probe if the requested page cannot hold the small batch."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index.go",
