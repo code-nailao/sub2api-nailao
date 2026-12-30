@@ -245,6 +245,19 @@ type streamUsageFrame struct {
 	hasData, invalid bool
 }
 
+// The client-tool adapter rebuilds separators. The tool limiter preserves
+// complete frames but can fold multiple upstream event fields into one.
+func untrustedResponsesFraming(body io.Reader) bool {
+	switch source := body.(type) {
+	case *responsesClientToolStreamBody:
+		return true
+	case *toolLimitSSEBody:
+		return source.ambiguousFrame.Load()
+	default:
+		return false
+	}
+}
+
 // Only the scanner goroutine examines pending. Expansion returns its first
 // line immediately and queues the rest, including the final synthetic blank.
 // Carry provenance with each line: a later repair must not invalidate earlier
@@ -254,8 +267,7 @@ func (s *openAISSEJSONDocumentScanner) scanUsageLine(body io.Reader, synthetic *
 	if !s.Scan() {
 		return false
 	}
-	_, rewritten := body.(*responsesClientToolStreamBody)
-	*synthetic = rewritten || (s.repaired.Load() && (queued || len(s.pending) != 0))
+	*synthetic = untrustedResponsesFraming(body) || (s.repaired.Load() && (queued || len(s.pending) != 0))
 	return true
 }
 

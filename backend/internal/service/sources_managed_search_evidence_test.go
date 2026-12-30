@@ -65,6 +65,11 @@ func priceManagedSearch(t *testing.T, pass, stream bool, resp *http.Response, pa
 		require.NoError(t, err)
 	}
 	require.Len(t, up.bodies, len(responses))
+	return recordedManagedSearch(t, account, result, stream)
+}
+
+func recordedManagedSearch(t *testing.T, account *Account, result *OpenAIForwardResult, stream bool) *UsageEvidence {
+	t.Helper()
 	require.NotNil(t, result)
 	require.Zero(t, result.SearchCount)
 	require.Zero(t, result.WebSearchCalls)
@@ -206,6 +211,82 @@ func TestSourcesUsageEvidenceManagedSearchBoundaries(t *testing.T) {
 	}
 }
 
+func TestSourcesUsageEvidenceManagedSearchProgressIdentity(t *testing.T) {
+	wire := managedSearchEvent("response.in_progress", `"response":{"id":"resp_A"}`) +
+		managedSearchEvent("response.completed", `"response":`+strings.Replace(managedSearchResponse(managedSearchItem), "private-marker-response", "resp_B", 1))
+	e := priceManagedSearch(t, false, true, evidenceSSE(wire), false)
+	checkManagedSearch(t, e.ManagedSearch, true, -1)
+	require.NotContains(t, e.JSON(), "resp_A")
+	require.NotContains(t, e.JSON(), "resp_B")
+
+	c := newOpenAIRejectedFieldTestContext(nil)
+	search := beginManagedSearch(c, []byte(`{}`))
+	observeOpenAISSEBody(upstreamResponseModelObserverFromContext(c), wire)
+	checkManagedSearch(t, search.evidence(), false, -1)
+	require.Empty(t, search.final)
+}
+
+func TestSourcesUsageEvidenceManagedSearchIdentityEvents(t *testing.T) {
+	body := []byte(fmt.Sprintf(managedSearchRequest, true))
+	response := strings.Replace(managedSearchResponse(managedSearchItem), "private-marker-response", "resp_B", 1)
+	final := managedSearchEvent("response.completed", `"response":`+response)
+	for _, kind := range []string{"response.created", "response.queued", "response.in_progress"} {
+		for _, tc := range []struct {
+			name, fields string
+			want         int
+		}{
+			{"same", `"response_id":"resp_B","response":{"id":"resp_B"}`, 1},
+			{"other snapshot", `"response":{"id":"resp_A"}`, -1},
+			{"other reference", `"response_id":"resp_A"`, -1},
+			{"within event", `"response_id":"resp_A","response":{"id":"resp_B"}`, -1},
+			{"duplicate reference", `"response_id":"resp_B","response_id":"resp_B"`, -1},
+			{"duplicate snapshot ID", `"response":{"id":"resp_B","\u0069d":"resp_A"}`, -1},
+			{"duplicate response", `"response":{"id":"resp_B"},"response":{"id":"resp_A"}`, -1},
+			{"null ID", `"response":{"id":null}`, -1},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				c := newOpenAIRejectedFieldTestContext(body)
+				search := beginManagedSearch(c, body)
+				observeOpenAISSEBody(upstreamResponseModelObserverFromContext(c), managedSearchEvent(kind, tc.fields)+final)
+				checkManagedSearch(t, search.evidence(), true, tc.want)
+			})
+		}
+	}
+}
+
+func TestSourcesUsageEvidenceManagedSearchIdentityAliases(t *testing.T) {
+	body := []byte(fmt.Sprintf(managedSearchRequest, true))
+	response := strings.Replace(managedSearchResponse(managedSearchItem), "private-marker-response", "resp_B", 1)
+	final := managedSearchEvent("response.done", `"response":`+response)
+	progress := managedSearchEvent("response.in_progress", `"response":{"id":"resp_B"}`)
+	for _, tc := range []struct {
+		name, wire string
+		want       int
+	}{
+		{"unbound terminal", progress + strings.Replace(final, `"id":"resp_B",`, "", 1), -1},
+		{"reference on terminal", progress + managedSearchEvent("response.done", `"response_id":"resp_B","response":`+strings.Replace(response, `"id":"resp_B",`, "", 1)), 1},
+		{"across lifecycle", progress + managedSearchEvent("response.queued", `"response":{"id":"resp_A"}`) + final, -1},
+		{"delta conflicting aliases", managedSearchEvent("response.output_text.delta", `"response":{"id":"resp_A"},"response_id":"resp_B","delta":"x"`) + final, -1},
+		{"delta reference", managedSearchEvent("response.output_text.delta", `"response_id":"resp_A","delta":"x"`) + final, -1},
+		{"duplicate delta reference", managedSearchEvent("response.output_text.delta", `"response_id":"resp_B","response_id":"resp_B"`) + final, -1},
+		{"escaped reference", managedSearchEvent("response.output_text.delta", `"response\u005fid":"resp_A"`) + final, -1},
+		{"untyped reference", `data: {"response_id":"resp_A"}` + "\n\n" + final, -1},
+		{"item aliases", managedSearchEvent("response.output_item.done", `"response_id":"resp_B","response":{"id":"resp_A"},"item":`+managedSearchItem) + final, -1},
+		{"search reference", managedSearchEvent("response.web_search_call.completed", `"response_id":"resp_A","item_id":"private-marker-first"`) + final, -1},
+		{"terminal aliases", managedSearchEvent("response.done", `"response_id":"resp_A","response":`+response), -1},
+		{"duplicate terminal reference", managedSearchEvent("response.completed", `"response_id":"resp_B","response_id":"resp_A","response":`+response), -1},
+		{"consistent stream", progress + managedSearchEvent("response.output_text.delta", `"response_id":"resp_B","delta":"x"`) + final, 1},
+		{"item and metadata IDs", managedSearchEvent("response.output_item.added", `"id":"event","item":{"type":"message","id":"item","response_id":"other"}`) + managedSearchEvent("response.output_text.delta", `"metadata":{"response_id":"other"},"delta":"response_id"`) + final, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newOpenAIRejectedFieldTestContext(body)
+			search := beginManagedSearch(c, body)
+			observeOpenAISSEBody(upstreamResponseModelObserverFromContext(c), tc.wire)
+			checkManagedSearch(t, search.evidence(), true, tc.want)
+		})
+	}
+}
+
 func TestSourcesUsageEvidenceManagedSearchAttemptIsolation(t *testing.T) {
 	body := []byte(fmt.Sprintf(managedSearchRequest, true))
 	c := newOpenAIRejectedFieldTestContext(body)
@@ -258,4 +339,53 @@ func TestSourcesUsageEvidenceManagedSearchSize(t *testing.T) {
 	require.Contains(t, basis.JSON(), "managed_search")
 	basis.Kind = "aggregate"
 	require.NotContains(t, basis.JSON(), "managed_search")
+}
+
+func TestSourcesUsageEvidenceManagedSearchToolLimitHeaders(t *testing.T) {
+	progress := managedSearchEvent("response.in_progress", `"response":{`+managedSearchUsage+`}`)
+	final := "event: response.completed\n" + managedSearchEvent("response.completed", `"response":`+managedSearchResponse(managedSearchItem, managedSearchMessage))
+	for _, stream := range []bool{false, true} {
+		for _, pass := range []bool{false, true} {
+			for _, tc := range []struct {
+				name, extra string
+				trusted     bool
+			}{
+				{"clean", "", true},
+				{"ambiguous", "event: response.failed\n", false},
+			} {
+				t.Run(fmt.Sprintf("%s/stream=%t/pass=%t", tc.name, stream, pass), func(t *testing.T) {
+					body := []byte(fmt.Sprintf(`{"model":"gpt-5.1","stream":%t,"tools":[{"type":"web_search"}],"max_tool_calls":1,"input":"private-marker-input"}`, stream))
+					up := &httpUpstreamRecorder{responses: []*http.Response{
+						newOpenAIRejectedFieldTestResponse(http.StatusBadRequest, toolLimitRejectedJSON),
+						evidenceSSE(progress + chatText + tc.extra + final),
+					}}
+					account := newOpenAIRejectedFieldTestAccount()
+					account.Extra["openai_passthrough"] = pass
+					c, rec := chatKeepaliveContext()
+					c.Request = newOpenAIRejectedFieldTestContext(body).Request
+					result, err := newOpenAIRejectedFieldTestService(up).Forward(t.Context(), c, account, body)
+					require.NoError(t, err)
+					require.NotNil(t, result)
+					require.Len(t, up.bodies, 2)
+					require.True(t, gjson.GetBytes(up.bodies[0], "max_tool_calls").Exists())
+					require.False(t, gjson.GetBytes(up.bodies[1], "max_tool_calls").Exists())
+					require.Equal(t, http.StatusOK, rec.Code)
+					require.Contains(t, rec.Body.String(), `"status":"completed"`)
+					require.NotContains(t, rec.Body.String(), "event: response.failed")
+					stored := recordedManagedSearch(t, account, result, stream)
+					if stream {
+						facts := stored.StreamUsage
+						require.True(t, facts.CumulativeUsage)
+						require.Equal(t, tc.trusted, facts.TerminalUsage)
+						require.Equal(t, tc.trusted, facts.EndReason == "completed")
+					}
+					count := -1
+					if tc.trusted {
+						count = 1
+					}
+					checkManagedSearch(t, stored.ManagedSearch, true, count)
+				})
+			}
+		}
+	}
 }

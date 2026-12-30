@@ -117,8 +117,43 @@ func (m *managedSearchObserver) matchResponse(id gjson.Result) {
 	key, ok := searchIdentity(id)
 	if !ok || (m.responseID != [sha256.Size]byte{} && m.responseID != key) {
 		m.uncertain = true
+		return
 	}
 	m.responseID = key
+}
+
+// Most token deltas have no response identity. Inspect only the envelope
+// when a reference may be present, without decoding text or tool arguments.
+// ForEach exposes repeated keys, including escaped spellings, unlike Get.
+func (m *managedSearchObserver) observeReference(data []byte) {
+	if m.uncertain || (!bytes.Contains(data, []byte(`"response_id"`)) &&
+		!bytes.Contains(data, []byte(`"response"`)) && !bytes.Contains(data, []byte(`\u`))) {
+		return
+	}
+	if len(data) > maxManagedSearchFrame {
+		m.uncertain = true
+		return
+	}
+	var seenID, seenResponse bool
+	parseRawJSONView(data).ForEach(func(key, value gjson.Result) bool {
+		switch key.Str {
+		case "response_id":
+			if seenID {
+				m.uncertain = true
+				return false
+			}
+			seenID = true
+			m.matchResponse(value)
+		case "response":
+			if seenResponse || !value.IsObject() || hasDuplicateJSONObjectKeys(value) {
+				m.uncertain = true
+				return false
+			}
+			seenResponse = true
+			m.matchResponse(value.Get("id"))
+		}
+		return !m.uncertain
+	})
 }
 
 func (m *managedSearchObserver) record(set *searchItemSet, id gjson.Result, state searchItemState) {
@@ -181,10 +216,9 @@ func (m *managedSearchObserver) output(items gjson.Result) searchItemSet {
 	return set
 }
 
-// Like the live scanner, reject separators rebuilt by the client-tool
-// adapter. Buffering the rewritten body cannot recover the original framing.
+// Buffering an adapted body cannot recover its original framing.
 func (m *managedSearchObserver) checkBufferedSource(source io.Reader) {
-	if _, rewritten := source.(*responsesClientToolStreamBody); rewritten && m != nil {
+	if m != nil && untrustedResponsesFraming(source) {
 		m.uncertain = true
 	}
 }
@@ -215,6 +249,15 @@ func (o *upstreamResponseModelObserver) observeResponsesFrame(name, event string
 		}
 		if event != "" && event != "response" {
 			m.observe(data, event)
+		} else {
+			m.observeReference(data)
+		}
+		// A conflicting response can still reveal that an undeclared search
+		// was present. Report unknown without merging any of its items.
+		if m.uncertain && !m.declared && !m.observed && sourcesResponsesCompletion(event) && len(data) <= maxManagedSearchFrame &&
+			(bytes.Contains(data, []byte(openAIWebSearchCallItemType)) || bytes.Contains(data, []byte(`\u`))) {
+			root := parseRawJSONView(data)
+			m.observed = root.Get(`response.output.#(type=="web_search_call")`).Exists() || root.Get(`output.#(type=="web_search_call")`).Exists()
 		}
 	}
 	o.ObserveOpenAI(data, event)
@@ -225,30 +268,27 @@ func (m *managedSearchObserver) observe(data []byte, event string) {
 		return
 	}
 	switch event {
-	case "response.created":
-		// The creation snapshot may echo history. Only bind its response ID.
-		if len(data) > maxManagedSearchFrame {
-			m.uncertain = true
-			return
-		}
-		m.matchResponse(parseRawJSONView(data).Get("response.id"))
-		return
+	case "response.created", "response.queued", "response.in_progress":
+		// Bind identity even before the first search. Never count snapshot history.
 	case "response.output_item.added", "response.output_item.done",
 		"response.web_search_call.completed", "response.web_search_call.failed",
 		"response.web_search_call.in_progress", "response.web_search_call.searching",
 		"response.completed", "response.done", "", "response":
+		if !m.observed && !m.declared && !strings.HasPrefix(event, "response.web_search_call.") &&
+			!bytes.Contains(data, []byte("web_search")) && !bytes.Contains(data, []byte(`\u`)) {
+			// An unrelated first terminal cannot be replaced by a later turn.
+			if sourcesResponsesCompletion(event) {
+				m.uncertain = true
+			} else {
+				m.observeReference(data)
+			}
+			return
+		}
 	case "response.failed", "response.incomplete", "response.cancelled", "response.canceled", "error":
 		m.uncertain = true
 		return
 	default:
-		return
-	}
-	if !m.observed && !m.declared && !strings.HasPrefix(event, "response.web_search_call.") &&
-		!bytes.Contains(data, []byte("web_search")) && !bytes.Contains(data, []byte(`\u`)) {
-		// An unrelated first terminal cannot be replaced by a later turn.
-		if event == "response.completed" || event == "response.done" {
-			m.uncertain = true
-		}
+		m.observeReference(data)
 		return
 	}
 	if len(data) > maxManagedSearchFrame || !json.Valid(data) {
@@ -261,7 +301,19 @@ func (m *managedSearchObserver) observe(data []byte, event string) {
 	}
 	root := parseRawJSONView(data)
 	m.matchResponse(root.Get("response_id"))
+	if response := root.Get("response"); response.Exists() {
+		if !response.IsObject() {
+			m.uncertain = true
+			return
+		}
+		m.matchResponse(response.Get("id"))
+	}
+	if m.uncertain {
+		return
+	}
 	switch event {
+	case "response.created", "response.queued", "response.in_progress":
+		return
 	case "response.output_item.added", "response.output_item.done":
 		item := root.Get("item")
 		if id := root.Get("item_id"); id.Exists() && item.Get("type").Str == openAIWebSearchCallItemType && id.Str != item.Get("id").Str {
@@ -287,9 +339,14 @@ func (m *managedSearchObserver) finish(root gjson.Result) {
 	wrapped := response.Exists()
 	if !wrapped {
 		response = root
+		m.matchResponse(response.Get("id"))
 	}
-	m.matchResponse(response.Get("id"))
-	if response.Get("status").Str != "completed" || response.Get("error").Type != gjson.Null ||
+	// A prior ID cannot fill in for a missing identity on the final snapshot.
+	if m.responseID != [sha256.Size]byte{} && !response.Get("id").Exists() && !root.Get("response_id").Exists() {
+		m.uncertain = true
+		return
+	}
+	if m.uncertain || response.Get("status").Str != "completed" || response.Get("error").Type != gjson.Null ||
 		response.Get("incomplete_details").Type != gjson.Null || root.Get("incomplete_details").Type != gjson.Null ||
 		root.Get("error").Type != gjson.Null || (root.Get("status").Exists() && root.Get("status").Str != "completed") {
 		m.uncertain = true

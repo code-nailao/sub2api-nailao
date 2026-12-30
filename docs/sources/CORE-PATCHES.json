@@ -18999,10 +18999,11 @@
     {
       "path": "backend/internal/service/sources_tool_limit_sse.go",
       "features": [
-        "upstream_0232_tool_limit"
+        "upstream_0232_tool_limit",
+        "usage_pricing_evidence"
       ],
-      "reason": "Uses bounded SSE parsing to discard unfinished events, coalesce multiline data and reconcile failure names and payloads before delivery or metering. Assemble bounded SSE fields with byte appends while preserving event framing.",
-      "sha256": "404a6b8182bfe89b3fa55f4c1404dc4065d84a7e73c0abdeec183bac305689a1"
+      "reason": "Uses bounded SSE parsing to discard unfinished events, coalesce multiline data and reconcile failure names and payloads before delivery or metering. Assemble bounded SSE fields with byte appends while preserving event framing. Expose a per-attempt ambiguity flag to evidence observers before event names are folded, without changing emitted bytes, metering or retries.",
+      "sha256": "59c329f4ea8ecc0b0240e6574f836d1d901dde929705cf8bf0cf1ed3a8d148b5"
     },
     {
       "path": "backend/internal/service/sources_tool_limit_sse_test.go",
@@ -21610,16 +21611,16 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "48bdaea8ab642f184c7b0b4dd5f0bda986a5f8b88f8b466a19022a0884462a29",
-      "reason": "Confirms completed managed web searches against the terminal output, rejecting ambiguous or repeated historical identities. Only an optional count and two flags leave the bounded per-attempt observer. Require trusted Responses completion for live streams and apply the same checks to buffered SSE before certifying search counts. Leave search counts unknown when a client-tool adapter has reconstructed buffered event separators."
+      "sha256": "c9f1dd05813a65bc4a5e496a28ca6200212c9f97c8d8536a6eec2088661235d1",
+      "reason": "Confirms completed managed web searches against the terminal output, rejecting ambiguous or repeated historical identities. Only an optional count and two flags leave the bounded per-attempt observer. Require trusted Responses completion for live streams and apply the same checks to buffered SSE before certifying search counts. Leave search counts unknown when a client-tool adapter has reconstructed buffered event separators. Bind search observations to one response across creation, queue, progress, reference and terminal events. Reject conflicting or duplicate identities and ambiguous buffered tool-limit framing."
     },
     {
       "path": "backend/internal/service/sources_managed_search_evidence_test.go",
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "40a296477fffa90292c97fc3ed42e2595d3694162e635d1df3dec07a9006de92",
-      "reason": "Tests JSON, live and buffered Responses, tool declarations, historical echoes, duplicate items, mixed outcomes, contradictory or missing terminals, retry isolation, privacy and pricing compatibility."
+      "sha256": "28177634e5ac22e919a1ad29b4147e10fd559b6852da8f7ffcb30582038e7807",
+      "reason": "Tests JSON, live and buffered Responses, tool declarations, historical echoes, duplicate items, mixed outcomes, contradictory or missing terminals, retry isolation, privacy and pricing compatibility. Covers mixed response identities, escaped duplicate fields, valid aliases and ambiguous tool-limit event names through live and buffered pricing with unchanged costs and retry counts."
     },
     {
       "path": "backend/internal/service/sources_search_stream_conflict_test.go",
@@ -21666,8 +21667,8 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "9b627c988ab7f7465f68a919732eb15a67da2d1249d1039ae6d7d3312908a180",
-      "reason": "Defines bounded stream evidence for HTTP text protocols. Separates initial, cumulative and terminal usage from protocol endings and downstream interruption. Allows only fixed labels. Reject contradictory and truncated success signals, give explicit failures precedence, and carry only fixed labels and flags across lines. Reject malformed event types, duplicate members and repeated event declarations as completion evidence. Retain explicit failure even when a later header replaces it. Distinguish original event separators from document repairs and client-tool rewrites while retaining independently verified observations."
+      "sha256": "98e5eb11cac5a52bb23affd331785b3519f42cf9b15574162f69fc130a1dd783",
+      "reason": "Defines bounded stream evidence for HTTP text protocols. Separates initial, cumulative and terminal usage from protocol endings and downstream interruption. Allows only fixed labels. Reject contradictory and truncated success signals, give explicit failures precedence, and carry only fixed labels and flags across lines. Reject malformed event types, duplicate members and repeated event declarations as completion evidence. Retain explicit failure even when a later header replaces it. Distinguish original event separators from document repairs and client-tool rewrites while retaining independently verified observations. Exclude tool-limit frames with ambiguous original event names from positive stream completion evidence, preserving earlier verified usage."
     },
     {
       "path": "backend/internal/service/sources_stream_usage_evidence_test.go",
