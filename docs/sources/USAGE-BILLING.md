@@ -68,7 +68,7 @@ ORDER BY recorded_at, event_id;
 | `pricing_at`、`pricing_source` | 记录本地采用的请求时刻（`request`）或缺失时的记录时刻（`record`）。固定拒绝费使用原预留创建时间（`reservation`），持久图片使用原报价记录时间（`quote`）。`usage_created_at` 来自原用量，表列 `recorded_at` 是证据写入时间。均不能代替上游实扣时间。 |
 | `kind` | `usage` 为普通用量，`aggregate` 为多轮合并，`rejection` 为已确认固定拒绝费，`image` 为持久图片最终结算。`journal` 从已校验的团队或工具回执提取本地计量，不推断缺失的定价时刻与上游请求号。 |
 | `account_id`、`parent_account_id`、`group_id`、`channel_id` | 仅保留当时可用的内部路由编号。只按已确认的身份范围定位上游凭证。 |
-| `upstream_request_id` | 普通 HTTP 只取账号指定、在允许名单内的单值请求标识头，长连接及合并计量不取。拒绝费取原拒绝凭证的请求标识，持久图片取任务标识。过长或格式异常则省略，不截断匹配。标识冲突或来源不明时保留待核。 |
+| `upstream_request_id` | 普通 HTTP 只取账号指定、在允许名单内的单值请求标识头，支持 `X-Oneapi-Request-Id`。未配置或指定头缺失时不尝试其他头。长连接及合并计量不取。拒绝费取原拒绝凭证的请求标识，持久图片取任务标识。过长或格式异常则省略，不截断匹配。标识冲突或来源不明时保留待核。 |
 | `sent_model`、`response_model`、`billing_mode`、`service_tier`、`observed_tier`、`fixed_tier` | 分开发出模型、响应声明、本地计费方式与各类档位。普通用量的 Token 桶按网关口径拆分，通用网关在本地缓存改写前取值。图片和缓存细分桶不能重复累加。 |
 | `total_cost`、`actual_cost`、`rate_multiplier`、分项费用 | 原用量的本地计价快照，含可用的长上下文和免费档位标记。分项可能不含附加费用，不能按分项或单一倍率重建账本。余额与配额仍以原结算为准。 |
 | `account_rate_multiplier`、`account_rate_source`、`account_stats_cost`、`fixed_upstream_cost` | 账号倍率来自默认值（`default`）或账号设置（`account`，可能由同步写回）。统计成本和拒绝费预留中的固定成本只表示本地口径。显式零保留，未知来源留空。 |

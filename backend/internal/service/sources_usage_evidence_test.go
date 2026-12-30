@@ -70,6 +70,40 @@ func TestSourcesUsageEvidenceGateways(t *testing.T) {
 	require.False(t, e.UsageCreatedAt.IsZero())
 }
 
+func TestSourcesUsageEvidenceConfiguredOneAPIRequestID(t *testing.T) {
+	account := &Account{Extra: map[string]any{AccountExtraUpstreamRequestIDHeader: " x-ONEAPI-request-ID "}}
+	headers := make(http.Header)
+	headers.Set("X-Oneapi-Request-Id", "independent-id")
+	headers.Set("X-Request-Id", "unselected-id")
+	log := &UsageLog{Model: "model-a"}
+	evidence := func(aggregate bool) *UsageEvidence {
+		return gatewayUsageEvidence(log, account, headers, UsageTokens{}, ServiceTierBillingResolution{}, time.Now(), false, aggregate)
+	}
+	logged := usageUpstreamRequestIDPtr(account, headers, false)
+	require.NotNil(t, logged)
+	got := evidence(false)
+	require.Equal(t, "independent-id", got.UpstreamRequestID)
+	require.Equal(t, *logged, got.UpstreamRequestID)
+	require.Contains(t, got.JSON(), `"upstream_request_id":"independent-id"`)
+	require.NotContains(t, got.JSON(), "unselected-id")
+	require.Empty(t, evidence(true).UpstreamRequestID)
+	log.OpenAIWSMode = true
+	require.Empty(t, evidence(false).UpstreamRequestID)
+	log.OpenAIWSMode = false
+
+	headers.Add("X-Oneapi-Request-Id", "duplicate-id")
+	require.Empty(t, evidence(false).UpstreamRequestID)
+	for _, invalid := range []string{"", "sk-fixture", "two words", "a,b", strings.Repeat("x", 129)} {
+		headers.Set("X-Oneapi-Request-Id", invalid)
+		require.Empty(t, evidence(false).UpstreamRequestID)
+	}
+	headers.Del("X-Oneapi-Request-Id")
+	require.Empty(t, evidence(false).UpstreamRequestID)
+	headers.Set("X-Oneapi-Request-Id", "independent-id")
+	account.Extra = nil
+	require.Empty(t, evidence(false).UpstreamRequestID)
+}
+
 func TestSourcesUsageEvidencePrivacyAndMissingValues(t *testing.T) {
 	a := &Account{}
 	h := http.Header{"Authorization": {"private-marker"}, "X-Request-Id": {"direct-id"}}

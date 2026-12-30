@@ -95,7 +95,7 @@ func evidenceID(v string) string {
 func evidenceRequestID(a *Account, h http.Header) string {
 	name := strings.ToLower(UpstreamRequestIDHeaderName(a))
 	switch name {
-	case "x-request-id", "request-id", "x-requestid", "x-trace-id", "cf-ray":
+	case "x-request-id", "request-id", "x-requestid", "x-oneapi-request-id", "x-trace-id", "cf-ray":
 		if values := h.Values(name); len(values) == 1 {
 			return evidenceID(values[0])
 		}
