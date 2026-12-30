@@ -54,6 +54,33 @@ describe('key group change hints', () => {
     })
   }
 
+  it('never requests unapproved icons and falls back on image failure', async () => {
+    const icon = '/ops-assets/fixture_2.png'
+    const wrapper = render({ model_hub: { icon, models: [] } })
+    expect(wrapper.get('img').attributes('src')).toBe(icon)
+    await wrapper.get('img').trigger('error')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('.groupOptionItemBadge svg').exists()).toBe(true)
+    for (const invalid of [undefined, '//other/badge.svg', 'data:image/png,invalid',
+      '/ops-assets/../badge.svg', '/ops-assets/a%2fb.png', '/ops-assets/badge.svg?x', '/api/badge.svg']) {
+      await wrapper.setProps({ group: group({ model_hub: { icon: invalid, models: [] } }) })
+      expect(wrapper.find('img').exists()).toBe(false)
+      expect(wrapper.findComponent({ name: 'PlatformIcon' }).exists()).toBe(false)
+      expect(wrapper.find('.groupOptionItemBadge svg').exists()).toBe(true)
+    }
+    await wrapper.setProps({ group: group() })
+    expect(wrapper.findComponent({ name: 'PlatformIcon' }).exists()).toBe(true)
+  })
+
+  it('shows peak windows only for ordinary groups and keeps the personal hub rate', async () => {
+    const peak = { peak_rate_enabled: true, peak_start: '12:00', peak_end: '14:00', peak_rate_multiplier: 2 }
+    const wrapper = render(peak)
+    expect(wrapper.text()).toContain('12:00-14:00 ×2')
+    await wrapper.setProps({ group: group({ ...peak, model_hub: { models: [] } }), rates: { 5: 0.65 } })
+    expect(wrapper.text()).not.toContain('12:00-14:00')
+    expect(wrapper.get('.rounded-full .font-bold').text()).toBe('0.65x')
+  })
+
   it.each([0.07, 0.1])('uses the original lowercase x and proportional digits at %s', rate => {
     const wrapper = render({ rate_multiplier: rate })
     const pill = wrapper.get('.rounded-full')

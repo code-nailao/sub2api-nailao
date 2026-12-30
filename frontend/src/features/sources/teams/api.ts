@@ -1,5 +1,5 @@
 import { apiClient } from '@/api/client'
-import type { GroupPlatform } from '@/types'
+import type { Group } from '@/types'
 
 export type Role = 'owner' | 'admin' | 'member'
 export type Period = 'none' | 'daily' | 'weekly' | 'monthly'
@@ -107,7 +107,9 @@ export interface Hold {
   can_reconcile: boolean
 }
 export type HoldDetail = Hold & {events: HoldEvent[]}
-export type TeamGroup = { id: number; name: string; platform: GroupPlatform; rate_multiplier: number; group_version: string }
+export type TeamGroup = Pick<Group, 'id' | 'name' | 'platform' | 'rate_multiplier' | 'model_hub'> & {
+  group_version: string
+}
 
 export function validGroupVersion(value: unknown): value is string {
   // Require a single nonempty header value. Never normalize an opaque version.

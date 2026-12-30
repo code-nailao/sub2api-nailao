@@ -86,6 +86,7 @@ func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 }
 
 func provideCleanup(
+	modelHub *service.ModelHub,
 	sourcesMediaEngine *service.SourcesMediaEngine,
 	accountWallet *service.AccountWalletReader,
 	entClient *ent.Client,
@@ -173,6 +174,7 @@ func provideCleanup(
 				}
 				return nil
 			}},
+			{"SourcesModelHub", func() error { modelHub.Stop(); return nil }},
 			{"SourcesMediaEngine", func() error { sourcesMediaEngine.Stop(); return nil }},
 			{"DigestSessionStore", func() error {
 				if digestSessions != nil {

@@ -18,6 +18,7 @@
 - [EXTENSIONS.md](EXTENSIONS.md)：从旧私有分支迁移时的保留与退出范围。
 - [KEY-SMART-ROUTING.md](KEY-SMART-ROUTING.md) 介绍候选多选与排序、跨平台原模型优先、精确别名、评分、会话保持、计价与回退。
 - [GATEWAY-RELIABILITY.md](GATEWAY-RELIABILITY.md) 介绍模型目录、流式保活、监控历史汇总和原生异步图片防重。
+- [MODEL-HUB.md](MODEL-HUB.md) 说明聚合模型专用组的部署、核价、密钥与画布接入、回执核验和停卖回退。
 - [MODEL-PLAZA-PRICING.md](MODEL-PLAZA-PRICING.md)：独立币种参考价、管理员维护和完整价格下载。
 - [MEDIA-ENGINE.md](MEDIA-ENGINE.md)：媒体引擎持久图片任务的状态机、资金边界与运行配置。
 - [CLAUDE-OPENAI-CACHE.md](CLAUDE-OPENAI-CACHE.md)：按 Anthropic 分组启用两种 OpenAI 入口的提示前缀缓存、显式断点与用量核对。

@@ -514,6 +514,8 @@ body[data-surface] .display-settings .rec-row:not(.rec-unavailable) .rec-toggle[
   .scope-row { padding-inline: 2px; gap: 7px; }
   .scope-summary { font-size: 12px; }
   .scope-row .guide-mark { flex: none; }
+  body[data-surface] .rec-kinds:has([data-kind=audio]:not([hidden])) .rec-kind { padding-inline: 2px; font-size: 13px; gap: 3px; }
+  .rec-kinds:has([data-kind=audio]:not([hidden])) .rec-kind span { min-width: 16px; padding-inline: 3px; }
   .rec-tools { gap: 8px; font-size: 12px; }
   .rec-tools label { gap: 3px; }
   body[data-surface] .rec-settings input[type=search] { padding-inline: 7px; font-size: 14px; }

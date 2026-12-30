@@ -233,8 +233,13 @@ func ProvideHandlers(
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
+	modelHub *service.ModelHub,
 	inflight *sourcesinflight.Store,
 ) *Handlers {
+	openaiGatewayHandler.modelHub = modelHub
+	modelPlazaHandler.modelHub = modelHub
+	apiKeyHandler.ModelHub = modelHub
+	adminHandlers.Group.ModelHub = modelHub
 	path := os.Getenv("SOURCES_OFFICIAL_STATUS_FILE")
 	if root := os.Getenv("DATA_DIR"); path == "" && root != "" {
 		path = filepath.Join(root, "official-status.json")

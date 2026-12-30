@@ -5,6 +5,7 @@ package sourcesteamkeys
 import (
 	"context"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesteams"
 )
 
@@ -20,6 +21,9 @@ const GroupScope = ` FROM groups g JOIN sources_teams t ON t.id=$1
  AND (NOT owner.restrict_public_groups OR EXISTS (SELECT 1 FROM user_allowed_groups WHERE user_id=owner.id AND group_id=g.id))`
 
 func CheckGroup(ctx context.Context, q sourcesteams.Queryer, teamID, memberID, groupID int64) error {
+	if _, dedicated := service.HubGroup(groupID); dedicated {
+		return sourcesteams.ErrForbidden
+	}
 	var ok bool
 	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1"+GroupScope+" AND g.id=$3)", teamID, memberID, groupID).Scan(&ok)
 	if err != nil {

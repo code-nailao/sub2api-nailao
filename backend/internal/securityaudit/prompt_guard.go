@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 type GuardEvaluator struct {
@@ -150,6 +152,12 @@ func (g *GuardEvaluator) Evaluate(ctx context.Context, cfg ActiveConfig, snapsho
 		"latency_ms": aggregated.LatencyMS, "guard_endpoint_id": aggregated.GuardEndpointID, "stage": snapshot.Stage,
 		"status": "completed",
 	}))
+	// Keep the verdict but do not persist a snapshot or propagate scanner
+	// evidence outside the evaluator for memory-only requests.
+	if service.IsMemoryOnlyModeration(ctx) {
+		decision.Result = nil
+		return decision, nil
+	}
 	if g.repo != nil {
 		if _, recordErr := g.repo.RecordBlocking(ctx, snapshot.Redacted(), cfg.ConfigVersion, aggregated, cfg.StorePassEvents); recordErr != nil {
 			if g.metrics != nil {

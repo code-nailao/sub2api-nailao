@@ -323,6 +323,8 @@ jobs:
         working-directory: extensions/sources-portal
       - run: go test -race ./... && go vet ./...
         working-directory: extensions/sources-media-engine
+      - run: go test -race ./... && go vet ./...
+        working-directory: extensions/sources-model-hub
       - run: go test -race ./... && go vet ./... && go build ./cmd/pricing-feed
         working-directory: extensions/sources-pricing-feed
       - run: python3 scripts/sources_extensions/core_parity.py

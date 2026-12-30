@@ -7,6 +7,8 @@
  * - 选了分组：只保留该分组的模型，按其倍率计算实付价。
  */
 
+import type { PlazaTranslate } from './tableMessages.ts'
+import { hubEndpoint } from './hubTypes.ts'
 import { resolveIntervalPrices } from './pricing.ts'
 import {
   BILLING_MODE_IMAGE,
@@ -15,7 +17,7 @@ import {
   type BillingMode
 } from './types.ts'
 import type { UserPricingInterval } from './types.ts'
-import type { ModelPlazaGroup, PlazaModel, PlazaOfficialPricing, PlazaTimePricingPeriod, PriceCurrency, OfficialPriceCurrency } from './types.ts'
+import type { ModelPlazaGroup, PlazaHubModel, PlazaModel, PlazaOfficialPricing, PlazaTimePricingPeriod, PriceCurrency, OfficialPriceCurrency } from './types.ts'
 
 export const PER_MILLION = 1_000_000
 
@@ -24,6 +26,7 @@ export const PER_MILLION = 1_000_000
  * 单看平台会把 deepseek / GLM 之类混进 OpenAI。这里按模型名识别，统一收进一个集合。
  */
 export const CN_SEGMENT = 'cn'
+export const HUB_SEGMENT = 'model_hub'
 
 /** 默认的国产模型识别前缀；管理员可在系统设置中用逗号分隔的列表覆盖。 */
 export const DEFAULT_DOMESTIC_PREFIXES = [
@@ -92,6 +95,7 @@ const PLATFORM_ORDER = [
 export interface PlazaOffering {
   group: ModelPlazaGroup
   model: PlazaModel
+  hub?: PlazaHubModel
   /** 该分组对该模型的生效倍率（用户专属优先）。 */
   rate: number
   /** 该分组是否给用户配了专属倍率（展示时划线原倍率）。 */
@@ -124,6 +128,7 @@ export function groupSegment(
   group: ModelPlazaGroup,
   isDomestic: DomesticMatcher = isDomesticModel
 ): string {
+  if (group.model_hub) return HUB_SEGMENT
   if (
     group.platform === 'openai' &&
     group.models.length > 0 &&
@@ -139,7 +144,7 @@ export function isDomesticSection(
   rows: PlazaRow[],
   isDomestic: DomesticMatcher = isDomesticModel
 ): boolean {
-  return rows.length > 0 && rows.every((row) => isDomestic(row.name))
+  return rows.length > 0 && rows.every((row) => !row.primary.hub && isDomestic(row.name))
 }
 
 export function billingMode(model: PlazaModel): BillingMode {
@@ -263,7 +268,7 @@ export function officialPrice(value: number | null | undefined, currency: PriceC
 
 /** 不同币种没有汇率约定时，不能标记某一分组为最低价。 */
 export function hasComparableOfferings(row: PlazaRow): boolean {
-  return row.offerings.every((offering) => pricingCurrency(offering.model) === pricingCurrency(row.primary.model))
+  return !row.primary.hub && row.offerings.every((offering) => pricingCurrency(offering.model) === pricingCurrency(row.primary.model))
 }
 
 /** 用于选出「最低价分组」的可比数值：token 取首档输入价，按次/按张取请求价。 */
@@ -278,6 +283,26 @@ export function comparablePrice(offering: PlazaOffering): number {
   }
   const value = p.per_request_price ?? p.image_input_price ?? p.input_price
   return value == null ? Number.POSITIVE_INFINITY : value * rate
+}
+
+const creditFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8, useGrouping: false })
+export function formatHubCredit(credits: number): string {
+  return creditFormatter.format(credits)
+}
+
+export function formatHubUnits(units: string[] | undefined, t: PlazaTranslate): string {
+  return units?.length
+    ? units.map(unit => t(`modelPlaza.hub.units.${unit}`)).join(' · ')
+    : t('modelPlaza.hub.metered')
+}
+
+// Only display a known endpoint with an explicit, usable estimate. Catalog
+// entries are scoped by group and capability even when their model IDs match.
+export function publishedHubModels(group: ModelPlazaGroup): PlazaHubModel[] {
+  return (group.model_hub?.models ?? []).filter((entry) =>
+    entry.enabled && entry.available && entry.verified && entry.id &&
+    hubEndpoint(entry.capability) && Number.isFinite(entry.estimated_max_credit) && entry.estimated_max_credit >= 0
+  )
 }
 
 /**
@@ -295,6 +320,15 @@ export function buildPlazaRows(
   for (const group of picked) {
     const rate = effectiveRate(group)
     const personal = group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier
+    if (group.model_hub) {
+      for (const hub of publishedHubModels(group)) {
+        const key = `${HUB_SEGMENT}:${group.id}:${hub.capability}:${hub.id}`
+        const model = { name: hub.id, platform: HUB_SEGMENT, pricing: null, official_pricing: null }
+        const primary: PlazaOffering = { group, model, hub, rate, personal }
+        rows.set(key, { key, name: hub.id, platform: HUB_SEGMENT, offerings: [primary], primary, official: null })
+      }
+      continue
+    }
     for (const model of group.models) {
       const key = `${model.platform}:${model.name}`
       const offering: PlazaOffering = { group, model, rate, personal }
