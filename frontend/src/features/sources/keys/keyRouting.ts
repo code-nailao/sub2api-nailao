@@ -22,7 +22,7 @@ export function routingDraft(key: ApiKey | null, groupId: number | null): KeyRou
 // Only call with groups from /groups/available. Embedded key metadata and
 // recommendations can describe a group but never grant permission to add it.
 export function canRoute(group: Group) {
-  return group.status === 'active' && group.subscription_type === 'standard' &&
+  return !group.model_hub && group.status === 'active' && group.subscription_type === 'standard' &&
     Number.isSafeInteger(group.id) && group.id > 0
 }
 

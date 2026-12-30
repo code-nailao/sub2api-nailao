@@ -262,6 +262,9 @@ func (s *GroupService) Update(ctx context.Context, id int64, req UpdateGroupRequ
 
 // Delete 删除分组
 func (s *GroupService) Delete(ctx context.Context, id int64) error {
+	if isHubGroup(id) {
+		return errHubDedicated
+	}
 	// 检查分组是否存在
 	_, err := s.groupRepo.GetByID(ctx, id)
 	if err != nil {
