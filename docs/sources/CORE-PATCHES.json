@@ -568,15 +568,16 @@
     },
     {
       "path": "backend/internal/handler/admin/account_handler.go",
-      "sha256": "7379d62d64bef04a26202dec37f88331264373ed87322a2e6c824f25dab8d872",
-      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field. Dispatches manual capability checks before the existing connectivity test and account recovery. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy.",
+      "sha256": "dc3cb4be0ed4b9d7b33229cec49205e2451c23fd60ed29a4d718e1863846c31c",
+      "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Routes single, bulk and scoped OpenAI account refreshes through the shared credential rotation path while keeping post-refresh cache and privacy actions. The handler also receives the read-only wallet overview service. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Validates the optional boolean non-streaming capability and preserves stored restrictions when older account clients omit the field. Dispatches manual capability checks before the existing connectivity test and account recovery. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Adds a no-store header suggestion to the full administrator session detail response only. Lists, scoped credentials, and write responses retain their existing shape.",
       "features": [
         "account_non_streaming_routing",
         "account_wallet_overview",
         "admin_account_capability_checks",
         "openai_manual_oauth_rotation",
         "upstream_022_request_speed_data",
-        "upstream_0231_account_models"
+        "upstream_0231_account_models",
+        "account_request_id_header_suggestions"
       ]
     },
     {
@@ -3961,10 +3962,11 @@
         "upstream_022_request_speed_billing",
         "upstream_0231_image_billing",
         "upstream_030_compatibility",
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "c338c549d69e31848472e0a9038b658af34b1d05c5230aa799b676f67035e8cb",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Resolves Key, account and global TTL precedence for billing; explicit modes require the accepted wire-body target and leave cache-read usage unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Integrate disconnect settlement and bound-account cache attribution with local admission and accounting. Use the same candidate rate when recording asynchronous generic gateway usage. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Subtracts the tool base amount before account quota calculation and fingerprints rated receipts. Preserves normalized metering before local cache rewrites and passes the pricing snapshot to transactional billing only."
+      "sha256": "5b58b42e45310a80ecfff5dafda248b8c8bc8d5fad98fd4c3d2c86975f5e466a",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Adds five standalone DeepSeek tool endpoints (search, fetch, OCR, ASR, TTS) as thin relays billed from the balance at fixed per-unit group prices that are not multiplied by the group rate: OCR per confirmed page, ASR per started second, TTS per billable character with a Han character counting as 2. Size, type and duration limits are checked and the estimate is reserved before any supplier call; the group's tool-enabled accounts are scheduled with failover only on a definitive rejection before anything was relayed, unknown outcomes are never replayed, and supplier costs become optional. This needs gateway routes, account selection, the shared tool usage snapshot and admin fields. Resolves Key, account and global TTL precedence for billing; explicit modes require the accepted wire-body target and leave cache-read usage unchanged. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Integrate disconnect settlement and bound-account cache attribution with local admission and accounting. Use the same candidate rate when recording asynchronous generic gateway usage. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Subtracts the tool base amount before account quota calculation and fingerprints rated receipts. Preserves normalized metering before local cache rewrites and passes the pricing snapshot to transactional billing only. Drops credential-bearing response IDs from optional billing evidence and excludes echoed header values from fallback correlation while keeping independent task IDs intact. Resolves the usage identity before preparing a write. A credential echo requires an independent context or existing team hold, and missing identities fail before claiming a charge. The ordinary missing-ID fallback remains available for unaffected requests."
     },
     {
       "path": "backend/internal/service/gemini_cached_content.go",
@@ -4451,10 +4453,11 @@
       "path": "backend/internal/service/openai_gateway_rejection_billing.go",
       "features": [
         "grok_content_rejection_billing",
-        "api_key_smart_routing"
+        "api_key_smart_routing",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "485bbee5dcceb43793cda7f9a07d625dd627b2c34e95a71246b577865cddf1e3",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Reuse the selected group's rate snapshot in rejection price resolution. Use the native video family for alias admission and the frozen quote to recognize accepted asynchronous video tasks."
+      "sha256": "fbf8b37a3d723714c55b7411dea7243f85ad23aae67c02a53bb11d317879ceff",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Reuse the selected group's rate snapshot in rejection price resolution. Use the native video family for alias admission and the frozen quote to recognize accepted asynchronous video tasks. Provides the account to the existing fixed-header extraction so both rejection writers reject the same credential echoes."
     },
     {
       "path": "backend/internal/service/openai_gateway_rejection_billing_test.go",
@@ -4587,10 +4590,11 @@
         "upstream_0231_image_billing",
         "upstream_030_compatibility",
         "usage_pricing_evidence",
-        "image_quality_pricing"
+        "image_quality_pricing",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "5a4997538ec378dd78416d3e9efc12ac68012bd27c0a232e7b6e0f297ef6013b",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses a stable per-turn billing key for an invalid WebSocket completion instead of collapsing usage into one connection ID. Deduplicates confirmed usage per turn for successful stateless completions as well as protocol failures. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Consume the per-request or per-turn effective group price before applying normal billing rules. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Samples confirmed text completions after successful billing without changing the billing result. Records base and charged tool amounts separately, freezes the rate and excludes tool base prices from model procurement. Captures local pricing time, split usage, tier resolution and aggregate status for reconciliation. Select one per-image condition while preserving price precedence and existing billing."
+      "sha256": "0bec579a69522eeceac721dbf8326617f0a4b4ced124d616687430c67134f61d",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses a stable per-turn billing key for an invalid WebSocket completion instead of collapsing usage into one connection ID. Deduplicates confirmed usage per turn for successful stateless completions as well as protocol failures. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Consume the per-request or per-turn effective group price before applying normal billing rules. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Samples confirmed text completions after successful billing without changing the billing result. Records base and charged tool amounts separately, freezes the rate and excludes tool base prices from model procurement. Captures local pricing time, split usage, tier resolution and aggregate status for reconciliation. Select one per-image condition while preserving price precedence and existing billing. Checks an HTTP header fallback against the resolved account before deriving the usage correlation ID. Checks billing identity before recording usage, preserving per-turn and durable task identities. Credential echoes cannot become random claims or per-poll video charges."
     },
     {
       "path": "backend/internal/service/openai_group_service_tier.go",
@@ -4668,10 +4672,11 @@
       "path": "backend/internal/service/openai_plugin_transport.go",
       "features": [
         "grok_content_rejection_billing",
-        "request_diagnostics"
+        "request_diagnostics",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "f8b1cbcc0283af05dbd88c92d07a3f09f96d9f37abb77ddf14de3952a14e0f52",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks the HTTP client dispatch boundary only when the diagnostics transport observer is present."
+      "sha256": "dd0fd5221bcba0758cdac57ef1cc594d60a4182bb507487c49a3958cce3a6795",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks the HTTP client dispatch boundary only when the diagnostics transport observer is present. Filters credential-bearing request ID headers from both transport paths before downstream diagnostic and usage fallbacks can reuse them. No additional dispatch."
     },
     {
       "path": "backend/internal/service/openai_profit_control.go",
@@ -5590,10 +5595,11 @@
     {
       "path": "backend/internal/service/upstream_rejection_trace.go",
       "features": [
-        "grok_content_rejection_billing"
+        "grok_content_rejection_billing",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "a6f03cfdb52628cf184de568db3a1d79d5f558b5db810197db83afc23938c95f",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads the upstream response status and request identifiers at the transport seam and writes them into the ledger evidence for supplier reconciliation; they never decide a charge."
+      "sha256": "921509845e2669e4db4cc3d3869d8521bcf0726cde26c242fc5d254b6d4ea937",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file reads the upstream response status and request identifiers at the transport seam and writes them into the ledger evidence for supplier reconciliation; they never decide a charge. Checks fixed rejection trace headers against account credentials before retaining identifiers."
     },
     {
       "path": "backend/internal/service/upstream_rejection_trace_test.go",
@@ -6210,10 +6216,11 @@
         "sources_ui_v2",
         "upstream_022_request_speed_frontend",
         "upstream_0231_account_ui",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "663c2fca514456e25896b0ba5b64564278f3f71f3089cd1315f03ff6c9a4e3ff",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Share account form fields and draft adapters while preserving existing account update and clear semantics. Keep optional video overrides in the Sources account editor and its bulk-edit contracts. Uses the shared responsive WS mode field while preserving the existing account type checks, saved values and update logic. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Reads and writes the MiniMax body setting including explicit disable without losing other account options."
+      "sha256": "1473b4c05e835f206f0011011dc99e4ad41173a317b155853c1a12495b96250b",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Offers canonical Grok model names in the account editor and model whitelist selector so Grok accounts use consistent model identifiers. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Share account form fields and draft adapters while preserving existing account update and clear semantics. Keep optional video overrides in the Sources account editor and its bulk-edit contracts. Uses the shared responsive WS mode field while preserving the existing account type checks, saved values and update logic. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Reads and writes the MiniMax body setting including explicit disable without losing other account options. Attaches optional header suggestions to the existing edit draft and hides stale choices when the connection changes. Invalidates header choices after project, region, authentication, endpoint or routing edits. Restores the previous draft only if the selected value has not been edited manually."
     },
     {
       "path": "frontend/src/components/account/ModelWhitelistSelector.vue",
@@ -7300,10 +7307,11 @@
         "minimax_native_body",
         "sources_ui_v2",
         "upstream_0231_account_ui",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "702569ea4a8c5cfb9617a4fcb85d54a1efdf13add739e0bcee97263aa3f761f4",
-      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. English wording for account quality and disabled scheduled probes. Labels metric windows, fallback timestamps and retry actions in English."
+      "sha256": "eb8ccd0dd759a2fa6aa30c1905ef4a1698835db0ca40d9c356ef85d53e1b0fa8",
+      "reason": "Adds English load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in English. Identifies the filter preview and unchecked matches in the modal. Organize English messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in English. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in English. Provides English account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. English wording for account quality and disabled scheduled probes. Labels metric windows, fallback timestamps and retry actions in English. Labels the header sources, conflict and empty states, and explicit selection in English."
     },
     {
       "path": "frontend/src/i18n/locales/en/admin/channels.ts",
@@ -7506,10 +7514,11 @@
         "minimax_native_body",
         "sources_ui_v2",
         "upstream_0231_account_ui",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "f4fe1a531ba4c951d305df923f2c124aa1e73a314089dadf0e9ef917333465ec",
-      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. Chinese wording for account quality and disabled scheduled probes. Labels metric windows, fallback timestamps and retry actions in Chinese."
+      "sha256": "2b0a4a564770822f3e52027913baa79e88b35336f23363770578f6ef37e0d8bb",
+      "reason": "Adds Chinese load-factor quick-edit labels, input bounds and inheritance help, distinguishing scheduling preference from hard concurrency. Exposes the optional per-account non-streaming capability in create, edit and bulk configuration while preserving legacy defaults and unrelated settings. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Names both bulk update targets and the compact all-selected state in Chinese. Identifies the filter preview and unchecked matches in the modal. Organize Chinese messages for admin/accounts so routes load their required strings and complete dictionary consumers keep existing keys. Integrate account and channel video options in the split locale and pricing panels. Describes synthetic checks, evidence limits, per-turn cost consent and partial outcomes in Chinese. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Explains native MiniMax body forwarding and the compatibility boundary in Chinese. Provides Chinese account metric definitions, probe results, routing labels and action names. Clarifies end-to-end speed, per-account metric limits and the bulk probe shortcut. Chinese wording for account quality and disabled scheduled probes. Labels metric windows, fallback timestamps and retry actions in Chinese. Labels the header sources, conflict and empty states, and explicit selection in Chinese."
     },
     {
       "path": "frontend/src/i18n/locales/zh/admin/channels.ts",
@@ -9909,10 +9918,11 @@
         "deepseek_tool_endpoints",
         "group_non_streaming_restriction",
         "upstream_0231_account_ui",
-        "upstream_030_compatibility"
+        "upstream_030_compatibility",
+        "account_request_id_header_suggestions"
       ],
-      "sha256": "4490a3d05e6f964c7126d5f02d595608f63f2d4043f116d886bcd68a759ece18",
-      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Keep optional video overrides in the Sources account editor and its bulk-edit contracts. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Verifies precise DeepSeek supplier price hydration, native form submission, and reopening with zero distinct from a cleared price."
+      "sha256": "1483134965e3824f91003fd96bc06d15b03d664a72e92645d6d9238e3b436735",
+      "reason": "Tests account non-streaming admission, compatible defaults, scheduler projection, protocol errors, safe queue re-selection, or configuration persistence using synthetic accounts. Shows default-off non-streaming restriction controls for groups and accounts, preserving positive account storage semantics and explicit group overrides. Keep optional video overrides in the Sources account editor and its bulk-edit contracts. Integrates explicit account-level relay controls and model list handling in the existing single and bulk editors without changing local account options. Verifies precise DeepSeek supplier price hydration, native form submission, and reopening with zero distinct from a cleared price. Checks administrator visibility, unavailable samples, conflict notices, explicit draft selection, original save behavior, and account changes. Checks project and region changes, credential replacement, custom endpoints, manual draft restoration, and isolation across reopened accounts."
     },
     {
       "path": "backend/internal/handler/openai_non_streaming_routing_test.go",
@@ -17302,15 +17312,16 @@
     },
     {
       "path": "backend/internal/service/account_test_service.go",
-      "sha256": "892b91c5810060aa0f26150f8a54154e17bba3836c938b8af097fd85be1dcb66",
-      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors. Shares the existing text-test target, request headers and payload builders with probes while keeping native test reconciliation separate. Exposes operations to the existing account handler and scheduler. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes.",
+      "sha256": "d3b12632cd03df7c68372a75d3e52261693220c0aceefc328ff7c5a6eac399b5",
+      "reason": "Keeps capability state local to the account test service and shares the PCM WAV header builder with the existing silent fixture. Keeps local model preflight read-only while adopting synchronized account caches, explicit model lists and the account test header policy. Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors. Shares the existing text-test target, request headers and payload builders with probes while keeping native test reconciliation separate. Exposes operations to the existing account handler and scheduler. Isolates manual health checks from account recovery, checks explicit consent and preserves uncertain outcomes. Observes request ID header names only after existing successful stream checks so the separate administration process has local samples.",
       "features": [
         "account_operations",
         "account_quality_probes",
         "admin_account_capability_checks",
         "manual_account_retest",
         "upstream_0231_account_models",
-        "upstream_0232_probes"
+        "upstream_0232_probes",
+        "account_request_id_header_suggestions"
       ]
     },
     {
@@ -21793,6 +21804,78 @@
       ],
       "sha256": "5db097c83a449e73f1c1d951a70c723633fab710b9df7e63c746dca2d1070cc2",
       "reason": "Routes depletion messages to the appropriate personal or administrator screen and preserves individual read receipts."
+    },
+    {
+      "path": "backend/internal/handler/admin/sources_request_id_headers_test.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "d24970027351da8faa19e1ed2ab345f776bcbd333c6c8081adff7580eb6f74e7",
+      "reason": "Exercises the existing connection test and account detail handlers with a synthetic upstream, including role and key isolation, redaction, and read-only behavior. Covers opaque credential echoes, client secret redaction, and invalidation after a project change without issuing another test."
+    },
+    {
+      "path": "backend/internal/service/account_test_service_cn_adaptive.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "ac8522ccd7b54db6ee9fe284c6df2417f8e9f857a122d5693b4e9f7e81bb511d",
+      "reason": "Feeds already accepted adaptive and pinned protocol responses to the local header observer without changing the test sequence or results."
+    },
+    {
+      "path": "backend/internal/service/sources_request_id_headers.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "3f23dfcf953e9d248c431318fee2211f0608d8c1b6c68b4ce7cff7114576f1a9",
+      "reason": "Reduces direct response headers to a closed set of name flags and a conflict bit. Bounds the local cache by age, size, account, and saved route without retaining header values or credentials. Binds suggestions to project, region, protocol settings, proxy endpoint, and credential changes. Filters known credentials and case aliases before comparing candidate IDs. Ignores a filtered name without a value while preserving duplicate and multi-value rejection."
+    },
+    {
+      "path": "backend/internal/service/sources_request_id_headers_test.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "29880daa813e250094d39577aeee1a7edddf31d45b06e77ce449be4cde7366b2",
+      "reason": "Checks synthetic single-value filtering, same-response conflicts, rejected streams, role separation, route changes, concurrent reads, eviction, and expiry. Passes the account into the single-value inspection tests for credential-aware validation."
+    },
+    {
+      "path": "backend/internal/service/upstream_request_id.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "70c98f133a868b6ea0fd0034c5739986e8cef803019d374a31ccb868ee2e629b",
+      "reason": "Observes the existing direct HTTP response independently of the configured ID lookup, preserving opt-in recording and WebSocket behavior. Rejects echoed account secrets before truncation or ID fallback, with copy-on-match filtering of response metadata and optional evidence. Distinguishes rejected upstream identifiers from normal missing IDs through a value-free entry on the copied response header map."
+    },
+    {
+      "path": "frontend/src/features/sources/accounts/RequestIdHeaderSuggestions.vue",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "b121993a826ed8587f7208aba01f7482becc59fa57f2c67b1bee5d6de07b2f4e",
+      "reason": "Shows known header names and local observation context to administrators, changing the draft only on explicit selection."
+    },
+    {
+      "path": "backend/internal/service/account_credentials_redact.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "71fe36a1ec5506061d3875a14a31b88379d353f3577881a438197809465f4893",
+      "reason": "Includes the account client secret in the common redaction and preservation list used by the header echo guard."
+    },
+    {
+      "path": "backend/internal/service/sources_request_id_privacy_test.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "fd033d5488ca78ac11e2965e2fd6b393bc8598da405612ca702018142b3358c1",
+      "reason": "Verifies opaque and transient credential filtering, correlation and evidence writes, route isolation, and reuse of an existing synthetic connection test. Checks the value-free redaction signal through header cloning and forwarding, the local correlation fallback and a short synthetic credential fixture."
+    },
+    {
+      "path": "backend/internal/service/sources_request_id_billing_test.go",
+      "features": [
+        "account_request_id_header_suggestions"
+      ],
+      "sha256": "0e7d840cf6e12d8683797966bdd221f50c3bfdd0a5089cecf950320953172f48",
+      "reason": "Exercises duplicate claims, distinct context identities with identical inputs, refusal without an independent ID, team holds and durable task and turn precedence on synthetic usage paths."
     }
   ],
   "scope": [

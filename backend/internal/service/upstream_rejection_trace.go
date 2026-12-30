@@ -89,9 +89,9 @@ func upstreamRejectionTraceFromHeaders(account *Account, h http.Header) upstream
 	}
 	return upstreamRejectionTrace{
 		UpstreamRequestID: storableUpstreamRequestID(UpstreamRequestIDFromHeaders(account, h)),
-		XClientRequestID:  upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderClientRequestID)),
-		XRequestID:        upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderRequestID)),
-		CFRay:             upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderCFRay)),
+		XClientRequestID:  accountSafeRequestID(account, upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderClientRequestID))),
+		XRequestID:        accountSafeRequestID(account, upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderRequestID))),
+		CFRay:             accountSafeRequestID(account, upstreamRejectionTraceValue(h.Get(upstreamRejectionHeaderCFRay))),
 	}
 }
 

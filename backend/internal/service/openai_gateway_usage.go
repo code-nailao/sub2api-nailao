@@ -256,6 +256,51 @@ func (usage OpenAIUsage) billingUsageTokens() UsageTokens {
 	return tokens
 }
 
+func openAIUsageBillingID(ctx context.Context, a *Account, key *APIKey, result *OpenAIForwardResult) (string, error) {
+	if requestIDWasRedacted(a, result.UpstreamHeaders, result.RequestID) {
+		switch {
+		case key.IsTeamKey():
+			return independentUsageID(ctx, a, key)
+		case result.OpenAIWSMode:
+			// Multiple turns can share one connection context. Only an ID
+			// already assigned to this turn can replace a rejected one.
+			if turn := accountSafeRequestID(a, strings.TrimSpace(result.wsFallbackBillingID)); turn != "" {
+				return turn, nil
+			}
+			return "", ErrUsageBillingRequestIDRequired
+		case result.VideoCount > 0 && result.UpstreamRejectionReservationID == "":
+			// A per-poll context ID would split the same video across bills.
+			if task := accountSafeRequestID(a, strings.TrimSpace(result.ResponseID)); task != "" {
+				return StableGrokVideoBillingRequestID(task), nil
+			}
+			return "", ErrUsageBillingRequestIDRequired
+		default:
+			return independentUsageID(ctx, a, key)
+		}
+	}
+	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
+	if result.OpenAIWSMode {
+		if upstreamRequestID := strings.TrimSpace(result.RequestID); upstreamRequestID != "" {
+			requestID = upstreamRequestID
+		} else if result.wsFallbackBillingID != "" {
+			requestID = result.wsFallbackBillingID
+		}
+	}
+	// Async Grok video: always use the stable task id for dedup (status + content polls
+	// share one bill). Context-local client/local IDs would otherwise create a new row
+	// per poll if Redis claim is lost.
+	if result.VideoCount > 0 && result.UpstreamRejectionReservationID == "" {
+		if stable := StableGrokVideoBillingRequestID(firstNonEmpty(
+			strings.TrimPrefix(strings.TrimSpace(result.RequestID), "grok-video:"),
+			strings.TrimSpace(result.ResponseID),
+			strings.TrimPrefix(strings.TrimSpace(requestID), "grok-video:"),
+		)); stable != "" {
+			requestID = stable
+		}
+	}
+	return requestID, nil
+}
+
 // RecordUsage records usage and deducts balance
 func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRecordUsageInput) error {
 	if input == nil {
@@ -298,6 +343,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if err != nil {
 		return err
 	}
+	requestID, err := openAIUsageBillingID(ctx, billingAccount, apiKey, result)
+	if err != nil {
+		return err
+	}
 	if !isGrokVideoUsageResult(result, nil) {
 		ApplyOpenAIImageBillingResolution(result)
 	}
@@ -310,7 +359,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	} else {
 		tierResolution = ApplyOpenAIServiceTierBillingResolution(billingAccount, result)
 	}
-	logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, tierResolution)
+	logServiceTierBillingDowngrade("service.openai_gateway", account, requestID, tierResolution)
 
 	// OpenAI input_tokens 是总输入，包含缓存读取和缓存写入明细。
 	// 将三类 token 拆成互斥桶，避免缓存写入同时按普通输入和 cache_write 重复计费。
@@ -450,7 +499,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			// 定价基准（有渠道价就一定能算出价，循环不会落到后续候选）。
 			baselineChannelPriced := s.resolveOpenAIChannelPricing(ctx, baselineBillingModel, apiKey) != nil
 			if responseErr == nil && responseModelBillingAdoptable(cost, responseCost, baselineChannelPriced, responseChannelPriced) {
-				logResponseModelBillingApplied("service.openai_gateway", account, result.RequestID,
+				logResponseModelBillingApplied("service.openai_gateway", account, requestID,
 					baselineBillingModel, responseModel, cost, responseCost)
 				billingModels = responseModels
 				cost = responseCost
@@ -499,27 +548,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
-	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
-	if result.OpenAIWSMode {
-		if upstreamRequestID := strings.TrimSpace(result.RequestID); upstreamRequestID != "" {
-			requestID = upstreamRequestID
-		} else if result.wsFallbackBillingID != "" {
-			requestID = result.wsFallbackBillingID
-		}
-	}
-	// Async Grok video: always use the stable task id for dedup (status + content polls
-	// share one bill). Context-local client/local IDs would otherwise create a new row
-	// per poll if Redis claim is lost.
-	if result.VideoCount > 0 && result.UpstreamRejectionReservationID == "" {
-		if stable := StableGrokVideoBillingRequestID(firstNonEmpty(
-			strings.TrimPrefix(strings.TrimSpace(result.RequestID), "grok-video:"),
-			strings.TrimSpace(result.ResponseID),
-			strings.TrimPrefix(strings.TrimSpace(requestID), "grok-video:"),
-		)); stable != "" {
-			requestID = stable
-		}
-	}
-
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model
 	if input.OriginalModel != "" {
@@ -741,7 +769,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKey:                         apiKey,
 		Account:                        account,
 		Subscription:                   subscription,
-		RequestPayloadHash:             resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash),
+		RequestPayloadHash:             resolveUsageBillingPayloadFingerprint(ctx, input.RequestPayloadHash, billingAccount),
 		IsSubscriptionBill:             isSubscriptionBilling && !simpleModeKeyRateLimitOnly,
 		AccountRateMultiplier:          accountRateMultiplier,
 		APIKeyService:                  input.APIKeyService,

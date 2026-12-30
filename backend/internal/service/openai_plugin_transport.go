@@ -22,7 +22,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	if s.pluginManager != nil {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
-			return response, err
+			return accountSafeIDResponse(account, request, response), err
 		}
 	}
 	// Compress only what goes over the wire, after every step that reads or
@@ -32,6 +32,7 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	}
 	timing.MarkHTTPDispatch(request.Context())
 	response, err := s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	response = accountSafeIDResponse(account, request, response)
 	// Supplier-side identifiers of the request that carries a rejection-fee hold.
 	observeUpstreamRejectionResponse(request.Context(), response)
 	return response, err

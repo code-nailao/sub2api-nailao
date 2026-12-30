@@ -7,6 +7,7 @@ import {
   setPlatformCatalog
 } from '@/constants/platformCatalog'
 
+const authIsAdmin = vi.hoisted(() => ({ value: true }))
 const { updateAccountMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode } = vi.hoisted(() => ({
   updateAccountMock: vi.fn(),
   previewUpstreamGroup: vi.fn(),
@@ -24,6 +25,9 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
+    get isAdmin() {
+      return authIsAdmin.value
+    },
     get isSimpleMode() {
       return authIsSimpleMode.value
     }
@@ -334,6 +338,7 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
 
 describe('EditAccountModal', () => {
   beforeEach(() => {
+    authIsAdmin.value = true
     authIsSimpleMode.value = true
   })
 
@@ -1187,6 +1192,141 @@ describe('EditAccountModal', () => {
     const wrapper = mountModal(account)
 
     expect(wrapper.find('[data-testid="edit-codex-request-compression-toggle"]').exists()).toBe(false)
+  })
+
+  it('keeps header suggestions optional and limited to admins, including the empty state', async () => {
+    const account = buildAccount()
+    const section = '[data-testid="request-id-suggestions"]'
+    expect(mountModal(account).find(section).exists()).toBe(false)
+    account.upstream_request_id_header_suggestion = { names: [], source: '', conflict: false }
+    const empty = mountModal(account)
+    expect(empty.get(section).text()).toContain('admin.accounts.requestIdSuggestions.empty')
+    expect(empty.get(section).find('button').exists()).toBe(false)
+    account.upstream_request_id_header_suggestion = { names: ['X-Request-ID'], source: 'unknown', conflict: false }
+    expect(mountModal(account).get(section).find('button').exists()).toBe(false)
+    authIsAdmin.value = false
+    account.upstream_request_id_header_suggestion.source = 'gateway'
+    expect(mountModal(account).find(section).exists()).toBe(false)
+  })
+
+  it('applies a known header only to the draft until the original form is saved', async () => {
+    const account = buildAccount()
+    account.extra = { upstream_request_id_header: 'X-Fixture-Id', fixture: true }
+    account.upstream_request_id_header_suggestion = {
+      names: ['X-Request-ID', 'X-Request-ID', 'Authorization', 'Request-ID', 'untrusted'],
+      source: 'account_test', conflict: true
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const section = wrapper.get('[data-testid="request-id-suggestions"]')
+    expect(section.text()).toContain('admin.accounts.requestIdSuggestions.accountTest')
+    expect(section.text()).toContain('admin.accounts.requestIdSuggestions.conflict')
+    expect(section.text()).not.toContain('Authorization')
+    expect(section.text()).not.toContain('untrusted')
+    const input = wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]')
+    expect(input.element.value).toBe('X-Fixture-Id')
+    const buttons = section.findAll('button')
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].attributes('type')).toBe('button')
+    await input.setValue(' x-request-id ')
+    expect(buttons[0].attributes('disabled')).toBeDefined()
+    await buttons[1].trigger('click')
+    expect(input.element.value).toBe('Request-ID')
+    expect(account.extra.upstream_request_id_header).toBe('X-Fixture-Id')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const payload = updateAccountMock.mock.calls[0][1]
+    expect(payload.extra).toMatchObject({ fixture: true, upstream_request_id_header: 'Request-ID' })
+    expect(JSON.stringify(payload)).not.toContain('upstream_request_id_header_suggestion')
+  })
+
+  it('hides candidates after editing the connection and clears them on account change', async () => {
+    const account = buildAccount()
+    account.upstream_request_id_header_suggestion = { names: ['X-Request-ID'], source: 'gateway', conflict: false }
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const section = wrapper.get('[data-testid="request-id-suggestions"]')
+    expect(section.text()).toContain('admin.accounts.requestIdSuggestions.gateway')
+    expect(section.find('button').exists()).toBe(true)
+    await wrapper.get('input[type="password"]').setValue('fixture-only')
+    expect(section.text()).toContain('admin.accounts.requestIdSuggestions.changed')
+    expect(section.find('button').exists()).toBe(false)
+    await wrapper.setProps({ account: { ...buildAccount(), id: 2 } })
+    expect(wrapper.find('[data-testid="request-id-suggestions"]').exists()).toBe(false)
+    await wrapper.setProps({ account })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="request-id-suggestions"] button').text()).toContain('X-Request-ID')
+  })
+
+  it.each([
+    ['edit-vertex-api-key-project-id-input', 'new-project'],
+    ['edit-vertex-api-key-project-id-input', ''],
+    ['edit-vertex-location', 'global'],
+    ['edit-vertex-api-key-input', 'opaque-fixture']
+  ])('invalidates the selected suggestion on %s change and restores the prior draft', async (field, value) => {
+    const account = buildVertexAccount()
+    account.credentials = { auth_mode: 'apikey', project_id: 'fixture-project', location: 'us-central1' }
+    account.credentials_status = { has_api_key: true }
+    account.extra = { upstream_request_id_header: 'X-Original' }
+    account.upstream_request_id_header_suggestion = {
+      names: ['X-Request-ID', 'Request-ID'], source: 'account_test', conflict: false
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const section = wrapper.get('[data-testid="request-id-suggestions"]')
+    const input = wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]')
+    await input.setValue('X-Manual')
+    for (const button of section.findAll('button')) await button.trigger('click')
+    expect(input.element.value).toBe('Request-ID')
+    await wrapper.get(`[data-testid="${field}"]`).setValue(value)
+    expect(section.text()).toContain('admin.accounts.requestIdSuggestions.changed')
+    expect(section.find('button').exists()).toBe(false)
+    expect(input.element.value).toBe('X-Manual')
+    expect(account.extra.upstream_request_id_header).toBe('X-Original')
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const payload = updateAccountMock.mock.calls[0][1]
+    expect(payload.extra.upstream_request_id_header).toBe('X-Manual')
+    expect(payload).not.toHaveProperty('upstream_request_id_header_suggestion')
+    if (field !== 'edit-vertex-api-key-input') expect(payload.credentials).not.toHaveProperty('api_key')
+  })
+
+  it('preserves manual edits after selection, including on a different project or a reopened account', async () => {
+    const account = buildAntigravityAccount()
+    account.upstream_request_id_header_suggestion = { names: ['X-Request-ID'], source: 'gateway', conflict: false }
+    const wrapper = mountModal(account)
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]')
+    await wrapper.get('[data-testid="request-id-suggestions"] button').trigger('click')
+    await input.setValue('X-New-Manual')
+    await wrapper.get('[data-testid="antigravity-project-id-input"]').setValue('different-project')
+    expect(input.element.value).toBe('X-New-Manual')
+    expect(wrapper.find('[data-testid="request-id-suggestions"] button').exists()).toBe(false)
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, account: { ...account, id: 99, extra: { upstream_request_id_header: 'Other' } } })
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]').element.value).toBe('Other')
+    expect(wrapper.find('[data-testid="request-id-suggestions"] button').exists()).toBe(true)
+  })
+
+  it('invalidates suggestions on a custom OAuth endpoint edit without altering the saved header', async () => {
+    const account = {
+      ...buildAccount(), platform: 'anthropic', type: 'oauth', credentials: {},
+      custom_base_url_enabled: true, custom_base_url: 'https://first.invalid',
+      extra: { upstream_request_id_header: 'X-Saved' },
+      upstream_request_id_header_suggestion: { names: ['Request-ID'], source: 'gateway', conflict: false }
+    }
+    const wrapper = mountModal(account)
+    await flushPromises()
+    await wrapper.get('[data-testid="request-id-suggestions"] button').trigger('click')
+    await wrapper.get('input[aria-label="admin.accounts.quotaControl.customBaseUrl.label"]').setValue('https://second.invalid')
+    expect(wrapper.find('[data-testid="request-id-suggestions"] button').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="upstream-request-id-header"]').element.value).toBe('X-Saved')
   })
 
   it('writes the upstream request id header into extra only when it changes', async () => {
