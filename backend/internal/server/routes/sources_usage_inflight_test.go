@@ -19,20 +19,16 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight/inflighttest"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
 
 func TestInflightRegisteredRoutes(t *testing.T) {
-	m := miniredis.RunT(t)
-	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer base.Close()
-	store := sourcesinflight.New(base)
-	defer store.Close()
+	store, m := inflighttest.New(t)
 	router := inflightListRouter(t, store)
 	const personal = "/api/v1/usage/inflight"
 	const admin = "/api/v1/admin/usage/inflight"
@@ -185,17 +181,13 @@ func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
 
 func inflightGatewayRoundTrip(t *testing.T, disconnect bool) {
 	t.Helper()
-	m := miniredis.RunT(t)
-	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer base.Close()
-	store := sourcesinflight.New(base)
-	defer store.Close()
+	store, m := inflighttest.New(t)
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxBodySize = 1 << 20
 	cfg.Gateway.TextMaxBodySize = 1 << 20
 	cfg.Default.RateMultiplier = 1
 	repo := compatibleImagesAccounts{accounts: []service.Account{{ID: 31, Name: "selected-display-name", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
-		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "fixture"}}}}
+		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "only-auth-route-opaque"}}}}
 	up := &inflightRouteUpstream{started: make(chan struct{}), release: make(chan struct{})}
 	usage := &compatibleImagesUsage{}
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
@@ -281,15 +273,18 @@ func inflightGatewayRoundTrip(t *testing.T, disconnect bool) {
 	}, 3*time.Second, 10*time.Millisecond)
 }
 
+func inflightContractValue[T any](t *testing.T, v any) T {
+	t.Helper()
+	val, ok := v.(T)
+	require.Truef(t, ok, "want %T in live usage contract, got %T", val, v)
+	return val
+}
+
 // The same standalone contract is consumable by a frontend mock adapter.
 // Compare the full envelope including absence of private and unknown fields.
 // Normalize only clocks and generated UUIDs after checking their invariants.
 func TestInflightJSONContract(t *testing.T) {
-	m := miniredis.RunT(t)
-	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer base.Close()
-	store := sourcesinflight.New(base)
-	defer store.Close()
+	store, m := inflighttest.New(t)
 	router := inflightListRouter(t, store)
 	for _, uid := range []int64{7, 8} {
 		l := store.Begin(sourcesinflight.Start{UserID: uid, UserEmail: "fixture@example.invalid", APIKeyID: 10 + uid,
@@ -341,21 +336,21 @@ func TestInflightJSONContract(t *testing.T) {
 			var got map[string]any
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 			if tc.Status == 200 {
-				body := got["data"].(map[string]any)
-				asOf, err := time.Parse(time.RFC3339Nano, body["as_of"].(string))
+				body := inflightContractValue[map[string]any](t, got["data"])
+				asOf, err := time.Parse(time.RFC3339Nano, inflightContractValue[string](t, body["as_of"]))
 				require.NoError(t, err)
 				require.False(t, asOf.Before(start))
 				body["as_of"] = "2024-01-01T00:00:05Z"
-				for _, v := range body["items"].([]any) {
-					item := v.(map[string]any)
-					key := int(item["api_key_id"].(float64))
-					id := item["live_id"].(string)
+				for _, v := range inflightContractValue[[]any](t, body["items"]) {
+					item := inflightContractValue[map[string]any](t, v)
+					key := int(inflightContractValue[float64](t, item["api_key_id"]))
+					id := inflightContractValue[string](t, item["live_id"])
 					require.NoError(t, uuid.Validate(id))
 					if prior, found := live[key]; found {
 						require.Equal(t, prior, id)
 					}
 					live[key] = id
-					updated, err := time.Parse(time.RFC3339Nano, item["updated_at"].(string))
+					updated, err := time.Parse(time.RFC3339Nano, inflightContractValue[string](t, item["updated_at"]))
 					require.NoError(t, err)
 					require.False(t, updated.After(asOf))
 					item["live_id"] = fmt.Sprintf("00000000-0000-4000-8000-%012d", key)

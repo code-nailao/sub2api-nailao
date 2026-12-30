@@ -9,18 +9,15 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
-	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight/inflighttest"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // Compare the observer with the native billing command and usage log, not
 // with another invocation of an ID resolver that might generate a new ID.
 func TestInflightBillingIdentity(t *testing.T) {
-	base := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
-	defer base.Close()
-	store := sourcesinflight.New(base)
-	defer store.Close()
+	store, _ := inflighttest.New(t)
 	shared := context.WithValue(t.Context(), ctxkey.ClientRequestID, "shared-channel")
 	for _, tc := range []struct {
 		name               string
@@ -67,6 +64,57 @@ func TestInflightBillingIdentity(t *testing.T) {
 				return out.Available && len(out.Items) == 1 && out.Items[0].Stage == "settling" &&
 					out.Items[0].RequestID == tc.want && out.Items[0].LiveID != ""
 			}, 2*time.Second, 10*time.Millisecond)
+		})
+	}
+}
+
+func TestInflightCredentialEchoIsNeverPublished(t *testing.T) {
+	for _, tc := range []struct{ name, field, credential, id string }{
+		{"entire-id", "api_key", "resp_artificialAlpha", "resp_artificialAlpha"},
+		{"embedded", "api_key", "opaqueSampleBeta", "resp_opaqueSampleBeta_1"},
+		{"access", "access_token", "opaqueSampleGamma", "resp_opaqueSampleGamma"},
+		{"refresh", "refresh_token", "opaqueSampleDelta", "resp_opaqueSampleDelta"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := inflighttest.New(t)
+			account := &Account{ID: 31, Credentials: map[string]any{tc.field: tc.credential}}
+			lease := store.Begin(sourcesinflight.Start{UserID: 7, APIKeyID: 11, Model: "model-a", Turn: 1, Stream: true})
+			defer lease.End()
+			lease.Attempt(account.ID, "display-name")
+			observed := false
+			ctx := sourcesinflight.WithTurns(t.Context(), nil, func(_ int, id string) {
+				observed = true
+				lease.ResponseID(id)
+			})
+			// All cases look like valid response IDs, even to the generic
+			// safety filter. No unsafe candidate may reach a turn callback.
+			require.True(t, openAIResponseIDPattern.MatchString(tc.id))
+			for _, event := range []string{"response.created", "response.queued", "response.in_progress"} {
+				observeInflightResponseID(ctx, account, 1, event, gjson.Parse(`{"id":"`+tc.id+`"}`))
+			}
+			require.False(t, observed)
+			read := func(admin bool, stage, want string) {
+				t.Helper()
+				f, ok := sourcesinflight.Parse("", 7, admin)
+				require.True(t, ok)
+				require.Eventually(t, func() bool {
+					out := store.List(t.Context(), f)
+					return out.Available && len(out.Items) == 1 && out.Items[0].Stage == stage && out.Items[0].RequestID == want
+				}, 2*time.Second, 10*time.Millisecond)
+			}
+			read(false, "waiting", "")
+			// A legitimate progress ID is visible. A later tainted billing
+			// ID must clear that provisional link, never replace it verbatim.
+			observeInflightResponseID(ctx, account, 1, "response.created", gjson.Parse(`{"id":"resp_clean_event"}`))
+			read(false, "waiting", "resp_clean_event")
+			release := lease.Settle()
+			defer release()
+			billing := sourcesinflight.WithSettlement(t.Context(), lease)
+			usage := &UsageLog{UserID: 7, APIKeyID: 11, AccountID: 31, RequestID: tc.id}
+			observeInflightBillingID(billing, account, usage, usage.RequestID)
+			require.True(t, usage.RequestID == tc.id)
+			read(false, "settling", "")
+			read(true, "settling", "")
 		})
 	}
 }

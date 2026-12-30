@@ -5,6 +5,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,22 +17,24 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
-	"github.com/alicebob/miniredis/v2"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight/inflighttest"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
 func inflightTestRouter(t *testing.T) (*gin.Engine, *sourcesinflight.Store) {
 	t.Helper()
-	m := miniredis.RunT(t)
-	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	s := sourcesinflight.New(base)
-	t.Cleanup(func() { require.NoError(t, s.Close()); require.NoError(t, base.Close()) })
+	s, _ := inflighttest.New(t)
 	h := &Handlers{Inflight: s}
 	r := gin.New()
 	r.Use(middleware.ClientRequestID(), OpsErrorLoggerMiddleware(nil), h.ObserveInflight(InboundEndpointMiddleware()), inflightIdentity)
 	return r, s
+}
+
+func writeInflightChunk(t *testing.T, c *gin.Context, chunk string) {
+	t.Helper()
+	_, err := c.Writer.WriteString(chunk)
+	require.NoError(t, err)
 }
 
 func inflightIdentity(c *gin.Context) {
@@ -41,6 +44,15 @@ func inflightIdentity(c *gin.Context) {
 	c.Set(string(middleware.ContextKeyAPIKey), key)
 	c.Set(string(middleware.ContextKeyUserRole), user.Role)
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: user.ID, Concurrency: 1})
+}
+
+func inflightTestAccounts(pass bool) []service.Account {
+	accounts := toolLimitAccounts(pass)
+	for i := range accounts {
+		// Keep authentication independent of all synthetic request and event text.
+		accounts[i].Credentials["api_key"] = fmt.Sprintf("only-auth-%d-opaque", i)
+	}
+	return accounts
 }
 
 func inflightSlots() *ConcurrencyHelper {
@@ -71,9 +83,9 @@ func TestInflightResponsesSSEFailover(t *testing.T) {
 			r, s := inflightTestRouter(t)
 			first, deny := io.Pipe()
 			second, stream := io.Pipe()
-			defer deny.Close()
-			defer stream.Close()
-			accounts := toolLimitAccounts(pass)
+			defer func() { require.NoError(t, deny.Close()) }()
+			defer func() { require.NoError(t, stream.Close()) }()
+			accounts := inflightTestAccounts(pass)
 			accounts[0].Credentials["pool_mode"] = false
 			accounts[0].Name, accounts[1].Name = "prior-slot", "next-slot"
 			up := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
@@ -147,7 +159,7 @@ func TestInflightHTTPExitAndSettlement(t *testing.T) {
 				require.Equal(t, mode == "cancel", first.Stream)
 				switch mode {
 				case "cancel":
-					c.Writer.WriteString("data: " + inflightDelta + "\n\n")
+					writeInflightChunk(t, c, "data: "+inflightDelta+"\n\n")
 					inflightWait(t, s, 1, "streaming", 29)
 					cancel()
 					// The upstream is still draining and will hand off metering
@@ -220,19 +232,19 @@ func TestInflightNoOwnerFallbackOrHeartbeatProgress(t *testing.T) {
 		c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(),
 			service.CompositeRouteDecision{Matched: true, PublicModel: "public-alias", UpstreamModel: "model-a"}))
 		setOpsRequestContext(c, "model-a", true)
-		c.Writer.WriteString(": keepalive\n\n")
-		c.Writer.WriteString(string(SSEPingFormatClaude))
+		writeInflightChunk(t, c, ": keepalive\n\n")
+		writeInflightChunk(t, c, string(SSEPingFormatClaude))
 		inflightWait(t, s, 1, "waiting", 0)
 		for _, frame := range []string{`{"type":"response.created","response":{"id":"resp_fixture"}}`, `{"type":"response.queued"}`, `{"type":"keepalive"}`, `{"choices":[{"delta":{"role":"assistant"}}]}`, `{"type":"response.output_text.delta","delta":""}`} {
-			c.Writer.WriteString("data: " + frame + "\n\n")
+			writeInflightChunk(t, c, "data: "+frame+"\n\n")
 		}
 		require.Nil(t, inflightWait(t, s, 1, "waiting", 0)[0].FirstTokenMS)
-		c.Writer.WriteString("event: content_block_delta\ndata: " + `{"type":"content_block_delta","delta":{"text":"fixture"}}` + "\n\n")
+		writeInflightChunk(t, c, "event: content_block_delta\ndata: "+`{"type":"content_block_delta","delta":{"text":"fixture"}}`+"\n\n")
 		first := inflightWait(t, s, 1, "streaming", 0)[0]
 		require.Nil(t, first.FirstTokenMS)
 		require.Equal(t, "public-alias", first.Model)
 		for range 1000 {
-			c.Writer.WriteString("data: {}\n\n")
+			writeInflightChunk(t, c, "data: {}\n\n")
 		}
 		require.Equal(t, first.UpdatedAt, inflightWait(t, s, 1, "streaming", 0)[0].UpdatedAt)
 	})

@@ -17,7 +17,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
-	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"go.uber.org/zap"
 )
 
@@ -731,7 +730,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		if result.OpenAIWSMode && strings.TrimSpace(result.RequestID) == "" && result.wsFallbackBillingID == "" {
 			observedID = ""
 		}
-		sourcesinflight.ObserveBillingID(ctx, usageLog.UserID, usageLog.APIKeyID, usageLog.AccountID, observedID)
+		observeInflightBillingID(ctx, account, usageLog, observedID)
 	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {

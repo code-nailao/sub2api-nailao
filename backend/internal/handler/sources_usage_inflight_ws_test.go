@@ -4,8 +4,10 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +22,13 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func closeInflightSocket(t *testing.T, conn *coderws.Conn) {
+	t.Helper()
+	if err := conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+		t.Errorf("close local test socket: %v", err)
+	}
+}
+
 // Real local client and handler. Bridge reads synthetic SSE pipes, both
 // native modes connect only to the loopback fixture below.
 func TestInflightWebSocketModes(t *testing.T) {
@@ -28,7 +37,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			r, s := inflightTestRouter(t)
-			accounts := toolLimitAccounts(false)[:1]
+			accounts := inflightTestAccounts(false)[:1]
 			accounts[0].Extra["openai_apikey_responses_websockets_v2_enabled"] = true
 			accounts[0].Extra["openai_apikey_responses_websockets_v2_mode"] = mode
 			frames := make(chan string)
@@ -37,7 +46,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer conn.CloseNow()
+				defer closeInflightSocket(t, conn)
 				for range 2 {
 					if _, _, err := conn.Read(ctx); err != nil {
 						return
@@ -60,7 +69,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 			var pipes []*io.PipeWriter
 			for range 2 {
 				in, out := io.Pipe()
-				defer out.Close()
+				defer func() { require.NoError(t, out.Close()) }()
 				up.responses = append(up.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: in})
 				pipes = append(pipes, out)
 			}
@@ -78,7 +87,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 			defer server.Close()
 			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/v1/responses", nil)
 			require.NoError(t, err)
-			defer client.CloseNow()
+			defer closeInflightSocket(t, client)
 			var prior string
 			for i := range 2 {
 				err = client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create","model":"gpt-5.1","input":"fixture"}`))
@@ -124,7 +133,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 				}
 				inflightWait(t, s, 0, "", 0)
 			}
-			_ = client.CloseNow()
+			closeInflightSocket(t, client)
 			select {
 			case <-done:
 			case <-ctx.Done():

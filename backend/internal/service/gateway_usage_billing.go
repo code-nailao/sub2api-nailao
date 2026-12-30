@@ -14,7 +14,6 @@ import (
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
-	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/shopspring/decimal"
 )
 
@@ -1061,7 +1060,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}
 
 	if !apiKey.IsTeamKey() {
-		sourcesinflight.ObserveBillingID(ctx, usageLog.UserID, usageLog.APIKeyID, usageLog.AccountID, usageLog.RequestID)
+		observeInflightBillingID(ctx, account, usageLog, usageLog.RequestID)
 	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {

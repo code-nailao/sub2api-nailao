@@ -21,7 +21,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcestickets"
 
 	"github.com/google/wire"
-	"github.com/redis/go-redis/v9"
 )
 
 // ProvideAdminHandlers creates the AdminHandlers struct
@@ -234,7 +233,7 @@ func ProvideHandlers(
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
-	redisClient *redis.Client,
+	inflight *sourcesinflight.Store,
 ) *Handlers {
 	path := os.Getenv("SOURCES_OFFICIAL_STATUS_FILE")
 	if root := os.Getenv("DATA_DIR"); path == "" && root != "" {
@@ -244,7 +243,7 @@ func ProvideHandlers(
 		Teams:             &SourcesTeamsHandler{VerifyHold: verifyHold, DB: db, Keys: apiKeyService, Billing: billingCacheService},
 		Billing:           sourcesbilling.New(db),
 		Diagnostics:       sourcesdiagnostics.New(db),
-		Inflight:          sourcesinflight.New(redisClient),
+		Inflight:          inflight,
 		Rebates:           sourcesrebates.New(db),
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db).WithForecast(balanceNotify.Forecast),

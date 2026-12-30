@@ -109,7 +109,7 @@ func TestInflightHeartbeatAndCrashExpiry(t *testing.T) {
 	m := miniredis.RunT(t)
 	reader := fixture(t, m.Addr())
 	s := newStore(redis.NewClient(&redis.Options{Addr: m.Addr()}), 600*time.Millisecond)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	l := s.Begin(sample())
 	l.Streaming()
 	f := query(t, "", true)
@@ -175,12 +175,12 @@ func TestInflightBlockedCacheNeverBlocksLease(t *testing.T) {
 	base := redis.NewClient(&redis.Options{Addr: "unused.invalid", Dialer: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		once.Do(func() { close(entered) })
 		left, right := net.Pipe()
-		go func() { <-t.Context().Done(); right.Close() }()
+		t.Cleanup(func() { require.NoError(t, right.Close()) })
 		return left, nil
 	}})
-	defer base.Close()
+	t.Cleanup(func() { require.NoError(t, base.Close()) })
 	s := New(base)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	l := s.Begin(sample())
 	select {
 	case <-entered:
@@ -254,7 +254,7 @@ func TestInflightConcurrentFinishNeverResurrects(t *testing.T) {
 func TestInflightLostTaskReleaseExpires(t *testing.T) {
 	m := miniredis.RunT(t)
 	s := newStore(redis.NewClient(&redis.Options{Addr: m.Addr()}), 150*time.Millisecond)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	l := s.Begin(sample())
 	release := l.Settle()
 	l.End()
@@ -268,7 +268,7 @@ func TestInflightLostTaskReleaseExpires(t *testing.T) {
 func TestInflightWriterFailureIsNotAnEmptyList(t *testing.T) {
 	m := miniredis.RunT(t)
 	s := newStore(redis.NewClient(&redis.Options{Addr: m.Addr(), MaxRetries: -1}), 300*time.Millisecond)
-	defer s.Close()
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	f := query(t, "", false)
 	m.SetError("ERR write unavailable")
 	l := s.Begin(sample())
@@ -325,16 +325,21 @@ func TestInflightPrivateFieldsAndScopedBillingLookup(t *testing.T) {
 func TestInflightCoverageMustComeFromWriter(t *testing.T) {
 	m := miniredis.RunT(t)
 	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer base.Close()
+	t.Cleanup(func() { require.NoError(t, base.Close()) })
 	reader := NewReader(base)
-	defer reader.Close()
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
 	q := query(t, "", true)
 	require.False(t, reader.List(t.Context(), q).Available)
 	require.Nil(t, reader.Begin(sample()))
 	// Simulate a writer losing its Redis connection after an idle heartbeat.
 	// No failure flag is sent. A second healthy writer cannot hide the gap.
 	writer := New(base)
-	defer writer.Close()
+	t.Cleanup(func() {
+		// This client is explicitly disconnected before its store stops.
+		if err := writer.Close(); err != nil {
+			require.ErrorIs(t, err, redis.ErrClosed)
+		}
+	})
 	waitList(t, reader, q, 0, "")
 	require.False(t, reader.List(t.Context(), q).Truncated)
 	require.NoError(t, writer.client.Close())
@@ -342,7 +347,7 @@ func TestInflightCoverageMustComeFromWriter(t *testing.T) {
 	m.SetTime(time.Now().Add(heartbeatLease + time.Second))
 	require.False(t, reader.List(t.Context(), q).Available)
 	second := New(base)
-	defer second.Close()
+	t.Cleanup(func() { require.NoError(t, second.Close()) })
 	require.Eventually(t, func() bool {
 		out := reader.List(t.Context(), q)
 		return out.Available && out.Truncated && len(out.Items) == 0
@@ -352,11 +357,11 @@ func TestInflightCoverageMustComeFromWriter(t *testing.T) {
 func TestInflightCoverageAtCapacity(t *testing.T) {
 	m := miniredis.RunT(t)
 	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
-	defer base.Close()
+	t.Cleanup(func() { require.NoError(t, base.Close()) })
 	reader := NewReader(base)
-	defer reader.Close()
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
 	writer := New(base)
-	defer writer.Close()
+	t.Cleanup(func() { require.NoError(t, writer.Close()) })
 	q := query(t, "", true)
 	waitList(t, reader, q, 0, "")
 	// Occupy just the admission map, without creating thousands of fake jobs.

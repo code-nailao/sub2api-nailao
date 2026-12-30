@@ -24,9 +24,9 @@ func TestInflightServingProcesses(t *testing.T) {
 		input := bufio.NewScanner(os.Stdin)
 		require.True(t, input.Scan())
 		client := redis.NewClient(&redis.Options{Addr: input.Text()})
-		defer client.Close()
+		t.Cleanup(func() { require.NoError(t, client.Close()) })
 		s := sourcesinflight.New(client)
-		defer s.Close()
+		t.Cleanup(func() { require.NoError(t, s.Close()) })
 		l := s.Begin(sourcesinflight.Start{UserID: 7, APIKeyID: 11, Model: "model-a", RequestID: "client:target-query", Stream: true})
 		l.Attempt(21, "fixture-slot")
 		l.Streaming()
@@ -38,7 +38,7 @@ func TestInflightServingProcesses(t *testing.T) {
 	defer cancel()
 	base := startAuthRouteRedis(t, ctx)
 	reader := sourcesinflight.NewReader(base)
-	defer reader.Close()
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
 	admin, ok := sourcesinflight.Parse("request_id=target-query", 1, true)
 	require.True(t, ok)
 	require.False(t, reader.List(ctx, admin).Available)
@@ -82,7 +82,7 @@ func TestInflightServingProcesses(t *testing.T) {
 	// target is now exactly rank 513. Neither lookup may start with the
 	// initial 512 general-list candidates, even on a different reader.
 	otherWriter := sourcesinflight.New(base)
-	defer otherWriter.Close()
+	t.Cleanup(func() { require.NoError(t, otherWriter.Close()) })
 	var recent []*sourcesinflight.Lease
 	for i := range 512 {
 		recent = append(recent, otherWriter.Begin(sourcesinflight.Start{UserID: 7, APIKeyID: 12, Model: "model-b",

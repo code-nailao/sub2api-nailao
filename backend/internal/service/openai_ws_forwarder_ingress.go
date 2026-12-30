@@ -1312,7 +1312,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 
 			eventType, eventResponseID, response := parseOpenAIWSEventEnvelope(upstreamMessage)
-			observeInflightResponseID(ctx, turn, eventType, response)
+			observeInflightResponseID(ctx, account, turn, eventType, response)
 			responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 			if responseID == "" && eventResponseID != "" {
 				responseID = eventResponseID
