@@ -3,14 +3,16 @@ package sourcesinflight
 import (
 	"context"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // Independent of request renewals. A reader never publishes a heartbeat.
 // A healthy heartbeat is evidence only for this serving generation and
 // interval. An isolated writer cannot reliably publish a failure marker, so
 // reads also require positive, fresh evidence on the Redis clock.
-// Do not forget a missing peer just because another writer kept renewing.
-// Bound the roster and expire it only after all publications have ceased.
+// A missing generation remains partial for its own roster lease. A live peer
+// cannot extend that generation forever just by refreshing the shared key.
 const (
 	writersKey     = namespace + "writers"
 	gapKey         = namespace + "gap"
@@ -20,9 +22,11 @@ const (
 	maxWriters     = 64
 )
 
-const reportCoverage = `
+var reportCoverage = redis.NewScript(`
 local t = redis.call("TIME")
 local now = t[1] * 1000 + math.floor(t[2] / 1000)
+local expired = redis.call("ZRANGEBYSCORE", KEYS[1], "-inf", now - tonumber(ARGV[2]), "LIMIT", 0, ARGV[5])
+if #expired > 0 then redis.call("ZREM", KEYS[1], unpack(expired)) end
 if not redis.call("ZSCORE", KEYS[1], ARGV[1]) and redis.call("ZCARD", KEYS[1]) >= tonumber(ARGV[5]) then
   redis.call("SET", KEYS[2], "1", "PX", ARGV[4])
   return 0
@@ -30,13 +34,13 @@ end
 redis.call("ZADD", KEYS[1], now, ARGV[1])
 redis.call("PEXPIRE", KEYS[1], ARGV[2])
 if ARGV[3] == "1" then redis.call("SET", KEYS[2], "1", "PX", ARGV[4]) end
-return 1`
+return 1`)
 
 func (s *Store) heartbeat(partial bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), cacheTimeout)
 	defer cancel()
 	// If this cannot reach Redis the existing positive lease expires.
-	_ = s.client.Eval(ctx, reportCoverage, []string{writersKey, gapKey}, s.writer, rosterTTL.Milliseconds(), partial, heartbeatLease.Milliseconds(), maxWriters).Err()
+	_ = reportCoverage.Run(ctx, s.client, []string{writersKey, gapKey}, s.writer, rosterTTL.Milliseconds(), partial, heartbeatLease.Milliseconds(), maxWriters).Err()
 }
 
 func (s *Store) leave() {

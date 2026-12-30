@@ -22406,10 +22406,11 @@
     {
       "path": "backend/internal/sourcesinflight/coverage.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_writes"
       ],
-      "sha256": "d821ef4b6c9c8a0af2a45c0f8d07d45875c5893342c3a0cb95d67fbd2c49f75a",
-      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications."
+      "sha256": "48fd0019be63055fc7fd05b9760f124ad85741d8dec0e347b60c7246dd713c9a",
+      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications. Retires expired publisher generations during bounded heartbeat maintenance so active peers cannot keep abandoned slots alive."
     },
     {
       "path": "backend/internal/sourcesinflight/inflighttest/store.go",
@@ -22422,10 +22423,11 @@
     {
       "path": "backend/internal/sourcesinflight/lease.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_writes"
       ],
-      "sha256": "0c45029f3abca1f755c88e0cdce5674dbf8376cef3b7cf3f2f108709bc6be4d7",
-      "reason": "Copies bounded display labels, keeps retry and response identity per live instance and tracks settlement and capacity loss."
+      "sha256": "1283acc3aa1217582ad9692fc9361faab58254cbb49efbe78e24d5fc4ec6b5b3",
+      "reason": "Copies bounded display labels, keeps retry and response identity per live instance and tracks settlement and capacity loss. Separates writer-owned publication state from lease updates and coalesces identical settlement notifications without dropping task references."
     },
     {
       "path": "backend/internal/sourcesinflight/list.go",
@@ -22440,10 +22442,11 @@
       "path": "backend/internal/sourcesinflight/store.go",
       "features": [
         "usage_inflight",
-        "usage_inflight_reads"
+        "usage_inflight_reads",
+        "usage_inflight_writes"
       ],
-      "sha256": "3f82c6622a4bd6f2aee8321cbf5393b27f6cf2d361d0b20a37ac60289ef98995",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock."
+      "sha256": "0802bcd1a99038d8851e23f8d38f2b49d71caa8745e9e0fe80483ec122463a68",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",
@@ -22452,6 +22455,22 @@
       ],
       "sha256": "8b7ea5b8e4d63ddeac3bc707bf37d7fed1cc44ab33eef2f6930674b54d43de75",
       "reason": "Checks scoped storage, identity corrections, writer coverage and capacity while verifying cleanup, including deliberate connection loss."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "9eba846445570b61f6a22b34e74feadd6f052e101382a8f31ad1a83884aa9944",
+      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch_test.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "90cba9c2b5609fef42955561913a0fd01a8ebf909d57d50dc27c36205f12e315",
+      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data."
     },
     {
       "path": "backend/internal/handler/sources_usage_inflight.go",
