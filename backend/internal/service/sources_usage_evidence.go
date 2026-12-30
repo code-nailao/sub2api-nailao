@@ -96,11 +96,34 @@ func evidenceRequestID(a *Account, h http.Header) string {
 	name := strings.ToLower(UpstreamRequestIDHeaderName(a))
 	switch name {
 	case "x-request-id", "request-id", "x-requestid", "x-oneapi-request-id", "x-trace-id", "cf-ray":
-		if values := h.Values(name); len(values) == 1 {
-			return evidenceID(values[0])
+	default:
+		return ""
+	}
+	// Forwarders can construct Header maps directly. Inspect every spelling
+	// so a canonical entry cannot hide a second noncanonical value.
+	id := ""
+	for key, values := range h {
+		if !strings.EqualFold(name, key) {
+			continue
+		}
+		if id != "" || len(values) != 1 {
+			return ""
+		}
+		id = evidenceID(values[0])
+		if id == "" {
+			return ""
 		}
 	}
-	return ""
+	if id == "" {
+		return ""
+	}
+	// A credential echoed by an upstream can also be a valid-looking ID.
+	for _, key := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
+		if credential := strings.TrimSpace(a.GetCredential(key)); credential != "" && strings.Contains(id, credential) {
+			return ""
+		}
+	}
+	return id
 }
 
 func usageEvidenceFromLog(log *UsageLog, kind string) *UsageEvidence {

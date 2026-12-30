@@ -21556,16 +21556,16 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "reason": "Projects allowlisted pricing, rate sources, timing, usage and a configured single-value HTTP request identifier, including the compatible X-Oneapi-Request-Id header.",
-      "sha256": "de6389d39782894fa4d2bebd3c1c5a505c660d986f05276258682d7429d8cf7a"
+      "reason": "Projects allowlisted pricing, rate sources, timing, usage and a configured single-value HTTP request identifier, including the compatible X-Oneapi-Request-Id header. Reject duplicate spellings of the same response header and known credential echoes.",
+      "sha256": "c48d7060ceab2e0b4de6bd08ffb67977edba72a7d9268ffee62a40137e053dd0"
     },
     {
       "path": "backend/internal/service/sources_usage_evidence_test.go",
       "features": [
         "usage_pricing_evidence"
       ],
-      "reason": "Exercises both gateways, time and rate attribution, configured header selection and exclusions, field filtering, fingerprint compatibility and legacy image tickets.",
-      "sha256": "27c07324c4cf921830adde705faa12ca888020a978677a734c345d4485dcd80b"
+      "reason": "Exercises both gateways, time and rate attribution, configured header selection and exclusions, field filtering, fingerprint compatibility and legacy image tickets. Exercise ambiguous header spellings and credential redaction in the stored projection.",
+      "sha256": "11775d5e75ac8414dce7557f6ce41417c7f5f4f0fd27cf6f3010c1cd601d05e5"
     },
     {
       "path": "backend/migrations/318_sources_usage_evidence.sql",

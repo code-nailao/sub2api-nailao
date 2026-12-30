@@ -104,6 +104,26 @@ func TestSourcesUsageEvidenceConfiguredOneAPIRequestID(t *testing.T) {
 	require.Empty(t, evidence(false).UpstreamRequestID)
 }
 
+func TestSourcesUsageEvidenceRejectsEchoedAuthorizationAndAmbiguousNames(t *testing.T) {
+	const name = "X-Oneapi-Request-Id"
+	account := &Account{Extra: map[string]any{AccountExtraUpstreamRequestIDHeader: name}}
+	require.Empty(t, evidenceRequestID(account, http.Header{name: {"one"}, "x-oneapi-request-id": {"alias"}}))
+	require.Empty(t, evidenceRequestID(account, http.Header{name: {"one"}, "x-oneapi-request-id": nil}))
+	require.Equal(t, "one", evidenceRequestID(account, http.Header{"x-oneapi-request-id": {"one"}}))
+	for _, key := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
+		t.Run(key, func(t *testing.T) {
+			a := &Account{Extra: account.Extra, Credentials: map[string]any{key: " fixture-echo "}}
+			for _, id := range []string{"fixture-echo", "req-fixture-echo"} {
+				h := http.Header{name: {id}}
+				require.Empty(t, evidenceRequestID(a, h))
+				e := gatewayUsageEvidence(&UsageLog{Model: "example"}, a, h, UsageTokens{}, ServiceTierBillingResolution{}, time.Now(), false, false)
+				require.NotContains(t, e.JSON(), "fixture-echo")
+			}
+			require.Equal(t, "safe-value", evidenceRequestID(a, http.Header{name: {"safe-value"}}))
+		})
+	}
+}
+
 func TestSourcesUsageEvidencePrivacyAndMissingValues(t *testing.T) {
 	a := &Account{}
 	h := http.Header{"Authorization": {"private-marker"}, "X-Request-Id": {"direct-id"}}
