@@ -655,7 +655,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
-			observeAliasEvent(requestTiming.ResultAliases(), eventType, pendingSSEEventType, dataBytes)
+			observeAliasEvent(requestTiming.ResultAliases(), account, eventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				eventType = "response.failed"
@@ -906,7 +906,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
-			observeResponsesEvent(requestTiming, eventType, upstreamData, startsVisibleOutput, prewarm)
+			observeResponsesEvent(requestTiming, account, eventType, upstreamData, startsVisibleOutput, prewarm)
 			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 			if stageFirstOutput {
 				eventStartsClientOutput = eventStartsClientOutput || startsClientOutput
@@ -2049,7 +2049,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	observeBufferedResponses(ctx, observer, body)
+	observeBufferedResponses(ctx, account, observer, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, false); failure != nil {
 			return &openaiNonStreamingResult{usage: meter, OpenAIUsage: meter}, failure

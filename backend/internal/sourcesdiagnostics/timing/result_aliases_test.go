@@ -43,8 +43,8 @@ func TestDiagnosticResultAliasFinalOwnership(t *testing.T) {
 				if tc == "mismatch" {
 					response = "resp_different"
 				}
-				if tc != "no_confirm" {
-					a.Confirm(response)
+				if tc != "no_confirm" && a.PendingResponseID() == response {
+					a.Confirm()
 				}
 			}
 			r.BeginForward(3, time.Now(), nil)

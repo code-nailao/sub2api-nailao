@@ -89,10 +89,17 @@ func (a *ResultAliases) Dispatch() {
 	}
 }
 
-func (a *ResultAliases) Confirm(id string) {
-	if a != nil {
-		a.confirmed = a.dispatched && a.response != "" && a.response == id
+// PendingResponseID lets the gateway compare its forward result against an
+// already checked ID. No unchecked value from the result enters the recorder.
+func (a *ResultAliases) PendingResponseID() string {
+	if a == nil || a.invalid || !a.dispatched {
+		return ""
 	}
+	return a.response
+}
+
+func (a *ResultAliases) Confirm() {
+	a.confirmed = a.PendingResponseID() != ""
 }
 
 func (r *Recorder) attachResultAliases(s *Snapshot, end Final) {

@@ -20,11 +20,27 @@ func TestSourcesDiagnosticAliasRequiresCompletedUpstreamResult(t *testing.T) {
 	const message = `{"type":"message","role":"assistant","id":"msg_final","status":"completed"}`
 	const reply = `{"object":"response","status":"completed","id":"resp_final","output":[` + message + `]}`
 	const sse = `data: {"type":"response.completed","response":` + reply + "}\r\n\r\n"
+	withDelta := func(fields string) string {
+		return `data: {"type":"response.output_text.delta","delta":"fixture",` + fields + "}\n\n" + sse
+	}
 	for _, tc := range []struct {
 		name, body, response, message string
 	}{
 		{"complete", reply, "resp_final", "msg_final"},
 		{"complete CRLF", sse, "resp_final", "msg_final"},
+		{"same delta IDs", withDelta(`"response_id":"resp_final","item_id":"msg_final"`), "resp_final", "msg_final"},
+		{"other response in delta", withDelta(`"response_id":"resp_earlier","item_id":"msg_final"`), "", ""},
+		{"other message in delta", withDelta(`"item_id":"msg_earlier"`), "resp_final", ""},
+		{"escaped field", withDelta(`"item_\u0069d":"msg_earlier"`), "resp_final", ""},
+		{"null empty fields", withDelta(`"response_id":null,"item_id":""`), "resp_final", "msg_final"},
+		{"absent fields", withDelta(`"output_index":0`), "resp_final", "msg_final"},
+		{"reasoning delta", `data: {"type":"response.reasoning_text.delta","item_id":"rs_other"}` + "\n\n" + sse, "resp_final", "msg_final"},
+		{"tool delta", `data: {"type":"response.function_call_arguments.delta","item_id":"fc_other"}` + "\n\n" + sse, "resp_final", "msg_final"},
+		{"conflicting response on tool delta", `data: {"type":"response.function_call_arguments.delta","item_id":"fc_other","response_id":"resp_other"}` + "\n\n" + sse, "", ""},
+		{"assistant content", `data: {"type":"response.content_part.added","item_id":"msg_other","part":{"type":"output_text"}}` + "\n\n" + sse, "resp_final", ""},
+		{"reasoning content", `data: {"type":"response.content_part.added","item_id":"rs_other","part":{"type":"reasoning_text"}}` + "\n\n" + sse, "resp_final", "msg_final"},
+		{"refusal delta", `data: {"type":"response.refusal.delta","item_id":"msg_other"}` + "\n\n" + sse, "resp_final", ""},
+		{"malformed item value", withDelta(`"item_id":["msg_final"]`), "resp_final", ""},
 		{"prior history only", `{"status":"completed","id":"resp_final","input":[` + message + `],"metadata":{"id":"msg_fake"}}`, "resp_final", ""},
 		{"wrong role", strings.Replace(reply, "assistant", "user", 1), "resp_final", ""},
 		{"tool", strings.Replace(reply, `"message"`, `"function_call"`, 1), "resp_final", ""},
@@ -62,8 +78,9 @@ func TestSourcesDiagnosticAliasRequiresCompletedUpstreamResult(t *testing.T) {
 			if tc.name != "no owner" {
 				r.BindResponseOwner(1, 2, 3)
 			}
+			account := &Account{ID: 3, Credentials: map[string]any{"api_key": "fixture"}}
 			raw := []byte(tc.body)
-			observeBufferedResponses(ctx, &upstreamResponseModelObserver{}, raw)
+			observeBufferedResponses(ctx, account, &upstreamResponseModelObserver{}, raw)
 			clear(raw)
 			forward := &OpenAIForwardResult{ResponseID: "resp_final", OpenAIWSMode: tc.name == "websocket"}
 			var err error
@@ -82,4 +99,16 @@ func TestSourcesDiagnosticAliasRequiresCompletedUpstreamResult(t *testing.T) {
 			require.Equal(t, tc.message, snap.Attempts[0].MessageID)
 		})
 	}
+}
+
+func TestSourcesDiagnosticAliasRejectsAccountCredentialEcho(t *testing.T) {
+	opaque := strings.Repeat("d7Q", 8)
+	for _, name := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
+		account := &Account{ID: 1, Credentials: map[string]any{name: " " + opaque + " "}}
+		for _, id := range []string{opaque, "resp_" + opaque, "msg_" + opaque, "msg_before_" + opaque + "_after"} {
+			require.Empty(t, checkedResultID(account, id))
+		}
+		require.Equal(t, "resp_independent", checkedResultID(account, "resp_independent"))
+	}
+	require.Empty(t, checkedResultID(nil, "resp_independent"))
 }

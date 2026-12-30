@@ -70,8 +70,13 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 	const created = `data: {"type":"response.created","response":{"id":"resp_CASE","status":"in_progress"}}` + "\n\n"
 	const terminal = `event: response.completed` + "\n" + `data: {"type":"response.completed","id":"resp_envelope_only","response":` + result + "}\n\n"
 	const joined = `data: {"type":"response.created","response":{"id":"resp_CASE"}}{"type":"response.completed","response":` + result + "}\n"
+	opaque := strings.Repeat("d7Q", 8)
+	withDelta := func(event, fields string) string {
+		return created + `data: {"type":"` + event + `","delta":"fixture",` + fields + "}\n\n" + terminal
+	}
 	for _, tc := range []struct {
 		name, body                 string
+		echo                       string
 		stream, passthrough, retry bool
 		response, message          bool
 	}{
@@ -91,6 +96,18 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 		{name: "repaired_pass", body: joined, stream: true, passthrough: true},
 		{name: "duplicate", body: strings.Replace(result, `"id":"resp_CASE"`, `"id":"resp_CASE","id":"resp_other"`, 1)},
 		{name: "message_conflict", body: created + `data: {"type":"response.output_item.done","item":{"type":"message","id":"msg_extra","role":"assistant"}}` + "\n\n" + terminal, stream: true, response: true},
+		{name: "echo_json", body: result, echo: "response"},
+		{name: "echo_json_message", body: result, echo: "message", passthrough: true, response: true},
+		{name: "echo_sse", body: created + terminal, echo: "response", stream: true, passthrough: true},
+		{name: "echo_sse_message", body: created + terminal, echo: "message", stream: true, response: true},
+		{name: "echo_buffered", body: created + terminal, echo: "message", response: true},
+		{name: "delta_response", body: withDelta("response.output_text.delta", `"response_id":"resp_wrong_turn","item_id":"msg_CASE"`), stream: true},
+		{name: "delta_message", body: withDelta("response.output_text.delta", `"response_id":"resp_CASE","item_id":"msg_wrong_turn"`), stream: true, passthrough: true, response: true},
+		{name: "delta_buffered", body: withDelta("response.output_text.delta", `"response_id":"resp_wrong_turn"`)},
+		{name: "delta_absent", body: withDelta("response.output_text.delta", `"output_index":0`), stream: true, response: true, message: true},
+		{name: "delta_empty", body: withDelta("response.output_text.delta", `"response_id":"","item_id":null`), stream: true, passthrough: true, response: true, message: true},
+		{name: "delta_tool", body: withDelta("response.function_call_arguments.delta", `"response_id":"resp_CASE","item_id":"fc_tool"`), stream: true, response: true, message: true},
+		{name: "delta_reasoning", body: withDelta("response.reasoning_text.delta", `"item_id":"rs_fixture"`), stream: true, passthrough: true, response: true, message: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.WithValue(t.Context(), ctxkey.ClientRequestID, "fixture-"+tc.name)
@@ -110,23 +127,35 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 			service.SetOpenAIHTTPResponseOwner(c, 1, 1)
 			account := &service.Account{ID: 1, Name: "fixture", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
 				Concurrency: 1, Status: service.StatusActive, Schedulable: true,
-				Credentials: map[string]any{"api_key": "fixture"}, Extra: map[string]any{"openai_passthrough": tc.passthrough}}
+				Credentials: map[string]any{"api_key": opaque}, Extra: map[string]any{"openai_passthrough": tc.passthrough}}
 			r.BeginForward(account.ID, time.Now(), nil)
 			upstream.sse = strings.HasPrefix(tc.body, "data:")
-			upstream.reply = strings.ReplaceAll(tc.body, "CASE", tc.name)
+			responseID, messageID := "resp_"+tc.name, "msg_"+tc.name
+			switch tc.echo {
+			case "response":
+				responseID = "resp_" + opaque
+			case "message":
+				messageID = "msg_" + opaque
+			}
+			upstream.reply = strings.NewReplacer("resp_CASE", responseID, "msg_CASE", messageID).Replace(tc.body)
 			before := upstream.calls
 			forward, err := gateway.Forward(ctx, c, account, payload)
 			require.Equal(t, before+wantCalls, upstream.calls)
-			if tc.response {
+			if tc.response || tc.echo != "" {
 				require.NoError(t, err)
 				require.NotNil(t, forward)
+				require.Equal(t, responseID, forward.ResponseID)
 				require.Equal(t, 3, forward.Usage.InputTokens)
 				require.Equal(t, 2, forward.Usage.OutputTokens)
 			}
+			require.NotContains(t, r.ResultAliases().PendingResponseID(), opaque)
 			service.ObserveResponsesForward(ctx, r, forward, err)
 			r.Finish(ctx, timing.Final{UserID: 1, APIKeyID: 1, AccountID: 1, StatusCode: c.Writer.Status(), Stream: tc.stream})
 			require.Len(t, h.queue, 1)
 			saved := <-h.queue
+			raw, err := json.Marshal(saved.Attempts)
+			require.NoError(t, err)
+			require.NotContains(t, string(raw), opaque)
 			billingID := "client:fixture-" + tc.name
 			if tc.response {
 				require.Equal(t, billingID, saved.UsageRequestID)
@@ -137,7 +166,7 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 			require.NoError(t, h.insert(ctx, []sample{saved}))
 			var stored string
 			require.NoError(t, db.QueryRow("SELECT attempts::text FROM sources_timing_samples WHERE client_request_id=$1", "fixture-"+tc.name).Scan(&stored))
-			for _, blocked := range []string{"private-", "msg_client_only", "resp_client_only", "resp_client_header", "resp_envelope_only", "msg_header_only", "resp_header_only", "msg_extra", "resp_disagrees", "resp_rejected"} {
+			for _, blocked := range []string{opaque, "resp_wrong_turn", "msg_wrong_turn", "private-", "msg_client_only", "resp_client_only", "resp_client_header", "resp_envelope_only", "msg_header_only", "resp_header_only", "msg_extra", "resp_disagrees", "resp_rejected"} {
 				require.NotContains(t, stored, blocked)
 			}
 			var attempts []timing.Attempt
@@ -156,7 +185,7 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 				id, kind string
 				present  bool
 			}{
-				{"resp_" + tc.name, "response", tc.response}, {"msg_" + tc.name, "message", tc.message},
+				{responseID, "response", tc.response}, {messageID, "message", tc.message},
 			} {
 				for _, f := range []usagestats.UsageLogFilters{{RequestLookup: expected.id}, {PersonalRequestID: expected.id, UserID: 1}, {PersonalRequestID: expected.id, UserID: 2}} {
 					matches, err := h.ResolveUsageLogID(ctx, f)
