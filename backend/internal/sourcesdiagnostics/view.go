@@ -329,7 +329,7 @@ func (g group) view(full bool) detail {
 	return d
 }
 
-func (r *reader) render() (any, error) {
+func (r *reader) correlatedGroups() map[scope]*group {
 	groups := map[scope]*group{}
 	for _, v := range r.rows {
 		s := v.scope()
@@ -352,6 +352,11 @@ func (r *reader) render() (any, error) {
 			g.ambiguous = true
 		}
 	}
+	return groups
+}
+
+func (r *reader) render() (any, error) {
+	groups := r.correlatedGroups()
 	f := r.f
 	p := page{Page: f.page, Size: f.size, Items: []item{}, Truncated: r.truncated, Retention: r.retention}
 	for _, v := range r.rows {

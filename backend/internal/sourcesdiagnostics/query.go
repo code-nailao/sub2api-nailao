@@ -31,6 +31,7 @@ type record struct {
 	Kind           string     `json:"error_type"`
 	UpstreamStatus int        `json:"upstream_status_code"`
 	Events         []rawEvent `json:"events"`
+	Match          string     `json:"match"`
 	source         string
 	seed           bool
 }
@@ -96,6 +97,7 @@ type reader struct {
 	truncated           bool
 	incompleteExpansion bool
 	retention           int
+	usageLookup         bool
 }
 
 type scopedIDs struct {
@@ -115,7 +117,9 @@ func (r *record) key() string { return r.source[:1] + strconv.FormatInt(r.ID, 10
 // same database clock and the same repeatable-read snapshot.
 func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit int, seed bool, nested string) (err error) {
 	fields := projection[src]
-	if src == ops {
+	if r.usageLookup {
+		fields = usageIdentity[src]
+	} else if src == ops {
 		if r.f.detail != "" {
 			fields += eventProjection
 		}
@@ -160,6 +164,10 @@ CROSS JOIN LATERAL (SELECT ` + fields + where +
 		sqlText = `SELECT CASE WHEN x.matched THEN (to_jsonb(x)-'matched') END
        FROM (SELECT ` + fields + ", " + column + ` @> jsonb_build_array(jsonb_build_object('upstream_request_id',$4::text)) AS matched` + where + ") x"
 	}
+	return r.scanRecords(ctx, src, sqlText, args, limit, seed, nested != "")
+}
+
+func (r *reader) scanRecords(ctx context.Context, src, sqlText string, args []any, limit int, seed, nested bool) (err error) {
 	rows, err := r.tx.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return err
@@ -178,7 +186,7 @@ CROSS JOIN LATERAL (SELECT ` + fields + where +
 			}
 			// Normal paging needs only a look-ahead. Flag an incomplete
 			// search when an actual hard limit, not just the page, is reached.
-			if !seed || nested != "" || limit == maxCandidates {
+			if !seed || nested || limit == maxCandidates {
 				r.truncated = true
 			}
 			break

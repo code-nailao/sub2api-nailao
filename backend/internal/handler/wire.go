@@ -237,10 +237,12 @@ func ProvideHandlers(
 	if root := os.Getenv("DATA_DIR"); path == "" && root != "" {
 		path = filepath.Join(root, "official-status.json")
 	}
+	diagnostics := sourcesdiagnostics.New(db)
+	usageHandler.resolveRequestAliases = diagnostics.ResolveUsageLogID
 	return &Handlers{
 		Teams:             &SourcesTeamsHandler{VerifyHold: verifyHold, DB: db, Keys: apiKeyService, Billing: billingCacheService},
 		Billing:           sourcesbilling.New(db),
-		Diagnostics:       sourcesdiagnostics.New(db),
+		Diagnostics:       diagnostics,
 		Rebates:           sourcesrebates.New(db),
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db).WithForecast(balanceNotify.Forecast),

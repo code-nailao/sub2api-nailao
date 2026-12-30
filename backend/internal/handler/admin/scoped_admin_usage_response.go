@@ -3,7 +3,9 @@ package admin
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/gin-gonic/gin"
 )
 
@@ -81,17 +83,30 @@ func scopedAdminUsageLogResponse(record *service.UsageLog) gin.H {
 	}
 }
 
-func adminUsageLogResponses(c *gin.Context, records []service.UsageLog) any {
+func adminUsageLogResponses(c *gin.Context, records []service.UsageLog, filters usagestats.UsageLogFilters) any {
+	lookup := filters.UsageLogID != 0 || filters.RequestLookup != "" || filters.RequestID != "" || filters.RequestPrefix != ""
 	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
 		out := make([]gin.H, 0, len(records))
 		for i := range records {
-			out = append(out, scopedAdminUsageLogResponse(&records[i]))
+			item := scopedAdminUsageLogResponse(&records[i])
+			if lookup {
+				item["request_id"] = timing.SafeID(records[i].RequestID)
+				delete(item, "upstream_request_id")
+			}
+			out = append(out, item)
 		}
 		return out
 	}
 	out := make([]dto.AdminUsageLog, 0, len(records))
 	for i := range records {
-		out = append(out, *dto.UsageLogFromServiceAdmin(&records[i]))
+		item := dto.UsageLogFromServiceAdmin(&records[i])
+		if lookup {
+			if id := item.UpstreamRequestID; id != nil && timing.SafeID(*id) == "" {
+				item.UpstreamRequestID = nil
+			}
+			item.ApplyRequestMatch(filters, item.UpstreamRequestID)
+		}
+		out = append(out, *item)
 	}
 	return out
 }
