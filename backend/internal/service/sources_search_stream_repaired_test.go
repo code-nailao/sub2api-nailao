@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,4 +63,23 @@ func TestSourcesUsageEvidenceCombinedRepairedTerminal(t *testing.T) {
 		observeBufferedResponses(t.Context(), upstreamResponseModelObserverFromContext(c), []byte(prefix+joined))
 		checkManagedSearch(t, search.evidence(), true, -1)
 	})
+}
+
+func TestSourcesUsageEvidenceCombinedToolAdapter(t *testing.T) {
+	end := managedSearchEvent("response.completed", `"response":`+managedSearchResponse(managedSearchItem, managedSearchMessage))
+	// The adapter rewrites both event names and separators. Its output may
+	// look complete even though the input ended after just one newline.
+	joined := `data: {"type":"response.in_progress"}` + strings.TrimSuffix(strings.TrimPrefix(end, "data: "), "\n")
+	for _, stream := range []bool{false, true} {
+		for _, pass := range []bool{false, true} {
+			t.Run(fmt.Sprintf("stream=%t/pass=%t", stream, pass), func(t *testing.T) {
+				resp := evidenceSSE(chatText + joined)
+				resp.Body = newResponsesClientToolStreamBody(resp.Body, apicompat.ResponsesClientToolMapping{
+					CustomTools: map[string]bool{"fixture": true},
+				}, defaultMaxLineSize, nil)
+				e := priceManagedSearch(t, pass, stream, resp, false)
+				checkManagedSearch(t, e.ManagedSearch, true, -1)
+			})
+		}
+	}
 }

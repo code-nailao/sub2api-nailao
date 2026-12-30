@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"maps"
 	"strconv"
 	"strings"
@@ -178,6 +179,14 @@ func (m *managedSearchObserver) output(items gjson.Result) searchItemSet {
 		return !m.uncertain
 	})
 	return set
+}
+
+// Like the live scanner, reject separators rebuilt by the client-tool
+// adapter. Buffering the rewritten body cannot recover the original framing.
+func (m *managedSearchObserver) checkBufferedSource(source io.Reader) {
+	if _, rewritten := source.(*responsesClientToolStreamBody); rewritten && m != nil {
+		m.uncertain = true
+	}
 }
 
 // Buffered SSE is delivered as JSON and has no stream_usage record. Apply

@@ -2652,10 +2652,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		}
 	}
 
-	for documentScanner.Scan() {
+	var syntheticLine bool
+	for documentScanner.scanUsageLine(resp.Body, &syntheticLine) {
 		line := documentScanner.Text()
 		rejectionObserver.ObserveLine(line)
-		usageFrame.line(&meter, line)
+		usageFrame.responsesLine(&meter, line, syntheticLine)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
@@ -3063,6 +3064,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
+	observer.managedSearch.checkBufferedSource(resp.Body)
 	observeBufferedResponses(ctx, observer, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {
