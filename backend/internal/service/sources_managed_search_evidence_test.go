@@ -24,6 +24,26 @@ const (
 	managedSearchUsage   = `"usage":{"input_tokens":7,"output_tokens":1,"total_tokens":8}`
 )
 
+func FuzzStreamEvidenceLiteralHints(f *testing.F) {
+	for _, n := range []int{1023, 1024, 1025, 4096} {
+		for _, marker := range []string{`"response"`, `"response_id"`, `"error"`, `\u`} {
+			padding := strings.Repeat("x", n-len(marker))
+			f.Add(marker + padding)
+			f.Add(padding + marker)
+		}
+	}
+	for _, prefix := range []string{"", "r", "rr", strings.Repeat("r", 7), strings.Repeat("r", 8), strings.Repeat("r", 96), "中文", "\xff", `"`, `{"type":"response.output_text.delta",`} {
+		for _, tail := range []string{"", `"response"`, `"response_id"`, `"response_i`, `"response.queued"`, `"error"`, `"error`, `"err"`, `"res\u0070onse"`, "\\"} {
+			f.Add(prefix + tail)
+		}
+	}
+	f.Fuzz(func(t *testing.T, data string) {
+		want := strings.Contains(data, `"response_id"`) || strings.Contains(data, `"response"`) || strings.Contains(data, `\u`)
+		require.Equal(t, want, managedFrameMayReference([]byte(data)))
+		require.Equal(t, strings.Contains(data, `"error"`), streamMentionsError(data))
+	})
+}
+
 func managedSearchResponse(items ...string) string {
 	return `{"id":"private-marker-response","status":"completed","output":[` + strings.Join(items, ",") + `],` + managedSearchUsage + `}`
 }

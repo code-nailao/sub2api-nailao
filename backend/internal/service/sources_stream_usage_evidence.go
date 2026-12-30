@@ -69,6 +69,27 @@ func (m *StreamUsageEvidence) responsesFrame(event, name, data string) {
 	m.responsesEvent(event, data)
 }
 
+// A hint only. Check the same quoted literal as the generic path before
+// consulting the JSON parser, even for malformed or truncated input.
+func streamMentionsError(data string) bool {
+	const key = `"error"`
+	for range 8 {
+		if len(data) < len(key) {
+			return false
+		}
+		// Match the first r instead of starting at each JSON quote.
+		i := strings.IndexByte(data[2:], 'r')
+		if i < 0 {
+			return false
+		}
+		if strings.HasPrefix(data[i:], key) {
+			return true
+		}
+		data = data[i+1:]
+	}
+	return strings.Contains(data, key)
+}
+
 func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 	if strings.TrimSpace(data) == "[DONE]" {
 		m.terminal("[DONE]")
@@ -77,7 +98,7 @@ func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 	if !sourcesResponsesCompletion(event) {
 		if openAIStreamEventTypeIsTerminal(event) {
 			m.terminal(event)
-		} else if strings.Contains(data, `"error"`) && openAIResponsesCompletedHasError(streamEventBytes(data)) {
+		} else if streamMentionsError(data) && openAIResponsesCompletedHasError(streamEventBytes(data)) {
 			m.terminal("error")
 		}
 		return

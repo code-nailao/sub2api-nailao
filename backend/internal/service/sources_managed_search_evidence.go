@@ -122,12 +122,41 @@ func (m *managedSearchObserver) matchResponse(id gjson.Result) {
 	m.responseID = key
 }
 
+// Look for both reference names together. Quotes are much more common
+// than the first letter of these keys. Bound false starts for dense input
+// and keep escaped spellings on the original decoding path.
+func managedFrameMayReference(data []byte) bool {
+	// On large frames the identity may be the first field. Do not scan
+	// the entire trailing output for escapes before checking it.
+	if len(data) > 1024 {
+		return bytes.Contains(data, []byte(`"response_id"`)) ||
+			bytes.Contains(data, []byte(`"response"`)) || bytes.Contains(data, []byte(`\u`))
+	}
+	if bytes.IndexByte(data, '\\') >= 0 && bytes.Contains(data, []byte(`\u`)) {
+		return true
+	}
+	for range 8 {
+		if len(data) < len(`"response"`) {
+			return false
+		}
+		// Starting at byte one leaves room for the opening quote at i.
+		i := bytes.IndexByte(data[1:], 'r')
+		if i < 0 {
+			return false
+		}
+		if data[i] == '"' && (bytes.HasPrefix(data[i:], []byte(`"response_id"`)) || bytes.HasPrefix(data[i:], []byte(`"response"`))) {
+			return true
+		}
+		data = data[i+1:]
+	}
+	return bytes.Contains(data, []byte(`"response_id"`)) || bytes.Contains(data, []byte(`"response"`))
+}
+
 // Most token deltas have no response identity. Inspect only the envelope
 // when a reference may be present, without decoding text or tool arguments.
 // ForEach exposes repeated keys, including escaped spellings, unlike Get.
 func (m *managedSearchObserver) observeReference(data []byte) {
-	if m.uncertain || (!bytes.Contains(data, []byte(`"response_id"`)) &&
-		!bytes.Contains(data, []byte(`"response"`)) && !bytes.Contains(data, []byte(`\u`))) {
+	if m.uncertain || !managedFrameMayReference(data) {
 		return
 	}
 	if len(data) > maxManagedSearchFrame {

@@ -21611,16 +21611,16 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "c9f1dd05813a65bc4a5e496a28ca6200212c9f97c8d8536a6eec2088661235d1",
-      "reason": "Confirms completed managed web searches against the terminal output, rejecting ambiguous or repeated historical identities. Only an optional count and two flags leave the bounded per-attempt observer. Require trusted Responses completion for live streams and apply the same checks to buffered SSE before certifying search counts. Leave search counts unknown when a client-tool adapter has reconstructed buffered event separators. Bind search observations to one response across creation, queue, progress, reference and terminal events. Reject conflicting or duplicate identities and ambiguous buffered tool-limit framing."
+      "sha256": "8a0fe22d7fd45fc6f8e85a099b5bfccf58b0ef526da0789fd62baa9f44a08b9d",
+      "reason": "Confirms completed managed web searches against the terminal output, rejecting ambiguous or repeated historical identities. Only an optional count and two flags leave the bounded per-attempt observer. Require trusted Responses completion for live streams and apply the same checks to buffered SSE before certifying search counts. Leave search counts unknown when a client-tool adapter has reconstructed buffered event separators. Bind search observations to one response across creation, queue, progress, reference and terminal events. Reject conflicting or duplicate identities and ambiguous buffered tool-limit framing. Check both quoted identity markers together with a bounded fallback and preserve escaped identities."
     },
     {
       "path": "backend/internal/service/sources_managed_search_evidence_test.go",
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "28177634e5ac22e919a1ad29b4147e10fd559b6852da8f7ffcb30582038e7807",
-      "reason": "Tests JSON, live and buffered Responses, tool declarations, historical echoes, duplicate items, mixed outcomes, contradictory or missing terminals, retry isolation, privacy and pricing compatibility. Covers mixed response identities, escaped duplicate fields, valid aliases and ambiguous tool-limit event names through live and buffered pricing with unchanged costs and retry counts."
+      "sha256": "2be3450919884796c8b2e94d7fc3b0e7906fa04975e143dc07c8ed8415af5e9d",
+      "reason": "Tests JSON, live and buffered Responses, tool declarations, historical echoes, duplicate items, mixed outcomes, contradictory or missing terminals, retry isolation, privacy and pricing compatibility. Covers mixed response identities, escaped duplicate fields, valid aliases and ambiguous tool-limit event names through live and buffered pricing with unchanged costs and retry counts. Compare the marker checks to the original string predicates across byte patterns, dense keys, malformed fragments and large inputs."
     },
     {
       "path": "backend/internal/service/sources_search_stream_conflict_test.go",
@@ -21667,8 +21667,8 @@
       "features": [
         "usage_pricing_evidence"
       ],
-      "sha256": "98e5eb11cac5a52bb23affd331785b3519f42cf9b15574162f69fc130a1dd783",
-      "reason": "Defines bounded stream evidence for HTTP text protocols. Separates initial, cumulative and terminal usage from protocol endings and downstream interruption. Allows only fixed labels. Reject contradictory and truncated success signals, give explicit failures precedence, and carry only fixed labels and flags across lines. Reject malformed event types, duplicate members and repeated event declarations as completion evidence. Retain explicit failure even when a later header replaces it. Distinguish original event separators from document repairs and client-tool rewrites while retaining independently verified observations. Exclude tool-limit frames with ambiguous original event names from positive stream completion evidence, preserving earlier verified usage."
+      "sha256": "1ba88f30453f7a87e5e7fdbfad55f742d4fb1da5112f2e17169c833215cde087",
+      "reason": "Defines bounded stream evidence for HTTP text protocols. Separates initial, cumulative and terminal usage from protocol endings and downstream interruption. Allows only fixed labels. Reject contradictory and truncated success signals, give explicit failures precedence, and carry only fixed labels and flags across lines. Reject malformed event types, duplicate members and repeated event declarations as completion evidence. Retain explicit failure even when a later header replaces it. Distinguish original event separators from document repairs and client-tool rewrites while retaining independently verified observations. Exclude tool-limit frames with ambiguous original event names from positive stream completion evidence, preserving earlier verified usage. Use a bounded literal hint before the same error checks on ordinary Responses events."
     },
     {
       "path": "backend/internal/service/sources_stream_usage_evidence_test.go",
