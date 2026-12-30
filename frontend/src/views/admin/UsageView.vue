@@ -608,7 +608,7 @@ const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = u
       : exactLookup.value && (error as { status?: number } | null)?.status === 503 ? 'exactUnavailable' : ''
   },
   apply(res) {
-    if (exactLookup.value) match.observe(res, pagination.page)
+    if (exactLookup.value) match.observe(res)
     usageLogs.value = res.items
     pagination.total = res.total
     pagination.totalIsLowerBound = res.total_is_lower_bound === true
@@ -897,6 +897,7 @@ const resetFilters = () => {
 const handlePageChange = (p: number) => { pagination.page = p; loadLogs() }
 const handlePageSizeChange = (s: number) => { pagination.page_size = s; pagination.page = 1; loadLogs() }
 const handleSort = (key: string, order: 'asc' | 'desc') => {
+  if (key !== sortState.sort_by || order !== sortState.sort_order) match.reset()
   sortState.sort_by = key
   sortState.sort_order = order
   pagination.page = 1
@@ -925,7 +926,7 @@ const exportToExcel = async () => {
   const guard = guardUsageExport(c, true)
   const exportParams = buildUsageListParams(1, 100, true)
   if (!lookupActive.value) exportParams.timezone ||= getBrowserTimeZone()
-  const verify = exportParams.request_lookup ? match.captureExport(pagination.total) : undefined
+  const verify = exportParams.request_lookup ? match.captureExport() : undefined
   const filename = lookupActive.value ? 'usage_lookup.xlsx' : `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`
   try {
     guard.check()
@@ -954,9 +955,7 @@ const exportToExcel = async () => {
         { signal: c.signal }
       )
       guard.check()
-      verify?.(res, p, 100)
-      // Exact lookup reports the next page as a lower bound until the last page.
-      total = res.total
+      total = verify?.(res, p, 100) ?? res.total
       exportProgress.total = total
       const rows = (res.items || []).map((log: AdminUsageLog) => [
         log.created_at, log.user?.email || '', log.user?.username?.trim() || '', log.api_key?.name || '', log.account?.name || '', log.model,
@@ -1265,7 +1264,7 @@ const liveBusy = computed(() => loading.value || logsFailed.value || exporting.v
   requestFilter.editing(liveParams.value?.request_lookup ?? applied.value))
 
 function applyLivePage(page: UsagePage<AdminUsageLog>) {
-  if (exactLookup.value) match.observe(page, 1)
+  if (exactLookup.value) match.observe(page)
   usageLogs.value = reconcileHistory(usageLogs.value, page.items)
   pagination.total = page.total
   pagination.totalIsLowerBound = page.total_is_lower_bound === true

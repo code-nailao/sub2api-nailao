@@ -2,7 +2,19 @@ import { computed, ref } from 'vue'
 import type { UsagePage } from '@/types'
 
 type Warning = 'matchIncomplete' | 'matchUnverified' | 'matchChanged'
-const fresh = () => ({ revision: '', warning: '' as Warning | '', paged: false })
+const fresh = () => ({ revision: '', warning: '' as Warning | '', total: 0, lowerBound: true })
+
+// Lookahead reports a lower bound relative to this page, not a new count.
+// Keep the strongest evidence across page sizes, including a known exact total.
+function includeTotal(known: { total: number; lowerBound: boolean }, page: UsagePage) {
+  const { total, total_is_lower_bound: lower = false } = page
+  if (!Number.isSafeInteger(total) || total < 0 || typeof lower !== 'boolean') return false
+  if (!known.lowerBound) return lower ? total <= known.total : total === known.total
+  if (!lower && total < known.total) return false
+  known.total = Math.max(known.total, total)
+  known.lowerBound = lower
+  return true
+}
 
 function problem(page: UsagePage, expected: string): Warning | '' {
   if (page.request_match_incomplete !== undefined && page.request_match_incomplete !== false) return 'matchIncomplete'
@@ -20,28 +32,34 @@ export function useRequestMatch() {
   const warning = computed(() => state.value.warning)
   const confirmed = computed(() => !!state.value.revision && !warning.value)
 
-  function observe(page: UsagePage, pageNumber: number) {
+  function observe(page: UsagePage) {
     const current = state.value
-    // A fresh first-page snapshot can include newly posted usage. Once the
-    // user paginates, only an explicit new search may replace the revision.
-    if (pageNumber > 1) current.paged = true
-    current.warning ||= problem(page, current.paged ? current.revision : '')
-    if (!current.warning) current.revision = page.request_match_revision!
+    // Refresh and pagination retain this revision. Only a new search,
+    // filter or sort starts another ordered set of candidates.
+    current.warning ||= problem(page, current.revision)
+    if (current.warning) return
+    if (!includeTotal(current, page)) current.warning = 'matchIncomplete'
+    else current.revision = page.request_match_revision!
   }
 
-  function captureExport(minimum: number) {
+  function captureExport() {
     const current = state.value
     const expected = current.revision
+    const count = { total: current.total, lowerBound: current.lowerBound }
+    let received = 0
     return (page: UsagePage, number: number, size: number) => {
-      const end = (number - 1) * size + page.items.length
+      const end = received + page.items.length
       current.warning ||= expected ? problem(page, expected) : 'matchUnverified'
       if (expected !== current.revision) current.warning ||= 'matchChanged'
-      // A short non-final page is not a completed export, even with a stable revision.
-      if ((page.page != null && page.page !== number) || !Number.isSafeInteger(page.total) || page.total < minimum
-        || page.items.length > size || end > page.total || (end < page.total && page.items.length < size)
-        || (page.total_is_lower_bound && end === page.total)) current.warning ||= 'matchIncomplete'
+      // Every page must cover the next contiguous range. Only an exact
+      // response can finish the export, with precisely the remaining rows.
+      if (received !== (number - 1) * size || (page.page != null && page.page !== number)
+        || (page.page_size != null && page.page_size !== size) || !includeTotal(count, page)
+        || page.items.length !== Math.min(size, count.total - received)
+        || (page.total_is_lower_bound && end >= page.total)) current.warning ||= 'matchIncomplete'
       if (current.warning) throw new UnconfirmedUsageExport()
-      minimum = page.total
+      received = end
+      return count.total
     }
   }
 

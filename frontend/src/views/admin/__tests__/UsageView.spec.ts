@@ -1085,6 +1085,57 @@ describe('admin UsageView Excel export', () => {
 		vi.useRealTimers()
 	})
 
+	it.each([
+		['complete', 2, 102, 2, true],
+		['missing row despite exact count', 1, 102, 2, false],
+		['early end after a weaker lower bound', 1, 101, 2, false],
+		['skipped page', 2, 102, 3, false],
+		['contradictory larger exact count', 3, 103, 2, false],
+	] as const)('checks a sixth-page total against the whole exact workbook: %s', async (_name, length, total, number, valid) => {
+		const previous = currentRoute
+		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'fixture' }, hash: '' })
+		const revision = { request_match_revision: 'stable' }
+		const rows = Array.from({ length: 103 }, (_, id) => ({ id: id + 1, model: 'fixture' }))
+		list.mockImplementation(async ({ page, page_size }) => {
+			const end = Math.min(102, page * page_size)
+			const more = end < 102
+			return { ...revision, page, page_size, items: rows.slice((page - 1) * page_size, end),
+				total: more ? end + 1 : end, total_is_lower_bound: more }
+		})
+		exportList.mockResolvedValueOnce({ ...revision, items: rows.slice(0, 100), page: 1, total: 101, total_is_lower_bound: true })
+			.mockResolvedValueOnce({ ...revision, items: rows.slice(100, 100 + length), page: number, total })
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			const vm = wrapper.vm as any
+			for (let page = 2; page <= 6; page++) {
+				vm.handlePageChange(page)
+				await flushPromises()
+			}
+			expect(list.mock.lastCall?.[0]).toMatchObject({ page: 6, page_size: 20 })
+			expect(vm.pagination.total).toBe(102)
+			// Returning to an earlier lookahead page must not forget the exact total.
+			if (total === 101) {
+				vm.handlePageChange(1)
+				await flushPromises()
+				expect(vm.pagination.totalIsLowerBound).toBe(true)
+			}
+			await vm.exportToExcel()
+			expect(exportList.mock.calls.map(([params]) => [params.page, params.page_size])).toEqual([[1, 100], [2, 100]])
+			expect(saveAs).toHaveBeenCalledTimes(valid ? 1 : 0)
+			if (valid) {
+				expect(sheetAddAoa.mock.calls.flatMap(call => call[1])).toHaveLength(102)
+				expect(vm.exportProgress.total).toBe(102)
+				expect(showExportError).not.toHaveBeenCalled()
+			} else {
+				expect(showExportError).toHaveBeenCalledWith('exportIncomplete')
+			}
+		} finally {
+			wrapper.unmount()
+			currentRoute = previous
+		}
+	})
+
 	it('exports every exact match when fast pagination reports only one extra row', async () => {
 		const previous = currentRoute
 		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'msg_fixture', user_id: '7' }, hash: '' })

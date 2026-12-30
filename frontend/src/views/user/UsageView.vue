@@ -216,7 +216,7 @@
           v-if="!rangeInvalid"
           v-model:paused="livePaused"
           :params="liveParams"
-          :history="matchBlocked || (exactLookup && pagination.total > usageLogs.length) ? [] : usageLogs"
+          :history="matchBlocked || (exactLookup && (pagination.totalIsLowerBound || pagination.total > usageLogs.length)) ? [] : usageLogs"
           :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
           :read="(params, options) => usageAPI.inflight(params, options)"
           :read-page="signal => usageAPI.query(liveParams, { signal })"
@@ -245,6 +245,7 @@
           v-if="pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
+          :total-is-lower-bound="pagination.totalIsLowerBound"
           :page-size="pagination.page_size"
           @update:page="handlePageChange"
           @update:pageSize="handlePageSizeChange"
@@ -449,6 +450,7 @@ const pagination = reactive({
   page: 1,
   page_size: getPersistedPageSize(),
   total: 0,
+  totalIsLowerBound: false,
 })
 const sortState = reactive<{ sort_by: string; sort_order: 'asc' | 'desc' }>({
   sort_by: 'created_at',
@@ -526,9 +528,10 @@ const livePaused = ref(false)
 const inspecting = ref(false)
 const liveParams = computed(() => buildUsageListParams(pagination.page, pagination.page_size))
 function applyLivePage(page: UsagePage) {
-  if (exactLookup.value) match.observe(page, 1)
+  if (exactLookup.value) match.observe(page)
   usageLogs.value = reconcileHistory(usageLogs.value, page.items)
   pagination.total = page.total
+  pagination.totalIsLowerBound = page.total_is_lower_bound === true
 }
 
 function submitSearch(value: string) {
@@ -547,6 +550,7 @@ function reloadDetails() {
   match.reset()
   pagination.page = 1
   pagination.total = 0
+  pagination.totalIsLowerBound = false
   usageLogs.value = []
   void loadLogs()
 }
@@ -566,14 +570,16 @@ const loadLogs = async () => {
       signal: controller.signal,
     })
     if (!controller.signal.aborted) {
-      if (exactLookup.value) match.observe(res, pagination.page)
+      if (exactLookup.value) match.observe(res)
       usageLogs.value = res.items
       pagination.total = res.total
+      pagination.totalIsLowerBound = res.total_is_lower_bound === true
     }
   } catch (error: any) {
     if (!controller.signal.aborted && error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
       usageLogs.value = []
       pagination.total = 0
+      pagination.totalIsLowerBound = false
       listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad')
         : exactLookup.value && error?.status === 503 ? lookupText('exactUnavailable') : t('usage.failedToLoad')
       appStore.showError(listError.value)
@@ -725,6 +731,7 @@ const handlePageSizeChange = (pageSize: number) => {
 }
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
+  if (key !== sortState.sort_by || order !== sortState.sort_order) match.reset()
   sortState.sort_by = key
   sortState.sort_order = order
   pagination.page = 1
@@ -793,7 +800,7 @@ const exportToCSV = async () => {
   }
   const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
   exportParams.timezone ||= getBrowserTimeZone()
-  const verify = exportParams.request_id ? match.captureExport(pagination.total) : undefined
+  const verify = exportParams.request_id ? match.captureExport() : undefined
   const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
   const controller = new AbortController()
   const guard = guardUsageExport(controller, false)
@@ -806,9 +813,9 @@ const exportToCSV = async () => {
     for (let page = 1; ; page++) {
       const response = await queryExportPage({ ...exportParams, page }, guard)
       guard.check(response.items)
-      verify?.(response, page, EXPORT_PAGE_SIZE)
+      const total = verify?.(response, page, EXPORT_PAGE_SIZE)
       allLogs.push(...response.items)
-      if (verify ? allLogs.length === response.total : page >= totalPages) break
+      if (total != null ? allLogs.length === total : page >= totalPages) break
     }
     if (allLogs.length === 0) {
       appStore.showWarning(t('usage.noDataToExport'))

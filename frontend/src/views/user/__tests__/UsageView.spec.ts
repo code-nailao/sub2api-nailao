@@ -926,6 +926,72 @@ describe('user UsageView', () => {
     }
   })
 
+  it.each([
+    ['complete', 2, 1002, 2, true],
+    ['short last page', 1, 1002, 2, false],
+    ['weaker bound cannot erase the exact count', 1, 1001, 2, false],
+    ['duplicate page', 2, 1002, 1, false],
+  ] as const)('checks the known personal total across CSV page sizes: %s', async (_name, length, total, page, valid) => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const revision = { request_match_revision: 'stable' }
+    query.mockResolvedValueOnce({ ...revision, items: [usageLog], total: 1002 })
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    query.mockClear()
+    query.mockResolvedValueOnce({ ...revision, items: Array.from({ length: 1000 }, () => usageLog), total: 1001, total_is_lower_bound: true })
+      .mockResolvedValueOnce({ ...revision, items: Array.from({ length }, () => usageLog), total, page })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:synthetic', revokeObjectURL: vi.fn() })
+    try {
+      await (wrapper.vm as any).exportToCSV()
+      expect(query.mock.calls.map(([params]) => params.page)).toEqual([1, 2])
+      expect(click).toHaveBeenCalledTimes(valid ? 1 : 0)
+      if (valid) expect(showSuccess).toHaveBeenCalledOnce()
+      else expect(showError).toHaveBeenCalledWith('exportIncomplete')
+    } finally {
+      click.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('starts a new exact revision only on an active sort or filter change after paging', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const result = (revision: string) => ({ items: [usageLog], total: 41, request_match_revision: revision })
+    query.mockResolvedValue(result('initial'))
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.handlePageChange(2)
+    await flushPromises()
+    query.mockResolvedValue(result('sorted'))
+    wrapper.getComponent(UsageTable).vm.$emit('sort', 'model', 'asc')
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, sort_by: 'model', sort_order: 'asc', request_id: usageLog.request_id })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+    vm.handlePageChange(2)
+    await flushPromises()
+    query.mockResolvedValue(result('drift'))
+    vm.refreshData()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    wrapper.getComponent(UsageTable).vm.$emit('sort', 'model', 'asc')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+    query.mockResolvedValue(result('filtered'))
+    const key = wrapper.findAllComponents(Select).find(select => select.props('placeholder') === 'All API Keys')!
+    key.vm.$emit('update:modelValue', 9)
+    key.vm.$emit('change')
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, api_key_id: 9, request_id: usageLog.request_id })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('blocks a first export page from a different candidate set and a subsequent unverified snapshot', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
