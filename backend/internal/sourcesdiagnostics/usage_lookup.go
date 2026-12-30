@@ -74,6 +74,7 @@ func (h *Handler) ResolveUsageLogID(ctx context.Context, f usagestats.UsageLogFi
 	if r.incompleteExpansion {
 		return nil, errors.New("incomplete diagnostic lookup")
 	}
+	r.filterUsageSeeds(f.AccountID)
 	matches := make(usagestats.RequestAliases)
 	for s, g := range r.correlatedGroups() {
 		row := g.records[usage]

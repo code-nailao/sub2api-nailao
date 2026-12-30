@@ -290,7 +290,8 @@ type UsageLogFilters struct {
 	// parsed from the URL, used for statistics or passed to billing.
 	PersonalRequestID string
 	RequestPrefix     string
-	RequestAliases    RequestAliases `json:"-"`
+	RequestAliases    RequestAliases     `json:"-"`
+	RequestMatch      *RequestMatchState `json:"-"`
 	// UsageLogID and RequestLookup apply only to the administrator usage list.
 	UsageLogID    int64
 	RequestLookup string

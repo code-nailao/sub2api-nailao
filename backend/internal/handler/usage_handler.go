@@ -315,7 +315,14 @@ func (h *UsageHandler) List(c *gin.Context) {
 	for i := range items {
 		items[i].ApplyRequestMatch(parsed.Filters, nil)
 	}
-	response.Paginated(c, items, result.Total, page, pageSize)
+	if parsed.Filters.RequestMatch != nil && parsed.Filters.RequestMatch.Incomplete && len(items) == 0 {
+		response.Error(c, http.StatusServiceUnavailable, "Request lookup unavailable")
+		return
+	}
+	response.Success(c, dto.UsageMatchPage{
+		PaginatedData:     response.NewPaginatedData(items, result.Total, page, pageSize),
+		RequestMatchState: parsed.Filters.RequestMatch,
+	})
 }
 
 // ListErrors handles listing the current user's failed requests (redacted).

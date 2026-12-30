@@ -78,7 +78,9 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	}))
 
 	type page struct {
-		Items []struct {
+		Incomplete bool   `json:"request_match_incomplete"`
+		Revision   string `json:"request_match_revision"`
+		Items      []struct {
 			ID                int64   `json:"id"`
 			RequestID         string  `json:"request_id"`
 			RequestMatch      string  `json:"request_match"`
@@ -112,6 +114,8 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	require.Equal(t, int64(3), first.Total)
 	require.Equal(t, 2, first.Pages)
 	second := list(lookup+"&page=2", client1, overlap)
+	require.Len(t, first.Revision, 64)
+	require.Equal(t, first.Revision, second.Revision)
 	require.Equal(t, "billing", second.Items[1].RequestMatch)
 	require.Equal(t, int64(5), second.Total)
 	third := list(lookup+"&page=3", upstreamOnly)
@@ -156,6 +160,11 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage?request_lookup=gateway-unavailable", nil))
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	require.NotContains(t, rec.Body.String(), context.DeadlineExceeded.Error())
+	degraded := insertLog(key1, "client:gateway-unavailable", nil, "fixture-model", start)
+	fallback := list("request_lookup=gateway-unavailable", degraded)
+	require.True(t, fallback.Incomplete)
+	require.Empty(t, fallback.Revision)
+	require.Equal(t, "client", fallback.Items[0].RequestMatch)
 
 	t.Run("direct and verified aliases share one sorted page sequence", func(t *testing.T) {
 		at := time.Now().UTC().Add(-time.Minute)
