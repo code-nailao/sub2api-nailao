@@ -449,7 +449,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		}
 		if event.Type == "message_start" && event.Message != nil {
 			mergeAnthropicUsage(&usage, event.Message.Usage)
-			streamStatus.meter.InitialUsage = streamStatus.meter.InitialUsage || usage.hasObservedTokens()
+			streamStatus.frame.pending.InitialUsage = streamStatus.frame.pending.InitialUsage || usage.hasObservedTokens()
 		}
 
 		// Keep terminal Responses usage aligned with the normalized billing
@@ -495,6 +495,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		streamStatus.frame.line(&streamStatus.meter, line)
 		if _, ok := extractOpenAISSEEventLine(line); !ok {
 			continue
 		}
@@ -508,6 +509,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		streamStatus.frame.line(&streamStatus.meter, dataLine)
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue

@@ -1346,7 +1346,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	}
 
 	// processDataLine handles a single "data: ..." SSE line from upstream.
-	processDataLine := func(payload string, validSourceJSON bool) bool {
+	processDataLine := func(payload string, validSourceJSON bool, frame openAICompatSSEFrame, dispatched bool) bool {
 		if validSourceJSON {
 			rejectionObserver.ObserveSSEData([]byte(payload))
 		}
@@ -1370,8 +1370,8 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			return false
 		}
 		observer.ObserveOpenAI([]byte(payload), event.Type)
-		streamFacts.responsesEvent(strings.TrimSpace(event.Type), payload)
-		s.parseObservedSSEUsage([]byte(payload), event.Type, &usage, &streamFacts)
+		evidence := streamFacts.compatFrame(frame, event.Type, dispatched)
+		s.parseObservedSSEUsage([]byte(payload), event.Type, &usage, evidence)
 
 		eventType := strings.TrimSpace(event.Type)
 		isBareErrorEvent := eventType == "error"
@@ -1569,12 +1569,12 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		writeInterruptionError(nil)
 		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
 	}
-	processFrame := func(frame openAICompatSSEFrame) bool {
+	processFrame := func(frame openAICompatSSEFrame, dispatched bool) bool {
 		if strings.TrimSpace(frame.Data) == "" {
 			return false
 		}
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
-		return processDataLine(payload, json.Valid([]byte(frame.Data)))
+		return processDataLine(payload, json.Valid([]byte(frame.Data)), frame, dispatched)
 	}
 
 	// ── Determine keepalive interval ──
@@ -1596,7 +1596,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if !ok {
 				continue
 			}
-			if processFrame(frame) {
+			if processFrame(frame, true) {
 				return finalizeStream()
 			}
 		}
@@ -1607,10 +1607,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		}
 		if frame, ok := parser.Finish(); ok {
 			if strings.TrimSpace(frame.Data) == "[DONE]" {
-				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
-			if processFrame(frame) {
+			if processFrame(frame, false) {
 				return finalizeStream()
 			}
 		}
@@ -1675,10 +1674,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 				// Upstream closed
 				if frame, ok := parser.Finish(); ok {
 					if strings.TrimSpace(frame.Data) == "[DONE]" {
-						streamFacts.terminal("[DONE]")
 						return missingTerminalErr()
 					}
-					if processFrame(frame) {
+					if processFrame(frame, false) {
 						return finalizeStream()
 					}
 				}
@@ -1699,7 +1697,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if !ok {
 				continue
 			}
-			if processFrame(frame) {
+			if processFrame(frame, true) {
 				return finalizeStream()
 			}
 

@@ -405,6 +405,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
 	var terminal openAIRawStreamTerminalState
 	meter := StreamUsageEvidence{Protocol: "chat"}
+	var usageFrame streamUsageFrame
 	safetyHit := false
 	profileTerminal := ""
 	profileChoiceEnds := make(map[string]bool)
@@ -443,10 +444,15 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 
 	handleLine := func(line string) {
 		rejectionObserver.ObserveLine(line)
+		usageFrame.line(&meter, line)
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
+			hadFinish := terminal.sawFinishReason
 			terminal.ObserveDataLine(trimmedPayload)
+			if !hadFinish && terminal.sawFinishReason && gjson.Valid(trimmedPayload) {
+				usageFrame.pending.terminal("finish_reason")
+			}
 			if account.GetUpstreamRejectionProfile() != "" {
 				if trimmedPayload == "[DONE]" {
 					profileTerminal = "[DONE]"
@@ -469,7 +475,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
-					meter.chatUsage(u, usageOnlyChunk || terminal.sawFinishReason)
+					if gjson.Valid(trimmedPayload) {
+						usageFrame.pending.chatUsage(u, usageOnlyChunk || usageFrame.pending.TerminalEvent == "finish_reason")
+					}
 					usage = *u
 				}
 				if firstTokenMs == nil && !usageOnlyChunk {
@@ -560,11 +568,6 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	flushToClient()
 
-	if terminal.sawDone {
-		meter.terminal("[DONE]")
-	} else if terminal.sawFinishReason {
-		meter.terminal("finish_reason")
-	}
 	meter.readError(scanErr)
 	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
 		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。

@@ -272,7 +272,7 @@ func TestSourcesUsageEvidenceMessagesConversions(t *testing.T) {
 	for name, handle := range compatStreamHandlers() {
 		t.Run(name, func(t *testing.T) {
 			c, _ := chatKeepaliveContext()
-			res, err := handle(newCompatStreamIdleTestService(0), evidenceSSE(anthropicStreamWithMidStreamText()), c)
+			res, err := handle(newCompatStreamIdleTestService(0), evidenceSSE(anthropicStreamWithMidStreamText()+"\n"), c)
 			require.NoError(t, err)
 			require.NotNil(t, res)
 			require.Equal(t, &StreamUsageEvidence{Protocol: "messages", InitialUsage: true, CumulativeUsage: true, TerminalEvent: "message_stop", EndReason: "completed"}, res.streamUsage)

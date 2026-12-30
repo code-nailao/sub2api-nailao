@@ -85,9 +85,15 @@ ORDER BY recorded_at, event_id;
 | `initial_usage` | Responses 的创建或排队事件、Messages 的 `message_start`，或 Chat 首次在非末尾块中报告了可用计量。 |
 | `cumulative_usage` | Responses 的其他非终态事件报告了计量，Messages 的 `message_delta` 报告了累计输出，或 Chat 再次在非末尾块中报告了计量。初始值和累计值不可相加。 |
 | `terminal_usage` | Responses 终态携带可用计量，或 Chat 在独立用量块或结束时报告计量。仅有空对象、无用量或全零占位不算有效报告。Messages 的累计输出看上一项。 |
-| `terminal_event` | 观测到的固定协议标记，如 `response.completed`、`response.incomplete`、`response.failed`、`message_stop`、`finish_reason` 或 `[DONE]`。兼容转换接受带停止原因的 `message_delta`。缺失表示未确认终态。 |
+| `terminal_event` | 按协议归类的固定终态标记，如 `response.completed`、`response.incomplete`、`response.failed`、`message_stop`、`finish_reason` 或 `[DONE]`。兼容转换接受带停止原因的 `message_delta`。缺失表示未确认终态。 |
 | `end_reason` | 固定分类。正常完成为 `completed`，仅结束信号为 `done`，其他情况包括 `incomplete`、`failed`、`canceled`、`eof`、`read_error`、`timeout` 和 `limit`。不保存原始原因、错误或流内容。 |
 | `downstream_aborted` | 网关观察到下游写入失败或请求取消。网关仍可能读完上游并拿到终态用量，需与上游标记分开核对。 |
+
+观察只使用上游已经读到的内容。逐行解析时，正向计量信号和完成标记等到分隔事件的空行才确认。只看到事件名、未闭合 JSON、同一帧内无法独立确认的多条数据行或 EOF 前的半帧，都不能确认成功。已组装多行事件的转换入口沿用原解析器，EOF 兜底转发的尾帧不作为完成依据。下游断开后，普通 Responses 路径可以识别已在读取缓冲区内的分隔空行，不为取证额外读取或等待上游。
+
+- Responses 同时核对 SSE 事件名、JSON 事件类型、外层与内层状态、错误和未完成详情。即使外层是 `response.completed` 或 `response.done`，显式失败、非空错误、未完成或取消也按对应的非成功类别记录。`terminal_usage` 只表示终态携带计量，失败帧同样可能有计量。
+- Messages 的 `message_stop` 需要完整、匹配的数据及帧尾空行。只有 `event:` 行、错误数据或事件名与数据冲突时，不提升为完成。兼容转换已读到的完整 `message_delta` 停止信号仍可单独保留。
+- Chat 流的显式错误优先于后续 `finish_reason` 和 `[DONE]`。仅读到结束哨兵只能说明有结束信号。各协议发生冲突时，观察逻辑保留已有的负面结论，不改写上游事件、转发结果、原计费计数或重试决定。
 
 例如，Messages 只有初始计量就断流，和收到累计输出后正常结束的短回答，可能有完全相同的输出 Token 数。Responses 收到成功终态也可能只保留此前的计量。各标记只用于核对，不改变原计量、价格、扣费、重试或恢复规则。
 

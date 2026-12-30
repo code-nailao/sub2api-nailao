@@ -1,12 +1,14 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 // StreamUsageEvidence records observations from one upstream HTTP stream.
@@ -52,20 +54,76 @@ func (e *UsageEvidence) withStreamUsage(log *UsageLog, observed *StreamUsageEvid
 	return e
 }
 
+// The event name, envelope and embedded response must agree before evidence
+// can report success. Never change the event passed to the usage parser.
+func (m *StreamUsageEvidence) responsesFrame(event, name, data string) {
+	switch name {
+	case "error", "response.failed", "response.incomplete", "response.canceled", "response.cancelled":
+		m.terminal(name)
+	default:
+		if sourcesResponsesCompletion(event) && name != "" && name != "message" && !sourcesResponsesCompletion(name) {
+			return
+		}
+	}
+	m.responsesEvent(event, data)
+}
+
 func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 	if strings.TrimSpace(data) == "[DONE]" {
 		m.terminal("[DONE]")
-	} else if openAIStreamEventTypeIsTerminal(event) {
-		// A provisional bare error can be superseded by a typed terminal.
-		m.TerminalUsage = false
-		m.terminal(event)
+		return
 	}
+	if !sourcesResponsesCompletion(event) {
+		if openAIStreamEventTypeIsTerminal(event) {
+			m.terminal(event)
+		} else if strings.Contains(data, `"error"`) && openAIResponsesCompletedHasError(streamEventBytes(data)) {
+			m.terminal("error")
+		}
+		return
+	}
+	if !gjson.Valid(data) || !gjson.Parse(data).IsObject() {
+		return
+	}
+	if toolLimitFailedCompletion(streamEventBytes(data)) {
+		m.terminal("response.failed")
+		return
+	}
+	if response := gjson.Get(data, "response"); response.Exists() && !response.IsObject() {
+		return
+	}
+	for _, prefix := range []string{"response.", ""} {
+		status := gjson.Get(data, prefix+"status")
+		if status.Exists() && status.Str != "completed" {
+			switch strings.TrimSpace(status.Str) {
+			case "canceled", "cancelled":
+				m.terminal("response.canceled")
+			default:
+				m.terminal("response.incomplete")
+			}
+			return
+		}
+		if gjson.Get(data, prefix+"incomplete_details").Type != gjson.Null {
+			m.terminal("response.incomplete")
+			return
+		}
+	}
+	m.terminal(event)
+}
+
+// Compatibility converters may flush an unterminated frame at EOF. Preserve
+// that behavior for delivery and billing, but do not count it as evidence.
+func (m *StreamUsageEvidence) compatFrame(frame openAICompatSSEFrame, event string, dispatched bool) *StreamUsageEvidence {
+	if !dispatched {
+		return nil
+	}
+	m.responsesFrame(strings.TrimSpace(event), frame.EventType, frame.Data)
+	return m
 }
 
 func (m *StreamUsageEvidence) responsesUsage(event string) {
 	switch {
 	case openAIStreamEventTypeIsTerminal(event):
-		m.TerminalUsage = true
+		m.TerminalUsage = m.TerminalEvent != "" && m.TerminalEvent != "[DONE]"
 	case event == "response.created" || event == "response.queued":
 		m.InitialUsage = true
 	default:
@@ -105,6 +163,21 @@ func (m *StreamUsageEvidence) chatUsage(usage *OpenAIUsage, trailer bool) {
 // string backing an upstream frame. A trailing sentinel cannot erase an
 // earlier failure or upgrade a Responses stream to a completed response.
 func (m *StreamUsageEvidence) terminal(event string) {
+	// A later sentinel, stop reason or success cannot repair a contradiction.
+	if m.TerminalEvent != "" {
+		switch m.EndReason {
+		case "failed":
+			return
+		case "incomplete", "canceled":
+			if event != "error" && event != "response.failed" {
+				return
+			}
+		case "completed":
+			if event == "message_delta" || event == "finish_reason" {
+				return
+			}
+		}
+	}
 	switch event {
 	case "response.completed":
 		m.TerminalEvent, m.EndReason = "response.completed", "completed"
@@ -119,9 +192,7 @@ func (m *StreamUsageEvidence) terminal(event string) {
 	case "error":
 		m.TerminalEvent, m.EndReason = "error", "failed"
 	case "message_stop":
-		if m.TerminalEvent != "error" {
-			m.TerminalEvent, m.EndReason = "message_stop", "completed"
-		}
+		m.TerminalEvent, m.EndReason = "message_stop", "completed"
 	case "message_delta":
 		m.TerminalEvent, m.EndReason = "message_delta", "done"
 	case "finish_reason":
@@ -153,4 +224,108 @@ func (m StreamUsageEvidence) snapshot(c *gin.Context, disconnected bool) *Stream
 	}
 	m.DownstreamAborted = disconnected || (c != nil && c.Request != nil && c.Request.Context().Err() == context.Canceled)
 	return &m
+}
+
+// Line-oriented gateways may forward or meter data before a blank line.
+// Keep tentative evidence separate: a partial frame must not upgrade the last
+// confirmed observation. Store only fixed categories and flags, never wire data.
+type streamUsageFrame struct {
+	pending          StreamUsageEvidence
+	header           string
+	hasData, invalid bool
+}
+
+// The native Responses reader can stop immediately after the terminal data
+// line when the client disconnects. Check only bytes already in the scanner;
+// never read ahead, alter a token or delay the existing return.
+func streamUsageBoundary(split bufio.SplitFunc, buffered *bool) bufio.SplitFunc {
+	return func(data []byte, eof bool) (int, []byte, error) {
+		n, token, err := split(data, eof)
+		*buffered = token != nil && n < len(data) && (data[n] == '\n' ||
+			(data[n] == '\r' && n+1 < len(data) && data[n+1] == '\n'))
+		return n, token, err
+	}
+}
+
+func (f *streamUsageFrame) dispatch(m *StreamUsageEvidence) {
+	if f.hasData && !f.invalid && (m.EndReason != "failed" || f.pending.EndReason == "failed") {
+		*m = f.pending
+	}
+	*f = streamUsageFrame{}
+}
+
+func (f *streamUsageFrame) line(m *StreamUsageEvidence, line string) {
+	if line == "" {
+		f.dispatch(m)
+		return
+	}
+	if name, ok := extractOpenAISSEEventLine(line); ok {
+		if name == "error" {
+			m.terminal("error")
+		}
+		if f.hasData || f.header != "" {
+			f.invalid = true
+		}
+		switch name {
+		case "message_stop":
+			f.header = "message_stop"
+		case "message_start":
+			f.header = "message_start"
+		case "message_delta":
+			f.header = "message_delta"
+		case "", "message":
+		default:
+			f.header = "other"
+		}
+		return
+	}
+	data, ok := extractOpenAISSEDataLine(line)
+	if !ok {
+		return
+	}
+	// Never attach another frame's counters to an already closed stream.
+	// Multiple physical data lines cannot be certified by a line parser.
+	if f.hasData || m.TerminalEvent == "[DONE]" || m.EndReason == "completed" {
+		f.invalid = true
+	}
+	f.hasData = true
+	f.pending = *m
+	if m.Protocol == "responses" {
+		return
+	}
+	data = strings.TrimSpace(data)
+	if data == "[DONE]" {
+		f.pending.terminal("[DONE]")
+		return
+	}
+	if strings.Contains(data, `"error"`) && (gjson.Get(data, "type").Str == "error" ||
+		openAIResponsesCompletedHasError(streamEventBytes(data)) ||
+		(m.Protocol == "chat" && gjson.Get(data, `choices.#(finish_reason=="error")`).Exists())) {
+		m.terminal("error")
+		f.pending = *m
+		return
+	}
+	if m.Protocol != "messages" {
+		return
+	}
+	// Skip the ubiquitous content deltas. A name alone cannot terminate a
+	// message, and gjson.Get can extract a type even from truncated JSON.
+	if !strings.Contains(data, "message_") && f.header != "message_stop" {
+		return
+	}
+	kind := gjson.Get(data, "type").Str
+	switch kind {
+	case "message_start", "message_delta", "message_stop":
+		if (f.header != "" && f.header != kind) || !gjson.Valid(data) {
+			f.invalid = true
+			return
+		}
+		if kind == "message_stop" {
+			f.pending.terminal("message_stop")
+		}
+	default:
+		if f.header == "message_stop" {
+			f.invalid = true
+		}
+	}
 }

@@ -938,6 +938,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 	clientModel := compositeClientModel(ctx, "")
 	clientDisconnected := false // 客户端断开标志，断开后继续读取上游以获取完整usage
 	meter := StreamUsageEvidence{Protocol: "messages"}
+	var frame streamUsageFrame
 	defer func() {
 		if streamOut != nil {
 			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
@@ -986,7 +987,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		}
 
 		if dataLine == "[DONE]" {
-			meter.terminal("[DONE]")
 			sawTerminalEvent = true
 			block := ""
 			if eventName != "" {
@@ -1006,7 +1006,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), dataLineBytes, usage)
 			if strings.EqualFold(eventName, "message_stop") || bytes.Contains(dataLineBytes, sseMessageStopValueBytes) {
 				if anthropicStreamEventIsTerminal(eventName, dataLine) {
-					meter.terminal("message_stop")
 					sawTerminalEvent = true
 				}
 			}
@@ -1091,7 +1090,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		overrideTarget, explicit := s.resolveAnthropicKeyCacheTTLUsageTarget(ctx, cacheTTLMode, account, wireCacheTTL)
 		if explicit {
 			patch := s.extractSSEUsagePatch(event)
-			meter.messagesPatch(eventType, patch)
+			frame.pending.messagesPatch(eventType, patch)
 			mergeSSEUsagePatch(usage, patch)
 			eventChanged = rewriteExplicitAnthropicSSECacheCreation(event, overrideTarget, *usage) || eventChanged
 		} else if overrideTarget != "" {
@@ -1129,10 +1128,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		var usagePatch *sseUsagePatch
 		if !explicit {
 			usagePatch = s.extractSSEUsagePatch(event)
-			meter.messagesPatch(eventType, usagePatch)
+			frame.pending.messagesPatch(eventType, usagePatch)
 		}
 		if anthropicStreamEventIsTerminal(eventName, dataLine) {
-			meter.terminal("message_stop")
 			sawTerminalEvent = true
 		}
 		if !eventChanged {
@@ -1280,6 +1278,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 			line := ev.line
 			trimmed := strings.TrimSpace(line)
+			if trimmed != "" {
+				frame.line(&meter, line)
+			}
 
 			if trimmed == "" {
 				if len(pendingEventLines) == 0 {
@@ -1287,6 +1288,11 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				}
 
 				outputBlocks, data, usagePatch, err := processSSEEvent(pendingEventLines)
+				if line == "" {
+					frame.dispatch(&meter)
+				} else {
+					frame = streamUsageFrame{}
+				}
 				clear(pendingEventLines)
 				pendingEventLines = pendingEventLines[:0]
 				if err != nil {

@@ -199,6 +199,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 
 	usage := &OpenAIUsage{}
 	meter := StreamUsageEvidence{Protocol: "responses"}
+	var usageFrame streamUsageFrame
+	var bufferedBoundary bool
 	imageCounter := newOpenAIImageOutputCounter()
 	responseID := ""
 	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
@@ -212,10 +214,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		// Scanner uses the larger of cap(buf) and max. Honor even a configured
 		// line limit smaller than the shared scratch buffer.
 		scanner.Buffer(scanBuf[:0:min(len(scanBuf), maxLineSize)], maxLineSize)
-		scanner.Split(openAIHTTPStreamSplit(s.cfg, maxLineSize, &firstOutputScanGuard))
+		scanner.Split(streamUsageBoundary(openAIHTTPStreamSplit(s.cfg, maxLineSize, &firstOutputScanGuard), &bufferedBoundary))
 	} else {
 		scanner.Buffer(scanBuf[:0], maxLineSize)
-		scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+		scanner.Split(streamUsageBoundary(newBoundedSSESplit(s.cfg, maxLineSize, nil), &bufferedBoundary))
 	}
 	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
 
@@ -630,6 +632,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 	processSSELine := func(line string, queueDrained bool) {
 		rejectionObserver.ObserveLine(line)
+		usageFrame.line(&meter, line)
 		if streamEarlyErr != nil {
 			return
 		}
@@ -657,7 +660,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
-			meter.responsesEvent(eventType, data)
+			usageFrame.pending.responsesFrame(eventType, pendingSSEEventType, data)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				eventType = "response.failed"
@@ -729,7 +732,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				// response.failed 自带上游已消耗的 usage（input token 通常已扣）；必须先解析
 				// 再打 cyber 标记，否则 mark 记到的是解析前的 0，导致流式 cyber 按 0 token 计费
 				// 而漏记真实用量。对齐 WS V2 / Chat 流式路径（均先解析 usage 再 Mark）。
-				s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
+				s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 				if hit, code, msg := detectOpenAICyberPolicy(dataBytes); hit {
 					cyberHit = true
 					MarkOpsCyberPolicy(c, CyberPolicyMark{
@@ -885,7 +888,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
 				fixed, idErr := streamID.completeWire(dataBytes, upstreamData)
 				if idErr != nil {
-					s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
+					s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 					responseID = ""
 					streamEarlyErr = idErr
 					streamID.recordFailure(c, account, false, upstreamRequestID, resp.StatusCode)
@@ -961,7 +964,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 				firstTokenMs = &ms
 				stopFirstOutputTimer()
 			}
-			s.parseObservedSSEUsage(dataBytes, eventType, usage, &meter)
+			s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 			return
 		}
 
@@ -1070,6 +1073,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Codex bare error 序列（error 后可能跟 response.failed 或翻盘的 completed）
 			// 必须继续读取，不适用提前结束。
 			if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
+				if bufferedBoundary {
+					usageFrame.dispatch(&meter)
+				}
 				return finalizeStream()
 			}
 		}
@@ -1080,9 +1086,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	}
 
 	type scanEvent struct {
-		line      string
-		err       error
-		processed chan struct{}
+		line             string
+		bufferedBoundary bool
+		err              error
+		processed        chan struct{}
 	}
 	// 独立 goroutine 读取上游，避免读取阻塞影响 keepalive/超时处理
 	// Before the first complete semantic event the reader waits for each
@@ -1135,7 +1142,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		}()
 		for documentScanner.Scan() {
 			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
-			if !sendEvent(scanEvent{line: documentScanner.Text()}) {
+			if !sendEvent(scanEvent{line: documentScanner.Text(), bufferedBoundary: bufferedBoundary}) {
 				return
 			}
 		}
@@ -1182,6 +1189,9 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Codex bare error 序列（error 后可能跟 response.failed 或翻盘的 completed）
 			// 必须继续读取，不适用提前结束。
 			if sawTerminalEvent && !eventInProgress && (!codexFailureTerminal || !sawBareError) {
+				if ev.bufferedBoundary {
+					usageFrame.dispatch(&meter)
+				}
 				_ = resp.Body.Close()
 				return finalizeStream()
 			}

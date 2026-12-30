@@ -459,6 +459,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 	var firstTokenMs *int
 	clientDisconnected := false
 	meter := StreamUsageEvidence{Protocol: "messages"}
+	var frame streamUsageFrame
 	defer func() {
 		if streamOut != nil {
 			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
@@ -713,6 +714,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 			}
 
 			line := ev.line
+			frame.line(&meter, line)
 			if line == "" {
 				if currentEventIsError {
 					if failoverErr := finalizeInBandError(true); failoverErr != nil {
@@ -777,7 +779,7 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				}
 				payload := streamEventBytes(trimmed)
 				observer.ObserveAnthropic(payload)
-				parseObservedMessagesUsage(data, usage, &meter)
+				parseObservedMessagesUsage(data, usage, &frame.pending)
 				MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), payload, usage)
 				if anthropicStreamEventIsTerminal("", trimmed) {
 					sawTerminalEvent = true
@@ -813,7 +815,6 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyPassthrough(
 				currentEventIsPing = strings.EqualFold(currentEventName, "ping")
 				currentEventIsError = currentEventHasErrorData || strings.EqualFold(currentEventName, "error")
 				if anthropicStreamEventIsTerminal(currentEventName, "") {
-					meter.terminal("message_stop")
 					sawTerminalEvent = true
 				}
 				pendingEventLines = append(pendingEventLines, line)
@@ -1055,9 +1056,6 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 }
 
 func parseObservedMessagesUsage(data string, usage *ClaudeUsage, meter *StreamUsageEvidence) {
-	if meter != nil && strings.TrimSpace(data) == "[DONE]" {
-		meter.terminal("[DONE]")
-	}
 	if usage == nil || data == "" || data == "[DONE]" {
 		return
 	}
@@ -1119,13 +1117,8 @@ func parseObservedMessagesUsage(data string, usage *ClaudeUsage, meter *StreamUs
 		}
 	}
 	normalizeAnthropicCompatiblePromptUsage(usageNode, usage)
-	if meter != nil {
-		switch eventType {
-		case "message_start":
-			meter.InitialUsage = meter.InitialUsage || (usageNode.IsObject() && usage.hasObservedTokens())
-		case "message_stop", "error":
-			meter.terminal(eventType)
-		}
+	if meter != nil && eventType == "message_start" {
+		meter.InitialUsage = meter.InitialUsage || (usageNode.IsObject() && usage.hasObservedTokens())
 	}
 }
 

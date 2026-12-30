@@ -400,10 +400,12 @@ func (s *OpenAIGatewayService) scanCCStream(
 ) ccStreamScanState {
 	var st ccStreamScanState
 	st.meter.Protocol = "chat"
+	var frame streamUsageFrame
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
 	// handleLine 处理一行上游 SSE；返回 true 表示读到 [DONE] 哨兵，停止读取。
 	handleLine := func(line string) bool {
+		frame.line(&st.meter, line)
 		// Ollama Cloud DeepSeek 出站：在解析成 chunk 之前把 reasoning/thinking 归一化
 		// 成 reasoning_content，让协议转换器看到与官方 DeepSeek 完全一致的形态。
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
@@ -443,12 +445,12 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 		for _, choice := range chunk.Choices {
 			if choice.FinishReason != nil && strings.TrimSpace(*choice.FinishReason) != "" {
-				st.meter.terminal("finish_reason")
+				frame.pending.terminal("finish_reason")
 				break
 			}
 		}
 		if u != nil {
-			st.meter.chatUsage(u, st.meter.TerminalEvent != "" || (chunk.Choices != nil && len(chunk.Choices) == 0))
+			frame.pending.chatUsage(u, frame.pending.TerminalEvent == "finish_reason" || (chunk.Choices != nil && len(chunk.Choices) == 0))
 		}
 		if st.FirstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) && chatChunkStartsResponsesOutput(&chunk) {
 			ms := int(time.Since(startTime).Milliseconds())

@@ -30,6 +30,7 @@ var anthropicCompatDisconnectDrainInterval = 180 * time.Second
 // 限制；该配置未启用时，客户端断开后以 anthropicCompatDisconnectDrainInterval 限制。
 type anthropicCompatStream struct {
 	meter       StreamUsageEvidence
+	frame       streamUsageFrame
 	pump        *anthropicNativeLinePump
 	body        io.Closer
 	maxLineSize int
@@ -106,8 +107,8 @@ func (st *anthropicCompatStream) nextLine() (string, bool) {
 	for {
 		line, err := st.pump.nextOrClientGone(st.clientGone)
 		if err == nil {
+			st.frame.line(&st.meter, line)
 			if payload, ok := extractOpenAISSEDataLine(line); ok && strings.TrimSpace(payload) == "[DONE]" {
-				st.meter.terminal("[DONE]")
 				st.sawTerminal = true
 			}
 			return line, true
@@ -153,14 +154,13 @@ func (st *anthropicCompatStream) observe(event *apicompat.AnthropicStreamEvent, 
 	case "message_start":
 		st.sawMessageStart = true
 	case "message_stop":
-		st.meter.terminal("message_stop")
 		st.sawTerminal = true
 	case "message_delta":
 		if event.Usage != nil && event.Usage.OutputTokens > 0 {
-			st.meter.CumulativeUsage = true
+			st.frame.pending.CumulativeUsage = true
 		}
 		if event.Delta != nil && event.Delta.StopReason != "" {
-			st.meter.terminal("message_delta")
+			st.frame.pending.terminal("message_delta")
 			st.sawTerminal = true
 		}
 	case "error":
