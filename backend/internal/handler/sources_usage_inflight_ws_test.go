@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -41,7 +42,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 					if _, _, err := conn.Read(ctx); err != nil {
 						return
 					}
-					for range 2 {
+					for range 4 {
 						select {
 						case frame := <-frames:
 							if conn.Write(ctx, coderws.MessageText, []byte(frame)) != nil {
@@ -84,6 +85,7 @@ func TestInflightWebSocketModes(t *testing.T) {
 				require.NoError(t, err)
 				waiting := inflightWait(t, s, 1, "waiting", 1)[0]
 				require.Equal(t, i+1, waiting.Turn)
+				require.Equal(t, accounts[0].Name, waiting.AccountName)
 				require.NotEqual(t, prior, waiting.LiveID)
 				require.Empty(t, waiting.RequestID)
 				prior = waiting.LiveID
@@ -99,12 +101,23 @@ func TestInflightWebSocketModes(t *testing.T) {
 						}
 					}
 				}
+				responseID := fmt.Sprintf("resp_fixture_%d", i)
+				write(fmt.Sprintf(`{"type":"response.created","id":"evt_transport","response":{"id":%q}}`, responseID))
+				write(`{"type":"response.output_text.delta","delta":""}`)
+				f, ok := sourcesinflight.Parse("request_id="+responseID, 7, true)
+				require.True(t, ok)
+				require.Eventually(t, func() bool {
+					out := s.List(ctx, f)
+					return out.Available && len(out.Items) == 1 && out.Items[0].Stage == "waiting" &&
+						out.Items[0].FirstTokenMS == nil && out.Items[0].LiveID == prior
+				}, 2*time.Second, 10*time.Millisecond)
 				write(inflightDelta)
 				active := inflightWait(t, s, 1, "streaming", 1)[0]
 				require.Equal(t, prior, active.LiveID)
-				write(strings.Replace(inflightCompleted, "resp_fixture", fmt.Sprintf("resp_fixture_%d", i), 1))
+				require.Equal(t, responseID, active.RequestID)
+				write(strings.Replace(inflightCompleted, "resp_fixture", responseID, 1))
 				require.NoError(t, pipes[i].Close())
-				for _, kind := range []string{"response.output_text.delta", "response.completed"} {
+				for _, kind := range []string{"response.created", "response.output_text.delta", "response.output_text.delta", "response.completed"} {
 					_, msg, err := client.Read(ctx)
 					require.NoError(t, err)
 					require.Equal(t, kind, gjson.GetBytes(msg, "type").String())
@@ -120,7 +133,8 @@ func TestInflightWebSocketModes(t *testing.T) {
 			records := usage.snapshot()
 			require.Len(t, records, 2)
 			require.NotEqual(t, records[0].RequestID, records[1].RequestID)
-			for _, r := range records {
+			for i, r := range records {
+				require.Equal(t, fmt.Sprintf("resp_fixture_%d", i), r.RequestID)
 				require.Equal(t, 3, r.OutputTokens)
 			}
 		})

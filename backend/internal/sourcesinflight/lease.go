@@ -34,8 +34,14 @@ type Item struct {
 
 type Record struct {
 	Item
-	UserID       int64  `json:"user_id,omitempty"`
+	UserID int64 `json:"user_id,omitempty"`
+	AdminDetails
+}
+
+// AdminDetails are kept separate from the payload read by personal lists.
+type AdminDetails struct {
 	UserEmail    string `json:"user_email,omitempty"`
+	AccountName  string `json:"account_name,omitempty"`
 	AccountID    int64  `json:"account_id,omitempty"`
 	AttemptCount int    `json:"attempt_count,omitempty"`
 }
@@ -60,15 +66,20 @@ func label(s string) string {
 type Lease struct {
 	store *Store
 	// Protected by store.mu. A slot belongs to one request or one WS turn.
-	row         Record
-	tasks       int
-	ended       bool
-	settleUntil time.Time
-	published   bool
+	row              Record
+	tasks            int
+	ended            bool
+	settleUntil      time.Time
+	published        bool
+	publishedID      string
+	resolved         bool
+	responseConflict bool
+	workerStarted    bool
+	omitted          bool
 }
 
 func (s *Store) Begin(in Start) *Lease {
-	if s == nil || in.UserID <= 0 || in.APIKeyID <= 0 || in.Turn < 0 {
+	if s == nil || s.writer == "" || in.UserID <= 0 || in.APIKeyID <= 0 || in.Turn < 0 {
 		return nil
 	}
 	model := label(in.Model)
@@ -83,15 +94,18 @@ func (s *Store) Begin(in Start) *Lease {
 		Item: Item{LiveID: uuid.NewString(), RequestID: strings.Clone(timing.SafeID(in.RequestID)),
 			APIKeyID: in.APIKeyID, Model: model, Stream: in.Stream, StartedAt: in.StartedAt.UTC(),
 			Stage: "waiting", Turn: in.Turn},
-		UserID: in.UserID, UserEmail: label(in.UserEmail),
+		UserID: in.UserID, AdminDetails: AdminDetails{UserEmail: label(in.UserEmail)},
 	}}
 	if in.GroupID > 0 {
 		l.row.GroupID, l.row.GroupName = in.GroupID, label(in.GroupName)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || len(s.active) >= maxActive {
+	if s.closed {
 		return nil
+	}
+	if len(s.active) >= maxActive {
+		return s.omit()
 	}
 	s.active[l] = struct{}{}
 	s.enqueue(l)
@@ -100,8 +114,8 @@ func (s *Store) Begin(in Start) *Lease {
 
 // Attempt counts handler selections including same-account retries. No
 // correlation ID is ever used as the identity of a lease.
-func (l *Lease) Attempt(accountID int64) {
-	if l == nil || accountID <= 0 {
+func (l *Lease) Attempt(accountID int64, name string) {
+	if l == nil || l.omitted || accountID <= 0 {
 		return
 	}
 	s := l.store
@@ -110,9 +124,34 @@ func (l *Lease) Attempt(accountID int64) {
 	if l.ended || l.row.Stage == "settling" {
 		return
 	}
-	l.row.AccountID = accountID
+	l.row.AccountID, l.row.AccountName = accountID, label(name)
 	l.row.AttemptCount++
+	if l.row.Turn > 0 {
+		l.row.RequestID = ""
+		l.responseConflict = false
+	}
 	l.row.Stage, l.row.FirstTokenMS = "waiting", nil
+	s.enqueue(l)
+}
+
+// ResponseID observes a response identifier, never the socket handshake or
+// a transport event ID. Conflicts stay unlinked until the native usage task.
+func (l *Lease) ResponseID(id string) {
+	if l == nil || l.omitted || id == "" {
+		return
+	}
+	s := l.store
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.ended || l.row.Turn == 0 || l.row.Stage == "settling" || l.responseConflict || l.row.RequestID == id {
+		return
+	}
+	if l.row.RequestID != "" || timing.SafeID(id) == "" {
+		l.responseConflict = true
+		l.row.RequestID = ""
+	} else {
+		l.row.RequestID = strings.Clone(id)
+	}
 	s.enqueue(l)
 }
 
@@ -131,7 +170,7 @@ func (l *Lease) Streaming() {
 
 // Result copies only evidence already computed by the gateway. An omitted
 // count cannot be distinguished from zero on a partial upstream response.
-func (l *Lease) Result(first *int, input, output int, turnID string) {
+func (l *Lease) Result(first *int, input, output int) {
 	if l == nil {
 		return
 	}
@@ -141,7 +180,7 @@ func (l *Lease) Result(first *int, input, output int, turnID string) {
 	if l.ended {
 		return
 	}
-	if first != nil && *first >= 0 {
+	if first != nil && *first >= 0 && l.row.Stage == "streaming" && l.row.FirstTokenMS == nil {
 		l.row.FirstTokenMS = new(*first)
 	}
 	if input > 0 {
@@ -150,15 +189,12 @@ func (l *Lease) Result(first *int, input, output int, turnID string) {
 	if output > 0 {
 		l.row.OutputTokens = output
 	}
-	if l.row.Turn > 0 {
-		l.row.RequestID = strings.Clone(timing.SafeID(turnID))
-	}
 }
 
 // Settle transfers lifetime to the existing usage task, including queue
 // delay. Both the worker's defer and its discard path release the same ref.
 func (l *Lease) Settle() func() {
-	if l == nil {
+	if l == nil || l.omitted {
 		return func() {}
 	}
 	s := l.store
@@ -189,6 +225,10 @@ func (l *Lease) End() {
 	defer s.mu.Unlock()
 	if !l.ended {
 		l.ended = true
+		if l.omitted {
+			s.omitted--
+			return
+		}
 		if l.tasks == 0 {
 			s.enqueue(l)
 		} else {

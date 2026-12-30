@@ -1346,11 +1346,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			},
 			AfterClientWrite: func(msgType coderws.MessageType, payload []byte, writeErr error) {
 				if msgType == coderws.MessageText && writeErr == nil {
-					eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
+					eventType, _, response := parseOpenAIWSEventEnvelope(payload)
+					turn := completedTurns.Load() + 1
+					observeInflightResponseID(ctx, int(turn), eventType, response)
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
 					// An ID-less delta can precede creation of the relay's timing
 					// record. Observe delivery once without manufacturing TTFT.
-					if turn := completedTurns.Load() + 1; streamedTurn != turn && isOpenAIWSTokenEvent(eventType) {
+					if streamedTurn != turn && isOpenAIWSTokenEvent(eventType) && inflightWSOutput(payload, eventType) {
 						streamedTurn = turn
 						sourcesinflight.FirstToken(ctx, int(turn), -1)
 					}

@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"go.uber.org/zap"
 )
 
@@ -724,6 +725,14 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.AccountStatsCost = &procurement
 	}
 
+	// A socket handshake is shared across turns and cannot identify a turn.
+	if !apiKey.IsTeamKey() {
+		observedID := usageLog.RequestID
+		if result.OpenAIWSMode && strings.TrimSpace(result.RequestID) == "" && result.wsFallbackBillingID == "" {
+			observedID = ""
+		}
+		sourcesinflight.ObserveBillingID(ctx, usageLog.UserID, usageLog.APIKeyID, usageLog.AccountID, observedID)
+	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")

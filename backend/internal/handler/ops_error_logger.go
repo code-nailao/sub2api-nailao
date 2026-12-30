@@ -22,7 +22,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/gin-gonic/gin"
 )
 
@@ -479,7 +478,6 @@ func setOpsSelectedAccount(c *gin.Context, accountID int64, platform ...string) 
 	service.SetOpsLocalErrorType(c, "", "")
 	c.Set(opsAccountIDKey, accountID)
 	if c.Request != nil {
-		sourcesinflight.From(c.Request.Context()).Attempt(accountID)
 		ctx := context.WithValue(c.Request.Context(), ctxkey.AccountID, accountID)
 		if len(platform) > 0 {
 			p := strings.TrimSpace(platform[0])

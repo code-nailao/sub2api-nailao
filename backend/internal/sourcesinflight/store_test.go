@@ -52,10 +52,10 @@ func TestInflightIsolationAndLifecycle(t *testing.T) {
 	require.Equal(t, []Record{}, waitList(t, reader, f, 0, ""))
 	in := sample()
 	first := writer.Begin(in)
-	first.Attempt(31)
+	first.Attempt(31, "prior-slot")
 	before := waitList(t, reader, query(t, "account_id=31", true), 1, "waiting")[0]
 	require.Equal(t, 1, before.AttemptCount)
-	first.Attempt(32)
+	first.Attempt(32, "next-slot")
 	first.Streaming()
 	after := waitList(t, reader, query(t, "account_id=32&group_id=21&user_id=7&model=model-a", true), 1, "streaming")[0]
 	require.Equal(t, before.LiveID, after.LiveID)
@@ -85,7 +85,7 @@ func TestInflightIsolationAndLifecycle(t *testing.T) {
 	otherUser.End()
 	same.End()
 	otherKey.End()
-	first.Result(new(0), 19, 23, "")
+	first.Result(new(0), 19, 23)
 	a, b := first.Settle(), first.Settle()
 	first.End()
 	a()
@@ -97,7 +97,7 @@ func TestInflightIsolationAndLifecycle(t *testing.T) {
 	require.Equal(t, 23, final.OutputTokens)
 	b()
 	first.Streaming()
-	first.Attempt(35)
+	first.Attempt(35, "")
 	first.End()
 	waitList(t, reader, query(t, "", true), 0, "")
 	require.False(t, m.Exists(rowPrefix+member(after)))
@@ -161,7 +161,7 @@ func TestInflightRejectsInvalidScopeAndCachePoisoning(t *testing.T) {
 	require.Empty(t, r.RequestID)
 	key := rowPrefix + member(r)
 	r.UserID++
-	data, err := json.Marshal(r)
+	data, err := json.Marshal(storedItem{Item: r.Item, Owner: r.UserID})
 	require.NoError(t, err)
 	require.NoError(t, m.Set(key, string(data)))
 	out := s.List(t.Context(), query(t, "", false))
@@ -240,7 +240,7 @@ func TestInflightConcurrentFinishNeverResurrects(t *testing.T) {
 	for n := range 64 {
 		wg.Go(func() {
 			done := l.Settle()
-			l.Attempt(int64(n + 1))
+			l.Attempt(int64(n+1), "fixture-slot")
 			l.Streaming()
 			l.End()
 			done()
@@ -281,4 +281,101 @@ func TestInflightWriterFailureIsNotAnEmptyList(t *testing.T) {
 	m.SetError("")
 	require.False(t, s.List(t.Context(), f).Available)
 	waitList(t, s, f, 1, "waiting")
+}
+
+func TestInflightPrivateFieldsAndScopedBillingLookup(t *testing.T) {
+	m := miniredis.RunT(t)
+	s := fixture(t, m.Addr())
+	l := s.Begin(sample())
+	l.Attempt(31, "private-slot")
+	row := waitList(t, s, query(t, "account_id=31", true), 1, "waiting")[0]
+	raw, err := m.Get(rowPrefix + member(row))
+	require.NoError(t, err)
+	for _, secret := range []string{"account_id", "account_name", "attempt_count", "private-slot", "user_email", row.UserEmail} {
+		require.NotContains(t, raw, secret)
+	}
+	private, err := m.Get(adminPrefix + member(row))
+	require.NoError(t, err)
+	require.Contains(t, private, "private-slot")
+	require.NotContains(t, private, row.Model)
+	require.NotContains(t, private, row.RequestID)
+	release := l.Settle()
+	l.End()
+	ctx := WithSettlement(t.Context(), l)
+	ObserveBillingID(ctx, 8, 11, 31, "wrong-user")
+	ObserveBillingID(ctx, 7, 12, 31, "wrong-key")
+	ObserveBillingID(ctx, 7, 11, 32, "wrong-account")
+	require.Equal(t, row.RequestID, waitList(t, s, query(t, "", false), 1, "settling")[0].RequestID)
+	ObserveBillingID(ctx, 7, 11, 31, "generated:confirmed-final")
+	byID := waitList(t, s, query(t, "request_id=generated:confirmed-final", false), 1, "settling")[0]
+	require.Equal(t, row.LiveID, byID.LiveID)
+	waitList(t, s, query(t, "request_id=same-identifier", true), 0, "")
+	waitList(t, s, query(t, "request_prefix=generated:confirmed", true), 1, "settling")
+	for _, key := range lookupKeys(7, row.RequestID) {
+		require.False(t, m.Exists(key))
+	}
+	ObserveBillingID(ctx, 7, 11, 31, "generated:conflicting-final")
+	waitList(t, s, query(t, "request_id=generated:confirmed-final", false), 0, "")
+	require.Empty(t, waitList(t, s, query(t, "", true), 1, "settling")[0].RequestID)
+	release()
+	waitList(t, s, query(t, "", true), 0, "")
+	require.False(t, m.Exists(adminPrefix+member(row)))
+}
+
+func TestInflightCoverageMustComeFromWriter(t *testing.T) {
+	m := miniredis.RunT(t)
+	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
+	defer base.Close()
+	reader := NewReader(base)
+	defer reader.Close()
+	q := query(t, "", true)
+	require.False(t, reader.List(t.Context(), q).Available)
+	require.Nil(t, reader.Begin(sample()))
+	// Simulate a writer losing its Redis connection after an idle heartbeat.
+	// No failure flag is sent. A second healthy writer cannot hide the gap.
+	writer := New(base)
+	defer writer.Close()
+	waitList(t, reader, q, 0, "")
+	require.False(t, reader.List(t.Context(), q).Truncated)
+	require.NoError(t, writer.client.Close())
+	writer.Begin(sample())
+	m.SetTime(time.Now().Add(heartbeatLease + time.Second))
+	require.False(t, reader.List(t.Context(), q).Available)
+	second := New(base)
+	defer second.Close()
+	require.Eventually(t, func() bool {
+		out := reader.List(t.Context(), q)
+		return out.Available && out.Truncated && len(out.Items) == 0
+	}, 2*time.Second, 10*time.Millisecond)
+}
+
+func TestInflightCoverageAtCapacity(t *testing.T) {
+	m := miniredis.RunT(t)
+	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
+	defer base.Close()
+	reader := NewReader(base)
+	defer reader.Close()
+	writer := New(base)
+	defer writer.Close()
+	q := query(t, "", true)
+	waitList(t, reader, q, 0, "")
+	// Occupy just the admission map, without creating thousands of fake jobs.
+	writer.mu.Lock()
+	for range maxActive {
+		writer.active[&Lease{store: writer}] = struct{}{}
+	}
+	writer.mu.Unlock()
+	l := writer.Begin(sample())
+	require.True(t, l.omitted)
+	defer l.End()
+	require.Eventually(t, func() bool {
+		out := reader.List(t.Context(), q)
+		return out.Available && out.Truncated && len(out.Items) == 0
+	}, 2*time.Second, 10*time.Millisecond)
+	l.End()
+	l.End()
+	writer.mu.Lock()
+	count := writer.omitted
+	writer.mu.Unlock()
+	require.Zero(t, count)
 }

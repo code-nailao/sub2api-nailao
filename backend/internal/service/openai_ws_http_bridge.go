@@ -884,6 +884,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	usage := OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
+	liveStarted := false
 	reqStream := openAIWSPayloadBoolFromRaw(body, "stream", true)
 	eventCount := 0
 	tokenEventCount := 0
@@ -1074,7 +1075,8 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if normalized, changed := normalizeCompletedImageGenerationStatus(upstreamMessage); changed {
 			upstreamMessage = normalized
 		}
-		eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(upstreamMessage)
+		eventType, eventResponseID, response := parseOpenAIWSEventEnvelope(upstreamMessage)
+		observeInflightResponseID(ctx, turn, eventType, response)
 		responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 		if responseID == "" && eventResponseID != "" {
 			responseID = eventResponseID
@@ -1091,7 +1093,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			if firstTokenMs == nil {
 				ms := int(time.Since(turnStart).Milliseconds())
 				firstTokenMs = &ms
-				sourcesinflight.FirstToken(ctx, turn, ms)
+			}
+			if !liveStarted && inflightWSOutput(upstreamMessage, eventType) {
+				liveStarted = true
+				sourcesinflight.FirstToken(ctx, turn, int(time.Since(turnStart).Milliseconds()))
 			}
 		}
 		if openAIWSMessageShouldParseUsage(eventType, upstreamMessage) {

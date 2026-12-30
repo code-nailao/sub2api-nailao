@@ -39,6 +39,7 @@ func inflightIdentity(c *gin.Context) {
 	user := &service.User{ID: 7, Role: service.RoleUser, Status: service.StatusActive}
 	key := &service.APIKey{ID: 11, UserID: user.ID, User: user, Group: group, GroupID: &group.ID, Status: service.StatusActive}
 	c.Set(string(middleware.ContextKeyAPIKey), key)
+	c.Set(string(middleware.ContextKeyUserRole), user.Role)
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: user.ID, Concurrency: 1})
 }
 
@@ -74,6 +75,7 @@ func TestInflightResponsesSSEFailover(t *testing.T) {
 			defer stream.Close()
 			accounts := toolLimitAccounts(pass)
 			accounts[0].Credentials["pool_mode"] = false
+			accounts[0].Name, accounts[1].Name = "prior-slot", "next-slot"
 			up := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
 				{StatusCode: 429, Header: http.Header{"Content-Type": {"application/json"}}, Body: first},
 				{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: second},
@@ -88,12 +90,22 @@ func TestInflightResponsesSSEFailover(t *testing.T) {
 			go func() { defer close(done); r.ServeHTTP(rec, req) }()
 			before := inflightWait(t, s, 1, "waiting", 1)[0]
 			require.True(t, strings.HasPrefix(before.RequestID, "client:"))
+			require.Equal(t, "prior-slot", before.AccountName)
 			_, err := io.WriteString(deny, `{"error":{"code":"rate_limit_exceeded","message":"Rate limit exceeded"}}`)
 			require.NoError(t, err)
 			require.NoError(t, deny.Close())
 			retry := inflightWait(t, s, 1, "waiting", 2)[0]
 			require.Equal(t, before.LiveID, retry.LiveID)
+			require.Equal(t, "next-slot", retry.AccountName)
 			require.Equal(t, 2, retry.AttemptCount)
+			_, err = io.WriteString(stream, "data: "+`{"type":"response.created","response":{"id":"resp_fixture"}}`+"\n\n: keepalive\n\n")
+			require.NoError(t, err)
+			f, ok := sourcesinflight.Parse("", 7, true)
+			require.True(t, ok)
+			require.Never(t, func() bool {
+				out := s.List(t.Context(), f)
+				return len(out.Items) != 1 || out.Items[0].Stage != "waiting" || out.Items[0].FirstTokenMS != nil
+			}, 80*time.Millisecond, 10*time.Millisecond)
 			_, err = io.WriteString(stream, "data: "+inflightDelta+"\n\n")
 			require.NoError(t, err)
 			active := inflightWait(t, s, 1, "streaming", 2)[0]
@@ -128,15 +140,29 @@ func TestInflightHTTPExitAndSettlement(t *testing.T) {
 			var task service.UsageRecordTask
 			var abandon func()
 			r.POST("/v1/messages", func(c *gin.Context) {
-				setOpsRequestContext(c, "model-a", false)
-				setOpsSelectedAccount(c, 29)
+				setOpsRequestContext(c, "model-a", mode == "cancel")
+				setUsageAccount(c, &service.Account{ID: 29, Name: "fixture-slot"})
 				parent := c.Request.Context()
 				first := inflightWait(t, s, 1, "waiting", 29)[0]
-				require.False(t, first.Stream)
+				require.Equal(t, mode == "cancel", first.Stream)
 				switch mode {
 				case "cancel":
+					c.Writer.WriteString("data: " + inflightDelta + "\n\n")
+					inflightWait(t, s, 1, "streaming", 29)
 					cancel()
-					inflightWait(t, s, 0, "", 0)
+					// The upstream is still draining and will hand off metering
+					// after the client context has already been canceled.
+					sourcesinflight.From(parent).FirstToken(95)
+					inflightWait(t, s, 1, "streaming", 29)
+					task, abandon = wrapUsageRecordTaskContext(parent, func(taskCtx context.Context) {
+						sourcesinflight.ObserveBillingID(taskCtx, 7, 11, 29, "confirmed-after-disconnect")
+						filter, ok := sourcesinflight.Parse("request_id=confirmed-after-disconnect", 7, false)
+						require.True(t, ok)
+						require.Eventually(t, func() bool {
+							items := s.List(t.Context(), filter).Items
+							return len(items) == 1 && items[0].LiveID == first.LiveID && items[0].Stage == "settling"
+						}, time.Second, 10*time.Millisecond)
+					})
 				case "panic":
 					panic("fixture")
 				case "return":
@@ -183,6 +209,10 @@ func TestInflightNoOwnerFallbackOrHeartbeatProgress(t *testing.T) {
 		setOpsRequestContext(c, "model-a", true)
 		require.Nil(t, sourcesinflight.From(c.Request.Context()))
 		k.User.Role = service.RoleUser
+		c.Set(string(middleware.ContextKeyUserRole), "team_wallet")
+		setOpsRequestContext(c, "model-a", true)
+		require.Nil(t, sourcesinflight.From(c.Request.Context()))
+		c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
 		k.UserID++
 		setOpsRequestContext(c, "model-a", true)
 		require.Nil(t, sourcesinflight.From(c.Request.Context()))
@@ -193,7 +223,11 @@ func TestInflightNoOwnerFallbackOrHeartbeatProgress(t *testing.T) {
 		c.Writer.WriteString(": keepalive\n\n")
 		c.Writer.WriteString(string(SSEPingFormatClaude))
 		inflightWait(t, s, 1, "waiting", 0)
-		c.Writer.WriteString("event: content_block_delta\ndata: {}\n\n")
+		for _, frame := range []string{`{"type":"response.created","response":{"id":"resp_fixture"}}`, `{"type":"response.queued"}`, `{"type":"keepalive"}`, `{"choices":[{"delta":{"role":"assistant"}}]}`, `{"type":"response.output_text.delta","delta":""}`} {
+			c.Writer.WriteString("data: " + frame + "\n\n")
+		}
+		require.Nil(t, inflightWait(t, s, 1, "waiting", 0)[0].FirstTokenMS)
+		c.Writer.WriteString("event: content_block_delta\ndata: " + `{"type":"content_block_delta","delta":{"text":"fixture"}}` + "\n\n")
 		first := inflightWait(t, s, 1, "streaming", 0)[0]
 		require.Nil(t, first.FirstTokenMS)
 		require.Equal(t, "public-alias", first.Model)
@@ -219,7 +253,7 @@ func TestInflightSocketRetryAndLateCallbacks(t *testing.T) {
 			return nil
 		}}
 		firstHooks := hooks
-		oldCtx, old := socket.attempt(ctx, 41, &firstHooks)
+		oldCtx, old := socket.attempt(ctx, 41, "prior-slot", &firstHooks)
 		first := inflightWait(t, s, 1, "waiting", 41)[0]
 		require.Equal(t, 1, first.Turn)
 		require.Empty(t, first.RequestID)
@@ -227,6 +261,7 @@ func TestInflightSocketRetryAndLateCallbacks(t *testing.T) {
 		two := inflightWait(t, s, 2, "waiting", 41)[0]
 		require.Equal(t, "model-b", two.Model)
 		require.NotEqual(t, first.LiveID, two.LiveID)
+		sourcesinflight.TurnResponseID(oldCtx, 2, "resp_prior_attempt")
 		usageCtx, end := old.after(ctx, 1, nil)
 		duplicate, done := old.after(ctx, 1, nil)
 		require.Nil(t, sourcesinflight.From(duplicate))
@@ -238,8 +273,9 @@ func TestInflightSocketRetryAndLateCallbacks(t *testing.T) {
 		_, release := old.after(ctx, 2, fail)
 		release()
 		old.finish(fail)
-		nextCtx, next := socket.attempt(ctx, 42, &hooks)
+		nextCtx, next := socket.attempt(ctx, 42, "next-slot", &hooks)
 		finish()
+		sourcesinflight.TurnResponseID(oldCtx, 2, "resp_wrong_attempt")
 		sourcesinflight.FirstToken(oldCtx, 2, 100)
 		_, stale := old.after(ctx, 1, nil)
 		stale()
@@ -247,7 +283,9 @@ func TestInflightSocketRetryAndLateCallbacks(t *testing.T) {
 		retry := inflightWait(t, s, 1, "waiting", 42)[0]
 		require.Equal(t, two.LiveID, retry.LiveID)
 		require.Equal(t, 2, retry.Turn)
+		require.Equal(t, "next-slot", retry.AccountName)
 		require.Equal(t, 2, retry.AttemptCount)
+		require.Empty(t, retry.RequestID)
 		require.Nil(t, retry.FirstTokenMS)
 		sourcesinflight.FirstToken(nextCtx, 1, 5)
 		require.Equal(t, 5, *inflightWait(t, s, 1, "streaming", 42)[0].FirstTokenMS)

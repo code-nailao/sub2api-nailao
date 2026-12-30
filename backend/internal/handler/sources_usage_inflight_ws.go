@@ -21,13 +21,13 @@ type inflightSocket struct {
 	start   sourcesinflight.Start
 	current *inflightAttempt
 	pending *sourcesinflight.Lease
-	stop    func() bool
 	closed  bool
 }
 
 type inflightAttempt struct {
 	socket  *inflightSocket
 	account int64
+	name    string
 	last    int
 	rows    map[int]*sourcesinflight.Lease
 }
@@ -38,20 +38,14 @@ func beginInflightSocket(c *gin.Context, model string, started time.Time) *infli
 		return nil
 	}
 	in.Model, in.Turn, in.Stream, in.StartedAt = strings.Clone(model), 1, true, started
-	s := &inflightSocket{store: scope.store, start: in, pending: scope.store.Begin(in)}
 	// Passthrough skips both BeforeRequest and BeforeTurn for its first frame.
-	s.stop = context.AfterFunc(c.Request.Context(), s.close)
-	return s
+	return &inflightSocket{store: scope.store, start: in, pending: scope.store.Begin(in)}
 }
 
 func (s *inflightSocket) finish() {
-	if s != nil {
-		s.stop()
-		s.close()
+	if s == nil {
+		return
 	}
-}
-
-func (s *inflightSocket) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.closed {
@@ -66,7 +60,7 @@ func (s *inflightSocket) close() {
 	}
 }
 
-func (s *inflightSocket) attempt(ctx context.Context, account int64, hooks *service.OpenAIWSIngressHooks) (context.Context, *inflightAttempt) {
+func (s *inflightSocket) attempt(ctx context.Context, account int64, name string, hooks *service.OpenAIWSIngressHooks) (context.Context, *inflightAttempt) {
 	if s == nil {
 		return ctx, nil
 	}
@@ -75,8 +69,8 @@ func (s *inflightSocket) attempt(ctx context.Context, account int64, hooks *serv
 	if s.closed {
 		return ctx, nil
 	}
-	a := &inflightAttempt{socket: s, account: account, last: 1, rows: map[int]*sourcesinflight.Lease{1: s.pending}}
-	s.pending.Attempt(account)
+	a := &inflightAttempt{socket: s, account: account, name: name, last: 1, rows: map[int]*sourcesinflight.Lease{1: s.pending}}
+	s.pending.Attempt(account, name)
 	s.pending = nil
 	s.current = a
 	before := hooks.BeforeRequest
@@ -92,7 +86,7 @@ func (s *inflightSocket) attempt(ctx context.Context, account int64, hooks *serv
 		}
 		return nil
 	}
-	return sourcesinflight.WithTurns(ctx, a.firstToken), a
+	return sourcesinflight.WithTurns(ctx, a.firstToken, a.responseID), a
 }
 
 func (a *inflightAttempt) begin(turn int, model string) {
@@ -118,8 +112,17 @@ func (a *inflightAttempt) begin(turn int, model string) {
 		in.Model = model
 	}
 	l := s.store.Begin(in)
-	l.Attempt(a.account)
+	l.Attempt(a.account, a.name)
 	a.rows[turn] = l
+}
+
+func (a *inflightAttempt) responseID(turn int, id string) {
+	s := a.socket
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == a {
+		a.rows[turn].ResponseID(id)
+	}
 }
 
 func (a *inflightAttempt) firstToken(turn, ms int) {

@@ -152,6 +152,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		maxLineSize = openAIHTTPStreamLineLimit(maxLineSize)
 	}
 	var firstTokenMs *int
+	liveOutput := sourcesinflight.From(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	firstOutputProgressObserved := false
 	bufferedWriter := bufio.NewWriterSize(w, 4*1024)
@@ -398,7 +399,6 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		if completedTTFTEvent && firstTokenMs == nil {
 			ms := int(time.Since(startTime).Milliseconds())
 			firstTokenMs = &ms
-			sourcesinflight.FirstToken(ctx, 0, ms)
 		}
 		eventStartsClientOutput = false
 		eventStartsTTFTOutput = false
@@ -904,6 +904,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
+			if liveOutput != nil && startsVisibleOutput {
+				liveOutput.FirstToken(int(time.Since(startTime).Milliseconds()))
+				liveOutput = nil
+			}
 			observeResponsesEvent(requestTiming, eventType, upstreamData, startsVisibleOutput, prewarm)
 			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 			if stageFirstOutput {
@@ -955,7 +959,6 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if !guardFirstOutput && firstTokenMs == nil && startsTTFTOutput {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
-				sourcesinflight.FirstToken(ctx, 0, ms)
 				stopFirstOutputTimer()
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)

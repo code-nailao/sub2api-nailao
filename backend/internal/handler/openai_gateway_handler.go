@@ -303,18 +303,19 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	if task == nil {
 		return nil, func() {}
 	}
+	live := sourcesinflight.From(parent)
 	done := func() {}
 	if parent != nil {
 		service.AcquireTeamUsage(parent)
 		inflightDone := service.InflightReservationFromContext(parent).Acquire()
 		spendDone := service.AcquirePersonalSpend(parent)
-		finishObservation := sourcesinflight.From(parent).Settle()
+		finishObservation := live.Settle()
 		done = func() { inflightDone(); spendDone(); finishObservation() }
 	}
 	requestContext := usageRecordContext(parent, context.Background())
 	return func(ctx context.Context) {
 		defer done()
-		task(usageRecordContext(requestContext, ctx))
+		task(sourcesinflight.WithSettlement(usageRecordContext(requestContext, ctx), live))
 	}, done
 }
 
@@ -1033,7 +1034,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		setUsageAccount(c, account)
 
 		// composite 账号池请求的组 effort 策略在账号选定后按账号平台补齐；
 		// 放在槽位获取前，deny/over-limit 可直接终止而不占槽。canonical
@@ -1915,7 +1916,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_messages.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		_ = scheduleDecision
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		setUsageAccount(c, account)
 
 		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
 		// 配额预检与渠道映射/限制（准入 CheckBillingEligibility 时池没有 resolved
@@ -4401,7 +4402,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			}
 			if err == nil {
 				attemptHooks := *hooks
-				proxyCtx, live := liveSocket.attempt(wsAttemptCtx, account.ID, &attemptHooks)
+				proxyCtx, live := liveSocket.attempt(wsAttemptCtx, account.ID, account.Name, &attemptHooks)
 				attemptHooks.AfterTurn = afterTurn(live)
 				err = h.gatewayService.ProxyResponsesWebSocketFromClient(proxyCtx, c, wsConn, account, token, wsFirstMessage, &attemptHooks)
 				live.finish(err)

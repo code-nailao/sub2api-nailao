@@ -121,8 +121,13 @@ func (f Filter) matches(r Record) bool {
 
 const candidates = `
 local t = redis.call("TIME")
-local cutoff = t[1] * 1000 + math.floor(t[2] / 1000) - tonumber(ARGV[1])
-return redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", "(" .. cutoff, "LIMIT", 0, ARGV[2])`
+local now = t[1] * 1000 + math.floor(t[2] / 1000)
+local healthy = redis.call("ZCOUNT", KEYS[2], "(" .. (now - tonumber(ARGV[3])), "+inf")
+if healthy == 0 then return {} end
+local partial = healthy ~= redis.call("ZCARD", KEYS[2]) or redis.call("EXISTS", KEYS[3]) == 1
+local ids = redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", "(" .. (now - tonumber(ARGV[1])), "LIMIT", 0, ARGV[2])
+table.insert(ids, 1, partial and "partial" or "ok")
+return ids`
 
 func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	out := Snapshot{AsOf: time.Now().UTC(), Items: []Record{}}
@@ -131,6 +136,7 @@ func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	}
 	s.mu.Lock()
 	unavailable := s.closed || out.AsOf.Before(s.unavailableUntil)
+	omitted := s.omitted > 0 || out.AsOf.Before(s.partialUntil)
 	s.mu.Unlock()
 	if unavailable {
 		return out
@@ -141,10 +147,17 @@ func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	if f.user > 0 {
 		index = userIndex(f.user)
 	}
-	ids, err := s.client.Eval(ctx, candidates, []string{index}, s.ttl.Milliseconds(), maxCandidates+1).StringSlice()
-	if err != nil {
+	if f.exact != "" {
+		index = lookupIndex(index, f.exact, false)
+	} else if f.prefix != "" {
+		index = lookupIndex(index, f.prefix, true)
+	}
+	ids, err := s.client.Eval(ctx, candidates, []string{index, writersKey, gapKey}, s.ttl.Milliseconds(), maxCandidates+1, heartbeatLease.Milliseconds()).StringSlice()
+	if err != nil || len(ids) == 0 {
 		return out
 	}
+	out.Truncated = omitted || ids[0] != "ok"
+	ids = ids[1:]
 	if len(ids) > maxCandidates {
 		out.Truncated = true
 		ids = ids[:maxCandidates]
@@ -163,23 +176,40 @@ func (s *Store) List(parent context.Context, f Filter) Snapshot {
 		out.Available = true
 		return out
 	}
+	if f.admin {
+		for _, id := range ids {
+			keys = append(keys, adminPrefix+id)
+		}
+	}
 	values, err := s.client.MGet(ctx, keys...).Result()
-	if err != nil || len(values) != len(ids) {
+	if err != nil || len(values) != len(keys) {
 		return out
 	}
-	rows := make([]Record, 0, len(values))
-	for i, raw := range values {
+	rows := make([]Record, 0, len(ids))
+	for i, raw := range values[:len(ids)] {
 		if raw == nil { // finished or expired between index and value reads
 			continue
 		}
-		var r Record
+		var item storedItem
 		str, ok := raw.(string)
-		if !ok || len(str) > 8192 || json.Unmarshal([]byte(str), &r) != nil ||
-			member(r) != ids[i] || r.APIKeyID <= 0 || r.Model == "" || label(r.Model) != r.Model ||
+		if !ok || len(str) > 8192 || json.Unmarshal([]byte(str), &item) != nil {
+			return out
+		}
+		r := Record{Item: item.Item, UserID: item.Owner}
+		if member(r) != ids[i] || r.APIKeyID <= 0 || r.Model == "" || label(r.Model) != r.Model ||
 			timing.SafeID(r.RequestID) != r.RequestID ||
 			r.StartedAt.IsZero() || r.UpdatedAt.IsZero() ||
 			(r.Stage != "waiting" && r.Stage != "streaming" && r.Stage != "settling") {
 			return out
+		}
+		if f.admin {
+			var detail storedDetails
+			private, ok := values[i+len(ids)].(string)
+			if !ok || len(private) > 4096 || json.Unmarshal([]byte(private), &detail) != nil ||
+				detail.Owner != r.UserID || detail.LiveID != r.LiveID || detail.APIKeyID != r.APIKeyID {
+				return out
+			}
+			r.AdminDetails = detail.AdminDetails
 		}
 		if !f.matches(r) {
 			continue
@@ -201,5 +231,6 @@ func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	}
 	out.Available = true
 	out.Items = rows
+	out.AsOf = time.Now().UTC()
 	return out
 }

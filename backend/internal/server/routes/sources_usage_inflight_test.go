@@ -3,9 +3,12 @@
 package routes
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -29,14 +33,29 @@ func TestInflightRegisteredRoutes(t *testing.T) {
 	defer base.Close()
 	store := sourcesinflight.New(base)
 	defer store.Close()
-	h := &handler.Handlers{Admin: &handler.AdminHandlers{}, Inflight: store}
+	router := inflightListRouter(t, store)
 	const personal = "/api/v1/usage/inflight"
+	const admin = "/api/v1/admin/usage/inflight"
+	checkInflightPermissions(t, m, store, router, personal, admin)
+}
+
+func inflightListRouter(t *testing.T, store *sourcesinflight.Store) *gin.Engine {
+	t.Helper()
+	h := &handler.Handlers{Admin: &handler.AdminHandlers{}, Inflight: store}
 	const admin = "/api/v1/admin/usage/inflight"
 	restricted := adminaccess.Policy{GlobalPermissions: []string{"usage.read"}}
 	require.True(t, adminaccess.RouteAllowed(restricted, http.MethodGet, "/api/v1/admin/usage"))
 	require.False(t, adminaccess.RouteAllowed(restricted, http.MethodGet, admin))
 	auth := func(c *gin.Context) {
 		mode := c.GetHeader("X-Fixture")
+		if mode == "anonymous" {
+			middleware.NewJWTAuthMiddleware(nil, nil, nil, nil)(c)
+			return
+		}
+		if mode == "restricted-scope" && !adminaccess.RouteAllowed(restricted, c.Request.Method, c.FullPath()) {
+			middleware.AbortWithError(c, http.StatusForbidden, "FORBIDDEN", "管理密钥未获此操作权限")
+			return
+		}
 		if mode == "" {
 			return
 		}
@@ -70,6 +89,11 @@ func TestInflightRegisteredRoutes(t *testing.T) {
 	pass := func(c *gin.Context) { c.Next() }
 	RegisterUserRoutes(v1, h, auth, pass, nil, nil)
 	RegisterAdminRoutes(v1, h, auth, pass, pass, nil, nil)
+	return router
+}
+
+func checkInflightPermissions(t *testing.T, m *miniredis.Miniredis, store *sourcesinflight.Store, router *gin.Engine, personal, admin string) {
+	t.Helper()
 	check := func(path, mode string, code int) gjson.Result {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -100,7 +124,7 @@ func TestInflightRegisteredRoutes(t *testing.T) {
 	for _, uid := range []int64{7, 8} {
 		l := store.Begin(sourcesinflight.Start{UserID: uid, UserEmail: "fixture@example.invalid", APIKeyID: 10 + uid,
 			GroupID: 21, GroupName: "fixture", RequestID: "client:same-identifier", Model: "model-a"})
-		l.Attempt(30 + uid)
+		l.Attempt(30+uid, "fixture-slot")
 		defer l.End()
 	}
 	f, ok := sourcesinflight.Parse("", 7, true)
@@ -125,6 +149,7 @@ func TestInflightRegisteredRoutes(t *testing.T) {
 		require.Equal(t, int64(1), data.Get("items.#").Int())
 		require.Equal(t, int64(8), data.Get("items.0.user_id").Int())
 		require.Equal(t, int64(38), data.Get("items.0.account_id").Int())
+		require.Equal(t, "fixture-slot", data.Get("items.0.account_name").String())
 		require.Equal(t, int64(1), data.Get("items.0.attempt_count").Int())
 		require.Equal(t, "fixture@example.invalid", data.Get("items.0.user_email").String())
 	}
@@ -154,7 +179,14 @@ func (u *inflightRouteUpstream) Do(req *http.Request, _ string, _ int64, _ int) 
 }
 
 func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
-	base := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Run("healthy", func(t *testing.T) { inflightGatewayRoundTrip(t, false) })
+	t.Run("lost-cache", func(t *testing.T) { inflightGatewayRoundTrip(t, true) })
+}
+
+func inflightGatewayRoundTrip(t *testing.T, disconnect bool) {
+	t.Helper()
+	m := miniredis.RunT(t)
+	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
 	defer base.Close()
 	store := sourcesinflight.New(base)
 	defer store.Close()
@@ -162,7 +194,7 @@ func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
 	cfg.Gateway.MaxBodySize = 1 << 20
 	cfg.Gateway.TextMaxBodySize = 1 << 20
 	cfg.Default.RateMultiplier = 1
-	repo := compatibleImagesAccounts{accounts: []service.Account{{ID: 31, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+	repo := compatibleImagesAccounts{accounts: []service.Account{{ID: 31, Name: "selected-display-name", Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
 		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "fixture"}}}}
 	up := &inflightRouteUpstream{started: make(chan struct{}), release: make(chan struct{})}
 	usage := &compatibleImagesUsage{}
@@ -178,6 +210,7 @@ func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
 		c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
 	}
 	RegisterUserRoutes(r.Group("/api/v1"), h, auth, func(c *gin.Context) { c.Next() }, nil, nil)
+	management := inflightListRouter(t, store)
 	RegisterGatewayRoutes(r, h, func(c *gin.Context) {
 		auth(c)
 		group := &service.Group{ID: 21, Platform: service.PlatformOpenAI, Status: service.StatusActive}
@@ -221,6 +254,17 @@ func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
 	require.Equal(t, "gpt-5.1", row.Get("model").String())
 	require.False(t, row.Get("stream").Bool())
 	require.False(t, row.Get("account_id").Exists())
+	require.False(t, row.Get("account_name").Exists())
+	adminReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/usage/inflight?account_id=31", nil)
+	adminReq.Header.Set("X-Fixture", "admin")
+	require.Eventually(t, func() bool {
+		rec := httptest.NewRecorder()
+		management.ServeHTTP(rec, adminReq.Clone(t.Context()))
+		return gjson.GetBytes(rec.Body.Bytes(), "data.items.0.account_name").String() == "selected-display-name"
+	}, 2*time.Second, 10*time.Millisecond)
+	if disconnect {
+		m.Close()
+	}
 	require.Empty(t, usage.logs)
 	close(up.release)
 	select {
@@ -233,6 +277,96 @@ func TestInflightRegisteredGatewayToPersonalList(t *testing.T) {
 	require.Equal(t, row.Get("request_id").String(), usage.logs[0].RequestID)
 	require.Eventually(t, func() bool {
 		out := list()
-		return out.Get("available").Bool() && out.Get("items").Raw == "[]"
+		return out.Get("available").Bool() != disconnect && out.Get("items").Raw == "[]"
 	}, 3*time.Second, 10*time.Millisecond)
+}
+
+// The same standalone contract is consumable by a frontend mock adapter.
+// Compare the full envelope including absence of private and unknown fields.
+// Normalize only clocks and generated UUIDs after checking their invariants.
+func TestInflightJSONContract(t *testing.T) {
+	m := miniredis.RunT(t)
+	base := redis.NewClient(&redis.Options{Addr: m.Addr()})
+	defer base.Close()
+	store := sourcesinflight.New(base)
+	defer store.Close()
+	router := inflightListRouter(t, store)
+	for _, uid := range []int64{7, 8} {
+		l := store.Begin(sourcesinflight.Start{UserID: uid, UserEmail: "fixture@example.invalid", APIKeyID: 10 + uid,
+			GroupID: 21, GroupName: "fixture", RequestID: "client:same-identifier", Model: "model-a", Stream: uid == 7,
+			StartedAt: time.Date(2024, 1, 1, 0, 0, int(uid-6), 0, time.UTC)})
+		if uid == 7 {
+			l.Attempt(35, "old-slot")
+			l.Attempt(37, "合成账号甲")
+			l.FirstToken(120)
+		} else {
+			l.Attempt(38, "合成账号乙")
+		}
+		defer l.End()
+	}
+	f, ok := sourcesinflight.Parse("", 7, true)
+	require.True(t, ok)
+	require.Eventually(t, func() bool {
+		rows := store.List(t.Context(), f).Items
+		return len(rows) == 2 && rows[0].AccountID == 38 && rows[1].FirstTokenMS != nil
+	}, 3*time.Second, 10*time.Millisecond)
+	data, err := os.ReadFile("testdata/sources_usage_inflight_contract.json")
+	require.NoError(t, err)
+	var cases []struct {
+		Name, Identity, Path, Redis string
+		Status                      int
+		Response                    json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.NotEmpty(t, cases)
+	live := map[int]string{}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			if tc.Redis == "stale-writer" {
+				_, err := m.ZAdd("sources:usage:live:v2:writers", float64(time.Now().Add(-8*time.Second).UnixMilli()), "fixture-peer")
+				require.NoError(t, err)
+			}
+			if tc.Redis == "disconnected" {
+				m.Close()
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, tc.Path, nil)
+			req.Header.Set("X-Fixture", tc.Identity)
+			start := time.Now()
+			router.ServeHTTP(rec, req)
+			if tc.Redis == "disconnected" {
+				require.Less(t, time.Since(start), 500*time.Millisecond)
+			}
+			require.Equal(t, tc.Status, rec.Code)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			if tc.Status == 200 {
+				body := got["data"].(map[string]any)
+				asOf, err := time.Parse(time.RFC3339Nano, body["as_of"].(string))
+				require.NoError(t, err)
+				require.False(t, asOf.Before(start))
+				body["as_of"] = "2024-01-01T00:00:05Z"
+				for _, v := range body["items"].([]any) {
+					item := v.(map[string]any)
+					key := int(item["api_key_id"].(float64))
+					id := item["live_id"].(string)
+					require.NoError(t, uuid.Validate(id))
+					if prior, found := live[key]; found {
+						require.Equal(t, prior, id)
+					}
+					live[key] = id
+					updated, err := time.Parse(time.RFC3339Nano, item["updated_at"].(string))
+					require.NoError(t, err)
+					require.False(t, updated.After(asOf))
+					item["live_id"] = fmt.Sprintf("00000000-0000-4000-8000-%012d", key)
+					item["updated_at"] = "2024-01-01T00:00:04Z"
+				}
+			}
+			normalized, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.JSONEq(t, string(tc.Response), string(normalized))
+		})
+	}
+	require.Len(t, live, 2)
+	require.NotEqual(t, live[17], live[18])
 }

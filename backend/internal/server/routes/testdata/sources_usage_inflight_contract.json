@@ -1,0 +1,169 @@
+[
+  {
+    "name": "admin_exact_same_id",
+    "identity": "admin",
+    "path": "/api/v1/admin/usage/inflight?request_id=client%3Asame-identifier",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "message": "success",
+      "data": {
+        "available": true,
+        "as_of": "2024-01-01T00:00:05Z",
+        "items": [
+          {
+            "live_id": "00000000-0000-4000-8000-000000000018",
+            "request_id": "client:same-identifier",
+            "api_key_id": 18,
+            "model": "model-a",
+            "started_at": "2024-01-01T00:00:02Z",
+            "updated_at": "2024-01-01T00:00:04Z",
+            "stage": "waiting",
+            "stream": false,
+            "group_id": 21,
+            "group_name": "fixture",
+            "user_id": 8,
+            "user_email": "fixture@example.invalid",
+            "account_id": 38,
+            "account_name": "合成账号乙",
+            "attempt_count": 1
+          },
+          {
+            "live_id": "00000000-0000-4000-8000-000000000017",
+            "request_id": "client:same-identifier",
+            "api_key_id": 17,
+            "model": "model-a",
+            "started_at": "2024-01-01T00:00:01Z",
+            "updated_at": "2024-01-01T00:00:04Z",
+            "stage": "streaming",
+            "stream": true,
+            "group_id": 21,
+            "group_name": "fixture",
+            "first_token_ms": 120,
+            "user_id": 7,
+            "user_email": "fixture@example.invalid",
+            "account_id": 37,
+            "account_name": "合成账号甲",
+            "attempt_count": 2
+          }
+        ],
+        "truncated": false
+      }
+    }
+  },
+  {
+    "name": "personal_prefix_and_key",
+    "identity": "personal",
+    "path": "/api/v1/usage/inflight?request_prefix=same-ide&api_key_id=17&model=model-a&timezone=UTC",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "message": "success",
+      "data": {
+        "available": true,
+        "as_of": "2024-01-01T00:00:05Z",
+        "items": [
+          {
+            "live_id": "00000000-0000-4000-8000-000000000017",
+            "request_id": "client:same-identifier",
+            "api_key_id": 17,
+            "model": "model-a",
+            "started_at": "2024-01-01T00:00:01Z",
+            "updated_at": "2024-01-01T00:00:04Z",
+            "stage": "streaming",
+            "stream": true,
+            "group_id": 21,
+            "group_name": "fixture",
+            "first_token_ms": 120
+          }
+        ],
+        "truncated": false
+      }
+    }
+  },
+  {
+    "name": "admin_scoped_filters",
+    "identity": "full-key",
+    "path": "/api/v1/admin/usage/inflight?user_id=8&account_id=38&group_id=21&request_id=same-identifier",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "message": "success",
+      "data": {
+        "available": true,
+        "as_of": "2024-01-01T00:00:05Z",
+        "items": [
+          {
+            "live_id": "00000000-0000-4000-8000-000000000018",
+            "request_id": "client:same-identifier",
+            "api_key_id": 18,
+            "model": "model-a",
+            "started_at": "2024-01-01T00:00:02Z",
+            "updated_at": "2024-01-01T00:00:04Z",
+            "stage": "waiting",
+            "stream": false,
+            "group_id": 21,
+            "group_name": "fixture",
+            "user_id": 8,
+            "user_email": "fixture@example.invalid",
+            "account_id": 38,
+            "account_name": "合成账号乙",
+            "attempt_count": 1
+          }
+        ],
+        "truncated": false
+      }
+    }
+  },
+  {
+    "name": "personal_foreign_key",
+    "identity": "personal",
+    "path": "/api/v1/usage/inflight?api_key_id=18",
+    "status": 200,
+    "response": {"code": 0, "message": "success", "data": {"available": true, "as_of": "2024-01-01T00:00:05Z", "items": [], "truncated": false}}
+  },
+  {
+    "name": "ambiguous_query",
+    "identity": "personal",
+    "path": "/api/v1/usage/inflight?request_id=same-identifier&request_prefix=same-ide",
+    "status": 400,
+    "response": {"code": 400, "message": "Invalid live usage filter"}
+  },
+  {
+    "name": "anonymous",
+    "identity": "anonymous",
+    "path": "/api/v1/usage/inflight",
+    "status": 401,
+    "response": {"code": "UNAUTHORIZED", "message": "Authorization header is required"}
+  },
+  {
+    "name": "restricted_admin",
+    "identity": "restricted-scope",
+    "path": "/api/v1/admin/usage/inflight",
+    "status": 403,
+    "response": {"code": "FORBIDDEN", "message": "管理密钥未获此操作权限"}
+  },
+  {
+    "name": "unverified_team",
+    "identity": "team",
+    "path": "/api/v1/usage/inflight",
+    "status": 403,
+    "response": {"code": 403, "message": "Not authorized to view live usage"}
+  },
+  {
+    "name": "incomplete_even_when_empty",
+    "identity": "admin",
+    "redis": "stale-writer",
+    "path": "/api/v1/admin/usage/inflight?model=missing",
+    "status": 200,
+    "response": {"code": 0, "message": "success", "data": {"available": true, "as_of": "2024-01-01T00:00:05Z", "items": [], "truncated": true}}
+  },
+  {
+    "name": "disconnected",
+    "identity": "admin",
+    "redis": "disconnected",
+    "path": "/api/v1/admin/usage/inflight",
+    "status": 200,
+    "response": {"code": 0, "message": "success", "data": {"available": false, "as_of": "2024-01-01T00:00:05Z", "items": [], "truncated": false}}
+  }
+]

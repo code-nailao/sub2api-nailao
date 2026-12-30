@@ -2495,6 +2495,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
+	liveOutput := sourcesinflight.From(ctx)
 	responseID := ""
 	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
 	bindingOnly := !checkResponseID && account != nil && account.IsOpenAI()
@@ -2879,10 +2880,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) && !openAICachePrewarm(ctx) {
 				return resultWithUsage(), newOpenAIResponsesEmptyCompletedFailoverError(c, account, upstreamRequestID)
 			}
+			if liveOutput != nil && len(trimmedData) <= maxTimingFrameBytes && !openAIStreamEventIsMetadata(eventType) && openAIStreamDataStartsVisibleOutput(trimmedData, eventType) {
+				liveOutput.FirstToken(int(time.Since(startTime).Milliseconds()))
+				liveOutput = nil
+			}
 			if firstTokenMs == nil && openAIStreamDataStartsTTFT(trimmedData, eventType, forceFlushFailedEvent, ttftMode) {
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
-				sourcesinflight.FirstToken(ctx, 0, ms)
 			}
 			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
 		}

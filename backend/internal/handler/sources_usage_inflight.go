@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 func (h *Handlers) PersonalInflight(c *gin.Context) { h.listInflight(c, false) }
@@ -53,7 +54,6 @@ type inflightScope struct {
 	store   *sourcesinflight.Store
 	started time.Time
 	http    *sourcesinflight.Lease
-	stop    func() bool
 }
 
 // ObserveInflight wraps the existing endpoint middleware. It never reads
@@ -66,9 +66,7 @@ func (h *Handlers) ObserveInflight(next gin.HandlerFunc) gin.HandlerFunc {
 		scope := &inflightScope{store: h.Inflight, started: time.Now()}
 		c.Set(inflightScopeKey, scope)
 		defer func() {
-			if scope.stop != nil {
-				scope.stop()
-			}
+			// Disconnect can precede upstream drain and a metered handoff.
 			scope.http.End()
 		}()
 		next(c)
@@ -81,10 +79,13 @@ func inflightOwner(c *gin.Context) (*inflightScope, sourcesinflight.Start) {
 	scope, _ := v.(*inflightScope)
 	key, _ := middleware.GetAPIKeyFromContext(c)
 	sub, ok := middleware.GetAuthSubjectFromContext(c)
+	role, hasRole := middleware.GetUserRoleFromContext(c)
+	// A wallet principal is not proof of the person making a team request.
+	// Never attribute it to a personal subject or fall back to an ops key.
 	if scope == nil || !ok || sub.UserID <= 0 || key == nil || key.ID <= 0 || key.User == nil ||
 		key.UserID != sub.UserID || key.User.ID != sub.UserID || key.IsTeamKey() ||
-		service.IsTeamRequest(c.Request.Context()) ||
-		(key.User.Role != service.RoleUser && key.User.Role != service.RoleAdmin) {
+		service.IsTeamRequest(c.Request.Context()) || !hasRole || role != key.User.Role ||
+		!key.User.IsActive() || key.User.DeletedAt != nil || (role != service.RoleUser && role != service.RoleAdmin) {
 		return nil, in
 	}
 	in.UserID, in.APIKeyID, in.UserEmail = sub.UserID, key.ID, key.User.Email
@@ -95,6 +96,18 @@ func inflightOwner(c *gin.Context) (*inflightScope, sourcesinflight.Start) {
 		}
 	}
 	return scope, in
+}
+
+// setUsageAccount preserves the existing ops selection and copies only the
+// selected ID and display name. No account object is retained or fetched.
+func setUsageAccount(c *gin.Context, account *service.Account) {
+	if c == nil || account == nil {
+		return
+	}
+	setOpsSelectedAccount(c, account.ID, account.Platform)
+	if c.Request != nil {
+		sourcesinflight.From(c.Request.Context()).Attempt(account.ID, account.Name)
+	}
 }
 
 func beginInflightHTTP(c *gin.Context, model string, stream bool) {
@@ -132,7 +145,6 @@ func beginInflightHTTP(c *gin.Context, model string, stream bool) {
 		return
 	}
 	scope.http = l
-	scope.stop = context.AfterFunc(ctx, l.End)
 	c.Request = c.Request.WithContext(sourcesinflight.WithLease(ctx, l))
 	if w, ok := c.Writer.(*opsCaptureWriter); ok && stream {
 		if state, _ := w.lockActiveWrite(); state != nil {
@@ -142,8 +154,8 @@ func beginInflightHTTP(c *gin.Context, model string, stream bool) {
 	}
 }
 
-// Only probe up to the first SSE data write. Comments and queue pings are
-// transport keepalives, and even a data frame is not proof of first token.
+// Probe only until the first business payload, with a bounded byte budget.
+// Ignore comments, transport metadata, empty deltas and role-only chunks.
 func inflightSSEData(chunk []byte) bool {
 	chunk = chunk[:min(len(chunk), 4096)]
 	for len(chunk) > 0 {
@@ -154,9 +166,24 @@ func inflightSSEData(chunk []byte) bool {
 			continue
 		}
 		data = bytes.TrimSpace(data)
-		if len(data) > 0 && !bytes.Equal(data, []byte(`{"type": "ping"}`)) &&
-			!bytes.Equal(data, []byte(`{"type":"ping"}`)) && !bytes.Equal(data, []byte("[DONE]")) {
-			return true
+		if len(data) == 0 || data[0] != '{' {
+			continue
+		}
+		root := gjson.ParseBytes(data)
+		kind := root.Get("type").Str
+		if strings.HasPrefix(kind, "response.") {
+			if strings.HasSuffix(kind, ".delta") && root.Get("delta").Str != "" {
+				return true
+			}
+			continue
+		}
+		if kind != "" && kind != "content_block_delta" && kind != "content_block_start" {
+			continue
+		}
+		for _, path := range []string{"delta.text", "delta.thinking", "delta.partial_json", "content_block.text", "choices.0.delta.content", "choices.0.delta.reasoning_content", "choices.0.delta.tool_calls.0.function.name", "choices.0.delta.tool_calls.0.function.arguments", "choices.0.text", "candidates.0.content.parts.0.text", "candidates.0.content.parts.0.functionCall.name"} {
+			if root.Get(path).Str != "" {
+				return true
+			}
 		}
 	}
 	return false
@@ -166,9 +193,5 @@ func observeInflightResult(ctx context.Context, r *service.OpenAIForwardResult) 
 	if r == nil {
 		return
 	}
-	var id string
-	if r.OpenAIWSMode {
-		id = r.RequestID
-	}
-	sourcesinflight.From(ctx).Result(r.FirstTokenMs, r.Usage.InputTokens, r.Usage.OutputTokens, id)
+	sourcesinflight.From(ctx).Result(r.FirstTokenMs, r.Usage.InputTokens, r.Usage.OutputTokens)
 }

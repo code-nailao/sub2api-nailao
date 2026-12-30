@@ -1259,6 +1259,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		usage := OpenAIUsage{}
 		imageCounter := newOpenAIImageOutputCounter()
 		var firstTokenMs *int
+		liveStarted := false
 		reqStream := openAIWSPayloadBoolFromRaw(payload, "stream", true)
 		turnPreviousResponseID := openAIWSPayloadStringFromRaw(payload, "previous_response_id")
 		turnPreviousResponseIDKind := ClassifyOpenAIPreviousResponseIDKind(turnPreviousResponseID)
@@ -1310,7 +1311,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamMessage = normalized
 			}
 
-			eventType, eventResponseID, _ := parseOpenAIWSEventEnvelope(upstreamMessage)
+			eventType, eventResponseID, response := parseOpenAIWSEventEnvelope(upstreamMessage)
+			observeInflightResponseID(ctx, turn, eventType, response)
 			responseModelObserver.ObserveOpenAI(upstreamMessage, eventType)
 			if responseID == "" && eventResponseID != "" {
 				responseID = eventResponseID
@@ -1460,7 +1462,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if firstTokenMs == nil && isTokenEvent {
 				ms := int(time.Since(turnStart).Milliseconds())
 				firstTokenMs = &ms
-				sourcesinflight.FirstToken(ctx, turn, ms)
+			}
+			if !liveStarted && isTokenEvent && inflightWSOutput(upstreamMessage, eventType) {
+				liveStarted = true
+				sourcesinflight.FirstToken(ctx, turn, int(time.Since(turnStart).Milliseconds()))
 			}
 			imageCounter.AddSSEData(upstreamMessage)
 			if account.IsOpenAI() {
