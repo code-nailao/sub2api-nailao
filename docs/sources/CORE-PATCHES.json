@@ -15144,18 +15144,36 @@
     {
       "path": "backend/internal/sourcesinflight/list.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "4782db1107165a7723a3c67b6babba7aa975b727e1674ed422a144f25b2fc771",
-      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator."
+      "sha256": "5c5c11ca0f4dfa56deceddbd980c2cb431a2871ed003e479cc9d7c17738cacda",
+      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_reads.go",
+      "features": [
+        "usage_inflight_reads"
+      ],
+      "sha256": "216389b68024272ac91bb039e6d9a06f3235b9f5008f79812731d97bbe99d3e2",
+      "reason": "Coalesces overlapping reads by viewer, administrative key scope and full filter within a store. Isolates cancellation, enforces the read budget and gives callers independent results without caching completed snapshots."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_read_test.go",
+      "features": [
+        "usage_inflight_reads"
+      ],
+      "sha256": "564093e623e96c1099c532a158da6959bc2a122456317f125011d28dabe90884",
+      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data."
     },
     {
       "path": "backend/internal/sourcesinflight/store.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "1c292d0930254110880dd47e07eb2d5557c548b1b206aad9df1ced1ee242260c",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading."
+      "sha256": "3f82c6622a4bd6f2aee8321cbf5393b27f6cf2d361d0b20a37ac60289ef98995",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",

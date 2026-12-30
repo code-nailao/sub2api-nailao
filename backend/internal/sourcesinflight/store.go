@@ -91,6 +91,7 @@ return 1`
 
 type Store struct {
 	client           *redis.Client
+	reads            listReads
 	ttl              time.Duration
 	mu               sync.Mutex
 	active           map[*Lease]struct{}
