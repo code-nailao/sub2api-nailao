@@ -153,7 +153,8 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 	var firstTokenMs *int
 	ttftMode := s.openAITTFTMode(ctx)
 	firstOutputProgressObserved := false
-	bufferedWriter := bufio.NewWriterSize(w, 4*1024)
+	bufferedWriter := takeResponsesWriter(w)
+	defer releaseResponsesWriter(bufferedWriter)
 	var firstOutputStage *openAIFirstOutputStage
 	if stageFirstOutput {
 		firstOutputStage = newDefaultOpenAIFirstOutputStage()

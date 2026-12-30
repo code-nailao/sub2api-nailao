@@ -1,6 +1,8 @@
 package service
 
 import (
+	"bufio"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +12,29 @@ import (
 
 	"github.com/tidwall/gjson"
 )
+
+// Only the downstream consumer owns this buffer. Reader goroutines never
+// retain it. Reset detaches the old client even after a short write.
+var responsesWriters sync.Pool
+
+func takeResponsesWriter(dst io.Writer) *bufio.Writer {
+	w, _ := responsesWriters.Get().(*bufio.Writer)
+	if w == nil {
+		// NewWriterSize may return dst itself for nested buffered writers.
+		// The pool must own its buffer independently of the caller.
+		w = bufio.NewWriterSize(io.Discard, 4*1024)
+	}
+	w.Reset(dst)
+	return w
+}
+
+func releaseResponsesWriter(w *bufio.Writer) {
+	// Discard uncommitted bytes on early returns. Never flush to a failed
+	// attempt here. AvailableBuffer spans all storage after Reset.
+	w.Reset(io.Discard)
+	clear(w.AvailableBuffer()[:w.Available()])
+	responsesWriters.Put(w)
+}
 
 // For a valid compact object without escapes, quotes and commas delimit
 // fields directly. Any whitespace, escape, other shape or unknown field

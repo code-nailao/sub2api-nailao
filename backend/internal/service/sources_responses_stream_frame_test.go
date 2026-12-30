@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -17,6 +18,37 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSourcesResponsesWriterDiscardsUncommittedContent(t *testing.T) {
+	t.Parallel()
+	var abandoned, next bytes.Buffer
+	caller := bufio.NewWriterSize(&abandoned, 8192)
+	w := takeResponsesWriter(caller)
+	require.NotSame(t, caller, w)
+	_, err := w.WriteString("uncommitted")
+	require.NoError(t, err)
+	releaseResponsesWriter(w)
+	require.Zero(t, caller.Buffered())
+	require.Empty(t, abandoned.Bytes())
+
+	_, closed := io.Pipe()
+	require.NoError(t, closed.Close())
+	short := takeResponsesWriter(closed)
+	_, err = short.WriteString("partial")
+	require.NoError(t, err)
+	require.Error(t, short.Flush())
+	releaseResponsesWriter(short)
+
+	fresh := takeResponsesWriter(&next)
+	defer releaseResponsesWriter(fresh)
+	require.Zero(t, fresh.Buffered())
+	require.Equal(t, make([]byte, fresh.Size()), fresh.AvailableBuffer()[:fresh.Available()])
+	_, err = fresh.WriteString("complete")
+	require.NoError(t, err)
+	require.NoError(t, fresh.Flush())
+	require.Equal(t, "complete", next.String())
+	require.Empty(t, abandoned.Bytes())
+}
 
 func TestSourcesResponsesStreamFrameClassification(t *testing.T) {
 	const kind = "response.output_text.delta"
