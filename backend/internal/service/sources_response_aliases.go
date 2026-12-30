@@ -11,7 +11,7 @@ import (
 
 // Compare inside the gateway while the selected account is in scope. Never
 // retain credentials or a callback over the account in diagnostic state.
-func checkedResultID(account *Account, id string) string {
+func checkedResultDigest(account *Account, id string) string {
 	if account == nil || account.ID <= 0 || id == "" || len(id) > 128 {
 		return ""
 	}
@@ -20,7 +20,7 @@ func checkedResultID(account *Account, id string) string {
 			return ""
 		}
 	}
-	return id
+	return timing.ResultIDDigest(id)
 }
 
 func observedAliasValue(value gjson.Result) bool {
@@ -100,10 +100,10 @@ func observeAliasEvent(a *timing.ResultAliases, account *Account, event, header 
 		return
 	}
 	if id := root.Get("response_id"); observedAliasValue(id) {
-		a.ObserveResponse(checkedResultID(account, id.Str))
+		a.ObserveResponse(checkedResultDigest(account, id.Str))
 	}
 	if id := root.Get("item_id"); observedAliasValue(id) && messageAliasEvent(event, root) {
-		a.ObserveMessage(checkedResultID(account, id.Str))
+		a.ObserveMessage(checkedResultDigest(account, id.Str))
 	}
 	if response := root.Get("response"); response.Exists() {
 		if !response.IsObject() || hasDuplicateJSONObjectKeys(response) {
@@ -111,7 +111,7 @@ func observeAliasEvent(a *timing.ResultAliases, account *Account, event, header 
 			return
 		}
 		if id := response.Get("id"); observedAliasValue(id) {
-			a.ObserveResponse(checkedResultID(account, id.Str))
+			a.ObserveResponse(checkedResultDigest(account, id.Str))
 		}
 	}
 	if event == "response.output_item.added" || event == "response.output_item.done" {
@@ -134,7 +134,7 @@ func observeAssistantID(a *timing.ResultAliases, account *Account, item gjson.Re
 	}
 	id := item.Get("id")
 	if final || observedAliasValue(id) {
-		a.ObserveMessage(checkedResultID(account, id.Str))
+		a.ObserveMessage(checkedResultDigest(account, id.Str))
 	}
 	return id.Str != ""
 }
@@ -160,7 +160,7 @@ func observeTerminalAliases(a *timing.ResultAliases, account *Account, event str
 			return
 		}
 		if id := root.Get("response_id"); observedAliasValue(id) {
-			a.ObserveResponse(checkedResultID(account, id.Str))
+			a.ObserveResponse(checkedResultDigest(account, id.Str))
 		}
 	} else if root.Get("response").Exists() || root.Get("type").Exists() {
 		a.Reject()
@@ -180,5 +180,5 @@ func observeTerminalAliases(a *timing.ResultAliases, account *Account, event str
 			return true
 		})
 	}
-	a.Terminal(checkedResultID(account, reply.Get("id").Str), hasMessage, stream)
+	a.Terminal(checkedResultDigest(account, reply.Get("id").Str), hasMessage, stream)
 }

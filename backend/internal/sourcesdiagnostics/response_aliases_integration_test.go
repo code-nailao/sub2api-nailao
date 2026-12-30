@@ -148,14 +148,16 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 				require.Equal(t, 3, forward.Usage.InputTokens)
 				require.Equal(t, 2, forward.Usage.OutputTokens)
 			}
-			require.NotContains(t, r.ResultAliases().PendingResponseID(), opaque)
+			require.NotContains(t, r.ResultAliases().PendingResponseDigest(), opaque)
 			service.ObserveResponsesForward(ctx, r, forward, err)
 			r.Finish(ctx, timing.Final{UserID: 1, APIKeyID: 1, AccountID: 1, StatusCode: c.Writer.Status(), Stream: tc.stream})
 			require.Len(t, h.queue, 1)
 			saved := <-h.queue
-			raw, err := json.Marshal(saved.Attempts)
+			raw, err := json.Marshal(saved.Snapshot)
 			require.NoError(t, err)
-			require.NotContains(t, string(raw), opaque)
+			for _, private := range []string{opaque, responseID, messageID, `"response_id"`, `"message_id"`} {
+				require.NotContains(t, string(raw), private)
+			}
 			billingID := "client:fixture-" + tc.name
 			if tc.response {
 				require.Equal(t, billingID, saved.UsageRequestID)
@@ -164,29 +166,44 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 			require.NoError(t, db.QueryRow(`INSERT INTO usage_logs(user_id,api_key_id,account_id,request_id,model)
  VALUES (1,1,1,$1,'fixture') RETURNING id`, billingID).Scan(&row))
 			require.NoError(t, h.insert(ctx, []sample{saved}))
-			var stored string
-			require.NoError(t, db.QueryRow("SELECT attempts::text FROM sources_timing_samples WHERE client_request_id=$1", "fixture-"+tc.name).Scan(&stored))
-			for _, blocked := range []string{opaque, "resp_wrong_turn", "msg_wrong_turn", "private-", "msg_client_only", "resp_client_only", "resp_client_header", "resp_envelope_only", "msg_header_only", "resp_header_only", "msg_extra", "resp_disagrees", "resp_rejected"} {
+			var stored, storedAttempts string
+			require.NoError(t, db.QueryRow("SELECT row_to_json(s)::text, attempts::text FROM sources_timing_samples s WHERE client_request_id=$1", "fixture-"+tc.name).Scan(&stored, &storedAttempts))
+			for _, blocked := range []string{opaque, responseID, messageID, `"response_id"`, `"message_id"`, "resp_wrong_turn", "msg_wrong_turn", "private-", "msg_client_only", "resp_client_only", "resp_client_header", "resp_envelope_only", "msg_header_only", "resp_header_only", "msg_extra", "resp_disagrees", "resp_rejected"} {
 				require.NotContains(t, stored, blocked)
 			}
 			var attempts []timing.Attempt
-			require.NoError(t, json.Unmarshal([]byte(stored), &attempts))
+			require.NoError(t, json.Unmarshal([]byte(storedAttempts), &attempts))
 			require.Len(t, attempts, saved.AttemptCount)
 			if tc.retry {
 				require.Len(t, attempts, 2)
-				require.Empty(t, attempts[0].ResponseID)
-				require.Empty(t, attempts[0].MessageID)
+				require.Empty(t, attempts[0].ResponseIDDigest)
+				require.Empty(t, attempts[0].MessageIDDigest)
 				require.Equal(t, "earlier-trace", attempts[0].UpstreamRequestID)
 				got, err := h.ResolveUsageLogID(ctx, usagestats.UsageLogFilters{RequestLookup: "earlier-trace"})
 				require.NoError(t, err)
 				require.Equal(t, usagestats.RequestAliases{row: "attempt"}, got)
 			}
+			last := attempts[len(attempts)-1]
 			for _, expected := range []struct {
-				id, kind string
-				present  bool
+				id, kind, storedDigest string
+				present                bool
 			}{
-				{responseID, "response", tc.response}, {messageID, "message", tc.message},
+				{responseID, "response", last.ResponseIDDigest, tc.response}, {messageID, "message", last.MessageIDDigest, tc.message},
 			} {
+				digest := timing.ResultIDDigest(expected.id)
+				require.NotEmpty(t, digest)
+				if expected.present {
+					require.Equal(t, digest, expected.storedDigest)
+					require.Contains(t, string(raw), digest)
+					// A digest copied from storage is not itself a search identifier.
+					got, err := h.ResolveUsageLogID(ctx, usagestats.UsageLogFilters{RequestLookup: digest})
+					require.NoError(t, err)
+					require.Empty(t, got)
+				} else {
+					require.Empty(t, expected.storedDigest)
+					require.NotContains(t, string(raw), digest)
+					require.NotContains(t, stored, digest)
+				}
 				for _, f := range []usagestats.UsageLogFilters{{RequestLookup: expected.id}, {PersonalRequestID: expected.id, UserID: 1}, {PersonalRequestID: expected.id, UserID: 2}} {
 					matches, err := h.ResolveUsageLogID(ctx, f)
 					require.NoError(t, err)
@@ -195,9 +212,6 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 					} else {
 						require.Empty(t, matches)
 					}
-				}
-				if !expected.present {
-					require.NotContains(t, stored, expected.id)
 				}
 			}
 		})

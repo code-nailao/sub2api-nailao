@@ -95,8 +95,8 @@ func TestSourcesDiagnosticAliasRequiresCompletedUpstreamResult(t *testing.T) {
 			ObserveResponsesForward(ctx, r, forward, err)
 			r.Finish(ctx, timing.Final{UserID: 1, APIKeyID: 2, AccountID: 3, StatusCode: 200})
 			require.Len(t, snap.Attempts, 1)
-			require.Equal(t, tc.response, snap.Attempts[0].ResponseID)
-			require.Equal(t, tc.message, snap.Attempts[0].MessageID)
+			require.Equal(t, timing.ResultIDDigest(tc.response), snap.Attempts[0].ResponseIDDigest)
+			require.Equal(t, timing.ResultIDDigest(tc.message), snap.Attempts[0].MessageIDDigest)
 		})
 	}
 }
@@ -106,9 +106,9 @@ func TestSourcesDiagnosticAliasRejectsAccountCredentialEcho(t *testing.T) {
 	for _, name := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
 		account := &Account{ID: 1, Credentials: map[string]any{name: " " + opaque + " "}}
 		for _, id := range []string{opaque, "resp_" + opaque, "msg_" + opaque, "msg_before_" + opaque + "_after"} {
-			require.Empty(t, checkedResultID(account, id))
+			require.Empty(t, checkedResultDigest(account, id))
 		}
-		require.Equal(t, "resp_independent", checkedResultID(account, "resp_independent"))
+		require.Equal(t, timing.ResultIDDigest("resp_independent"), checkedResultDigest(account, "resp_independent"))
 	}
-	require.Empty(t, checkedResultID(nil, "resp_independent"))
+	require.Empty(t, checkedResultDigest(nil, "resp_independent"))
 }

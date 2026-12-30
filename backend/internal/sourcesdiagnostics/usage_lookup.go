@@ -53,13 +53,19 @@ func (h *Handler) ResolveUsageLogID(ctx context.Context, f usagestats.UsageLogFi
 	if p := h.config.Load(); p != nil {
 		r.retention = p.RetentionHours
 	}
+	digest := timing.ResultIDDigest(id)
 	for _, src := range []string{trace, ops} {
-		query := usageSeedQuery(src, personal)
+		probeResult := src == trace && digest != ""
+		query := usageSeedQuery(src, personal, probeResult)
 		hours := historyHours
 		if src == trace {
 			hours = min(hours, r.retention)
 		}
 		args := []any{hours, f.UserID, f.APIKeyID, pq.Array([]string{id}), maxCandidates + 1}
+		if probeResult {
+			// Never include a digest in the ordinary correlation-ID array.
+			args = append(args, digest)
+		}
 		if err := r.scanRecords(ctx, src, query, args, maxCandidates, true, false); err != nil {
 			return nil, err
 		}
@@ -146,20 +152,18 @@ func (g group) usageMatch(row *record) string {
 const usageTerm = "($4::text[])[1]"
 const usageWindow = " WHERE created_at BETWEEN now()-$1*interval '1 hour' AND now()"
 
-// Only a separately recorded final attempt can attest to a message or
-// response ID. Missing, multi-valued or conflicting fields are not evidence.
-// Never infer these from the spelling of a billing ID or inspect a body.
+// Match only a typed digest from the verified final attempt. Neither legacy
+// plaintext fields nor the client-supplied text are used as digest values.
 const finalResultMatch = `CASE
- WHEN result->'message_id'=to_jsonb(($4::text[])[1])
-      AND result->'response_id' IS DISTINCT FROM result->'message_id' THEN 'message'
- WHEN result->'response_id'=to_jsonb(($4::text[])[1])
-      AND result->'message_id' IS DISTINCT FROM result->'response_id' THEN 'response'
+ WHEN result->'message_id_digest'=to_jsonb($6::text)
+      AND result->>'message_id_digest' ~ '^m1[$][0-9a-f]{64}$' THEN 'message'
+ WHEN result->'response_id_digest'=to_jsonb($6::text) THEN 'response'
  END`
 
 // Top-level IDs use the existing GIN and equality indexes. The unindexed
 // JSON probes use the same small, recent windows as the connection reader.
 // Limit by time order *before* inspecting JSON, never filter events over history.
-func usageSeedQuery(src string, personal bool) string {
+func usageSeedQuery(src string, personal, probeResult bool) string {
 	fields := usageIdentity[src]
 	direct := "request_id=" + usageTerm + " OR client_request_id=" + usageTerm
 	match := "CASE WHEN client_request_id=" + usageTerm + " THEN 'client' WHEN request_id=" + usageTerm + " THEN 'gateway'"
@@ -174,12 +178,15 @@ func usageSeedQuery(src string, personal bool) string {
 	window := " FROM " + tables[src] + usageWindow
 	project := "SELECT " + fields + ", " + billing + " AS billing_id, "
 	hits := project + match + " END AS match" + window + " AND (" + direct + ")"
-	if src == trace {
+	if src == trace && probeResult {
 		hits += " UNION ALL " + project + finalResultMatch +
-			" FROM (SELECT " + fields + ", attempt_count, attempts" + window +
+			" FROM (SELECT " + fields + ", attempt_count, attempts, status_code, outcome" + window +
 			` ORDER BY created_at DESC,id DESC LIMIT 256) recent
  CROSS JOIN LATERAL (SELECT attempts->-1 AS result) final
  WHERE NULLIF(usage_request_id,'') IS NOT NULL AND attempt_count>0
+   AND status_code BETWEEN 200 AND 299 AND outcome='completed'
+   AND result->>'outcome'='completed' AND result->>'status_code' ~ '^2[0-9]{2}$'
+   AND result->>'response_id_digest' ~ '^r1[$][0-9a-f]{64}$'
    AND result->'index'=to_jsonb(attempt_count)
    AND result->'account_id'=to_jsonb(account_id)
    AND NOT (attempts - (-1)) @> jsonb_build_array(jsonb_build_object('index',attempt_count))`

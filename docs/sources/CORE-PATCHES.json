@@ -16858,10 +16858,11 @@
       "path": "backend/internal/service/sources_responses_timing.go",
       "features": [
         "request_diagnostics",
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "624fe9f98d50b5af70df18dbc4b2ffa6244867773a8b4dbd1bdf0030b049ebea",
-      "reason": "Observes semantic events independently of TTFT mode, uses the same clock for simultaneous milestones and separates pending tool items from useful output. Binds result evidence to the authenticated HTTP response owner, checks the parsed forward result and shares terminal observations across JSON and SSE. Keeps credential comparison and validation of the forward result inside the gateway, passing only checked identifiers to diagnostic state."
+      "sha256": "48331e12026942aa4a42b1c8a1d1b9773ab435231cd0cfcb12952a4fdba315b1",
+      "reason": "Observes semantic events independently of TTFT and separates pending tools from useful output. Binds evidence to the authenticated HTTP owner, compares the parsed forward result by digest and shares terminal observations across JSON and SSE."
     },
     {
       "path": "backend/internal/service/sources_responses_timing_test.go",
@@ -16877,10 +16878,11 @@
       "features": [
         "request_diagnostics",
         "admin_usage_diagnostic_lookup",
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "ff4a8b718c464450d9c2eb3f61b355befce5502c7f3a980b47441932cd0d113d",
-      "reason": "Records semantic and effective output independently and keeps forward and individual attempt start offsets. Exposes existing safe identifier expressions for equivalent grouping at query time. Resets provisional result IDs on each forwarding or transport attempt and attaches confirmed aliases only to the final snapshot."
+      "sha256": "4e71f71f5e2a4557a7ffc736c7ed1171da9487db7b61aad92c1ba2c46099f6ff",
+      "reason": "Records semantic, effective output and attempt offsets. Shares identifier validation, clears provisional evidence on every retry and excludes echoed result identifiers from diagnostic correlation fields before publishing the final snapshot."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/recorder_test.go",
@@ -16894,10 +16896,11 @@
       "path": "backend/internal/sourcesdiagnostics/timing/snapshot.go",
       "features": [
         "request_diagnostics",
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "a67e14570ba53af305ad94d225f7c3f10a9496e15f37ee0d3f201820cd102ced",
-      "reason": "Defines optional semantic timing and monotonic attempt offsets with explicit timing origins. Adds optional response_id and message_id fields solely to the existing nested diagnostic attempt representation."
+      "sha256": "98bd1ab9987568bc3205969ec5b5c31e6ff9f34cfd0a7d1452a67154ad6adf2a",
+      "reason": "Defines semantic timing and monotonic offsets with explicit origins. Only optional response_id_digest and message_id_digest fields carry result evidence on the final diagnostic attempt."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/transport.go",
@@ -16948,10 +16951,11 @@
       "path": "backend/internal/sourcesdiagnostics/store.go",
       "features": [
         "request_diagnostics",
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "41781d3851cf79006f36a468da488b871731f3ff9ca080d7add3d41198dbf540",
-      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and aggregate drop accounting. Rechecks diagnostic alias safety and attempt ownership before dropping the user ID and serializing the existing attempt array."
+      "sha256": "a87cb2d3752cb88382bf9796c4ad86cfd2afd5ee6484591f2846ab06de2e73b7",
+      "reason": "Drains a nonblocking queue into bounded transactional batches with shared admission, per-pool slot reuse and drop accounting. Rechecks alias digests, attempt ownership and echoed result IDs before dropping user identity and writing samples."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/sampling_test.go",
@@ -18789,19 +18793,21 @@
       "path": "backend/internal/sourcesdiagnostics/usage_lookup.go",
       "features": [
         "admin_usage_diagnostic_lookup",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "diagnostic_result_digests"
       ],
-      "reason": "Resolves retained client, gateway and result IDs plus bounded attempt evidence to independently verified usage rows. Enforces owner, key, final account, retention, duplicate and conflict checks. Recheck account ambiguity after scoped expansion.",
-      "sha256": "e210320c32547c6896550b0168e9b702047e747773d3a4abe265317a18aea038"
+      "reason": "Resolves client, gateway, retry and typed result evidence under owner, key, account, retention and conflict checks. Probes only valid typed digests on completed final attempts and skips the result window for other searches.",
+      "sha256": "f26a8b337dfc9f58e1c896947f7f8a2c97d9a3dff108d4652ab4a666023e3af8"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/usage_lookup_integration_test.go",
       "features": [
         "admin_usage_diagnostic_lookup",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "diagnostic_result_digests"
       ],
-      "reason": "Rejects ambiguous, expired, mismatched or missing billing references during reverse lookup. Checks conflict rejection, same-ID key and owner isolation, retry and result evidence, expiration, overflow and indexed probe bounds on synthetic PostgreSQL fixtures. Reject aliases with competing final accounts even across gateway values.",
-      "sha256": "8be961d4a6ce28412ec5d6d16187d16c8748db0bde6907a9056ef3c48a15bc64"
+      "reason": "Verifies bounded indexed probes, ownership, competing accounts, retries and expiration. Exercises exact typed digest matching and rejects plaintext fixtures, pasted digests, wrong types, incomplete results and unauthorized lookups.",
+      "sha256": "038cfc62c0664b5f8d7793512de2040eee931a0dabc855dde986d121673d5015"
     },
     {
       "path": "frontend/src/api/admin/usage.ts",
@@ -21867,42 +21873,47 @@
     {
       "path": "backend/internal/service/sources_response_aliases.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "1b67d7642fef8d55ac3d1666fd4b1ba44869bd4ee132502928e097aa66edef90",
-      "reason": "Checks original HTTP Responses metadata, terminal identity and a single assistant message from current output. Rejects ambiguous, incomplete and rewritten evidence without retaining content. Rejects credential echoes before handing scalar IDs to the recorder. Compares response identifiers across incremental events and checks message references separately from tool and reasoning items."
+      "sha256": "cdf9446c4b2f96fab3760317cc496b5311904975d39393cb951aecd8a8212f34",
+      "reason": "Checks bounded upstream completion, message scope and incremental SSE references. Rejects credential echoes, conflicts, incomplete and rewritten evidence before passing only typed result digests to the recorder."
     },
     {
       "path": "backend/internal/service/sources_response_aliases_test.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "6d6d518af15c9aeae059f9b54f1715105a286c5fb7bacc4d9d6e0a1e5efa1444",
-      "reason": "Tests bounded terminal parsing, duplicate and forged IDs, conflicting frames, prewarm, failed forwarding and detached scalar aliases. Exercises opaque credential echoes, escaped ID fields, missing and conflicting incremental IDs and independent non-message items."
+      "sha256": "f7664189394a49ed5d8d4c4abe9bd2a72b865d862e44d7ce0549599b9efcd84f",
+      "reason": "Exercises typed digest capture, credential echoes, missing and conflicting SSE IDs, prewarm, failed forwarding, invalid terminals and independent tool and reasoning items."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/response_aliases_integration_test.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "ac479bd6ff5a3361ce71697d883f8258d404aa6dd571886979e41ea191322ae1",
-      "reason": "Drives a scripted gateway transport through normal, passthrough, buffered and retried requests, real PostgreSQL sampling and owner-scoped historical usage lookup. Checks that wrapped credentials and contradictory SSE references cannot be recovered from queued attempts, stored samples or usage lookups, while preserving unrelated valid aliases."
+      "sha256": "d89f97d6a048b6d52124be002319af5d9f47d9dee3127a14e84e133534dbc9f3",
+      "reason": "Runs scripted gateway responses through sampling, real PostgreSQL and authorized lookup. Verifies that serialized snapshots and whole stored rows omit plaintext IDs and that rejected, forged, conflicting or truncated results leave no matching digest."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/result_aliases.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "806c95feb2b219d894b70c14722467e13721ebc531319a8159fbe95d4a319c4b",
-      "reason": "Tracks detached scalar response and message evidence within one authenticated attempt and rejects unsafe, conflicting or unconfirmed results. Exposes only an already validated pending ID for comparison in the gateway and confirms it without receiving the raw forward result."
+      "sha256": "4dd08578a4a9c016d4aefaaa1af4aac5875443b3e0ada2b4bdf5ac4e32bae818",
+      "reason": "Derives versioned, type-separated SHA-256 match digests for valid wire IDs and tracks only those digests in an authenticated attempt. Requires a consistent, complete, confirmed final result before publishing."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/result_aliases_test.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "diagnostic_result_digests"
       ],
-      "sha256": "f9b6f15948be5518db942724a94829c2f68f4e57866b2695903e57a44e7f8a18",
-      "reason": "Verifies user, key and final account consistency, transport retries, cancellation, bounded attempt rollover and storage redaction. Covers gateway-side confirmation of the checked ID and rejection of a different result."
+      "sha256": "9ab9f4053da817697922d9fe0ceee0c53a646b76e8b0d6d0bfb49dfc220211b7",
+      "reason": "Checks scope, retries, cancellation and attempt rollover. Verifies that snapshots contain only typed digests, reject unsafe values and cannot reintroduce result IDs through correlation fields."
     }
   ],
   "scope": [

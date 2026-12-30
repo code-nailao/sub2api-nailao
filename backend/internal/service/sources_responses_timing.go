@@ -30,7 +30,7 @@ func ObserveResponsesForward(ctx context.Context, r *timing.Recorder, result *Op
 	output := result.Usage.OutputTokens > 0 || result.Usage.ImageOutputTokens > 0 || result.ImageCount > 0 || result.SearchCount > 0
 	if err == nil && !result.OpenAIWSMode && result.UpstreamRejection == nil && !result.ClientDisconnect {
 		aliases := r.ResultAliases()
-		if id := aliases.PendingResponseID(); id != "" && id == result.ResponseID {
+		if digest := aliases.PendingResponseDigest(); digest != "" && digest == timing.ResultIDDigest(result.ResponseID) {
 			aliases.Confirm()
 		}
 	}

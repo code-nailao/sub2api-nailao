@@ -267,4 +267,13 @@ func SafeID(id string) string {
 	return id
 }
 
-func identifier(id string) string { return strings.Clone(SafeID(id)) }
+// A peer can echo a result ID in a correlation header, including in a
+// namespaced billing key. Never reintroduce its plaintext through that path.
+func SafeCorrelationID(id string) string {
+	if SafeID(id) == "" || strings.Contains(id, "resp_") || strings.Contains(id, "msg_") {
+		return ""
+	}
+	return id
+}
+
+func identifier(id string) string { return strings.Clone(SafeCorrelationID(id)) }
