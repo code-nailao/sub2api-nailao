@@ -35,8 +35,9 @@ func probeReceiptDigest(a *Account, headers http.Header, authToken string) []byt
 		return nil
 	}
 	for _, ch := range id {
-		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
-			ch == '.' || ch == '_' || ch == ':' || ch == '-') {
+		allowed := ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+			ch == '.' || ch == '_' || ch == ':' || ch == '-'
+		if !allowed {
 			return nil
 		}
 	}
