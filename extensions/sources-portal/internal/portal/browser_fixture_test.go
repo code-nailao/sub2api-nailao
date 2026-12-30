@@ -201,10 +201,7 @@ func TestBrowserFixture(t *testing.T) {
 					b, _ := json.Marshal(map[string]any{"id": id, "name": key.Name})
 					return reply(200, `{"code":0,"data":`+string(b)+`}`), nil
 				}
-				key.Group = &struct {
-					Name     string `json:"name"`
-					Platform string `json:"platform"`
-				}{Name: "图片分组", Platform: platforms[key.GroupID]}
+				key.Group = &studioKeyGroup{Name: "图片分组", Platform: platforms[key.GroupID]}
 				b, _ := json.Marshal(key)
 				return reply(200, `{"code":0,"data":`+string(b)+`}`), nil
 			}

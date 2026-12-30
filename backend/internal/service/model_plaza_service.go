@@ -118,6 +118,12 @@ func NewModelPlazaService(
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
 func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error) {
+	return s.ListGroupCandidates(ctx, nil)
+}
+
+// ListGroupCandidates omits channel pricing for dedicated groups. The handler
+// resolves their separate catalogs only after checking viewer access.
+func (s *ModelPlazaService) ListGroupCandidates(ctx context.Context, modelHub *ModelHub) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -134,6 +140,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	byGroup := make(map[int64]*PlazaGroup, len(groups))
 	groupEnt := make(map[int64]*Group, len(groups))
 	order := make([]int64, 0, len(groups))
+	dedicated := make(map[int64]bool)
 	for i := range groups {
 		g := &groups[i]
 		byGroup[g.ID] = &PlazaGroup{
@@ -156,7 +163,11 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			VideoRateIndependent:            g.VideoRateIndependent,
 			VideoRateMultiplier:             g.VideoRateMultiplier,
 			LongContextPricingEnabled:       g.LongContextPricingEnabled,
-			ToolPricing:                     ConfiguredDeepSeekToolPricing(g),
+		}
+		if _, bound := modelHub.Binding(g.ID); bound {
+			dedicated[g.ID] = true
+		} else {
+			byGroup[g.ID].ToolPricing = ConfiguredDeepSeekToolPricing(g)
 		}
 		groupEnt[g.ID] = g
 		order = append(order, g.ID)
@@ -179,7 +190,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
-			if !ok {
+			if !ok || dedicated[gid] {
 				continue
 			}
 			catalog := displayCatalog(ch, groupEnt[gid])
@@ -215,7 +226,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
-		if len(pg.Models) == 0 && len(pg.ToolPricing) == 0 {
+		if !dedicated[gid] && len(pg.Models) == 0 && len(pg.ToolPricing) == 0 {
 			continue
 		}
 		sort.SliceStable(pg.Models, func(i, j int) bool {

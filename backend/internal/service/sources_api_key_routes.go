@@ -102,6 +102,9 @@ func (s *APIKeyService) bindAPIKeyGroups(ctx context.Context, key *APIKey, user 
 		if !IsGroupContextValid(group) || group.ID != *primary || !group.IsActive() || !s.canUserBindGroup(ctx, user, group) {
 			return ErrGroupNotAllowed
 		}
+		if isHubGroup(group.ID) && (!hubPersonalOwner(user) || key.IsTeamKey()) {
+			return ErrGroupNotAllowed
+		}
 	}
 	key.GroupID = cloneGroupValuePointer(primary)
 	key.Group = group
@@ -157,7 +160,7 @@ func (s *APIKeyService) SmartToolPrimary(ctx context.Context, key *APIKey) (*API
 			continue
 		}
 		price := group.smartRoutePrice
-		if !IsGroupContextValid(group) || !group.IsActive() || group.SubscriptionType != SubscriptionTypeStandard ||
+		if !IsGroupContextValid(group) || isHubGroup(group.ID) || !group.IsActive() || group.SubscriptionType != SubscriptionTypeStandard ||
 			price == nil || price.userID != current.UserID || price.groupID != group.ID {
 			return nil, ErrGroupNotAllowed
 		}
@@ -246,7 +249,7 @@ func (s *APIKeyService) authorizedRouteGroups(ctx context.Context, user *User, i
 	ordered := make([]*Group, 0, len(ids))
 	for _, id := range ids {
 		g := byID[id]
-		if IsGroupContextValid(g) && g.IsActive() && g.SubscriptionType == SubscriptionTypeStandard &&
+		if !isHubGroup(id) && IsGroupContextValid(g) && g.IsActive() && g.SubscriptionType == SubscriptionTypeStandard &&
 			user.CanBindGroup(id, g.IsExclusive) {
 			ordered = append(ordered, g)
 		}

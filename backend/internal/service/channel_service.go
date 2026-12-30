@@ -1128,6 +1128,9 @@ func (s *ChannelService) checkGroupConflicts(ctx context.Context, channelID int6
 	if len(groupIDs) == 0 {
 		return nil
 	}
+	if err := rejectHubGroups(groupIDs); err != nil {
+		return err
+	}
 	conflicting, err := s.repo.GetGroupsInOtherChannels(ctx, channelID, groupIDs)
 	if err != nil {
 		return fmt.Errorf("check group conflicts: %w", err)

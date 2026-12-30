@@ -44,6 +44,34 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    hub: {
+      capability: '能力',
+      category: '其他',
+      hint: '按实际费用 × 生效倍率扣除余额。单次预估上限已含倍率，最终扣费以用量记录为准。',
+      usage: '能力与计量依据',
+      estimate: '单次预估上限（余额）',
+      metered: '按实际用量',
+      capabilities: {
+        image: '图片',
+        video: '视频',
+        decisions: '决策',
+        embeddings: '向量',
+        rerank: '重排',
+        speech: '语音合成',
+        transcription: '语音转写',
+        text: '文本',
+      },
+      units: {
+        token: 'Token',
+        image: '图片用量',
+        image_token: '图片 Token',
+        audio: '音频用量',
+        search_unit: '搜索单元',
+        video_second: '视频秒数',
+        video_token: '视频 Token',
+        megapixel_second: '百万像素秒',
+      },
+    },
     referenceEditor: {
       title: "官方参考价",
       hint: "按每百万 Token 填写，仅改变参考展示，不影响收费。留空表示该项未提供；删除整行恢复系统参考价。",

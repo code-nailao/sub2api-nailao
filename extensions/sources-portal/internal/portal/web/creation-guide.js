@@ -4,7 +4,7 @@ const validID = id => Number.isSafeInteger(id) && id > 0;
 const storageKey = (user, surface) => `sources:creation:${user}:${surface}`;
 
 export function parseConnection(id) {
-  const parts = typeof id === "string" && /^(?:(video|text)-)?group-([1-9]\d*)(?:-key-([1-9]\d*))?$/.exec(id);
+  const parts = typeof id === "string" && /^(?:(video|audio|text)-)?group-([1-9]\d*)(?:-key-([1-9]\d*))?$/.exec(id);
   if (!parts || !validID(+parts[2]) || (parts[3] && !validID(+parts[3])) || (parts[1] && !parts[3])) return null;
   return { group_id: +parts[2], ...(parts[1] ? { media_type: parts[1] } : {}), ...(parts[3] ? { key_id: +parts[3] } : {}) };
 }
@@ -31,13 +31,28 @@ function isRecommended(group) {
   return group.recommended === true && !group.custom && !group.create_blocked;
 }
 
+// A bound group only uses the published model IDs for this Canvas purpose.
+// In particular, its underlying platform does not grant Responses or Studio.
+function publishedGroups(data, surface, media) {
+  const groups = media ? data[media + "_groups"] || [] : data.groups;
+  const capability = { canvas: "image", "canvas-video": "video", "canvas-audio": "speech" }[surface];
+  return groups.flatMap(group => {
+    if (!group.model_hub) return media === "audio" ? [] : [group];
+    if (!capability || !Array.isArray(group.model_hub.models) || !Array.isArray(group.models)) return [];
+    const ids = new Set(group.models);
+    const models = group.model_hub.models.filter(model => model?.id && ids.has(model.id) && model.capability === capability &&
+      model.enabled === true && model.verified === true && model.available === true);
+    return models.length ? [{ ...group, models: models.map(model => model.id), model_hub: { ...group.model_hub, models } }] : [];
+  });
+}
+
 export function choices(data, surface) {
-  const media = surface === "canvas-video" ? "video" : surface === "canvas-text" ? "text" : null;
+  const media = { "canvas-video": "video", "canvas-audio": "audio", "canvas-text": "text" }[surface];
   const saved = previous(data.user_id, surface);
   const recent = saved || (!media && previous(data.user_id, surface === "studio" ? "canvas" : "studio"));
   let legacyGroup;
   try { legacyGroup = Number(localStorage.getItem(`sources:studio:last-group:${data.user_id}`)); } catch { /* optional */ }
-  const groups = (media ? data[media + "_groups"] || [] : data.groups).map(group => ({
+  const groups = publishedGroups(data, surface, media).map(group => ({
     ...group, recommended: isRecommended(group),
     keys: [...group.keys].sort((a, b) => Number(b.id === group.bound_key_id) - Number(a.id === group.bound_key_id)
       || (Date.parse(b.last_used_at) || 0) - (Date.parse(a.last_used_at) || 0)),
@@ -72,8 +87,8 @@ function connectionBody(group, keyID) {
   return { group_id: group.id, ...(keyID ? { key_id: keyID } : { create_key: true }) };
 }
 
-// Keep these categories aligned with Main's keyGroupProviders.ts. Only the
-// configured platform determines membership, never the name or model aliases.
+// Match Main's keyGroupProviders.ts. Hub groups belong to Other regardless
+// of transport. Other groups follow the platform, never a name or alias.
 const categories = [
   { id: "all", name: "全部" },
   { id: "anthropic", name: "Anthropic", marks: ["anthropic"] },
@@ -108,9 +123,28 @@ export function platformMark(platform) {
   return mark;
 }
 
+// This shell is served without a build step. Match Main's safeHubIcon
+// allowlist and keep the sprite fallback for missing or broken marks.
+export function groupMark(group) {
+  if (!group.model_hub) return platformMark(group.platform);
+  const mark = platformMark("generic");
+  mark.title = "聚合模型";
+  const icon = group.model_hub.icon;
+  if (typeof icon === "string" && /^\/ops-assets\/[A-Za-z0-9_-]+\.(?:svg|png)$/.test(icon)) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.referrerPolicy = "no-referrer";
+    const fallback = mark.firstChild;
+    image.onerror = () => mark.replaceChildren(fallback);
+    image.src = icon;
+    mark.replaceChildren(image);
+  }
+  return mark;
+}
+
 function setGroupName(row, group, showKeyBadge = false) {
   const name = row.querySelector(".guide-name b");
-  const mark = platformMark(group.platform);
+  const mark = groupMark(group);
   if (group.custom && !group.platform) mark.title = "自定义连接";
   name.append(mark, group.name);
   function badge(text, className = "") {
@@ -127,12 +161,32 @@ function setGroupName(row, group, showKeyBadge = false) {
   }
 }
 
-// All three lists share one draft, but a group has a separate Key per use.
+function hubLimits(models) {
+  const details = document.createElement("details");
+  details.className = "guide-hub-limits";
+  const summary = document.createElement("summary");
+  summary.textContent = models.length + " 个模型 · 查看单次费用上限";
+  details.append(summary);
+  const decimal = value => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value);
+  for (const model of models) {
+    const line = document.createElement("div");
+    const label = document.createElement("span");
+    label.textContent = model.name && model.name !== model.id ? model.name + " · " + model.id : model.id;
+    const amount = document.createElement("span");
+    amount.textContent = decimal(model.max_credits) ? model.max_credits + " 余额单位" :
+      decimal(model.max_cost) ? model.max_cost + " 美元（1×，结算时另计分组倍率）" : "上限暂不可用";
+    line.append(label, amount);
+    details.append(line);
+  }
+  return details;
+}
+
+// All lists share one draft, but a group has a separate Key per use.
 // Only the confirm action sends the draft to the trusted host.
 function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType, selectedChoices, reason, preferredId, switching }, draft) {
   const find = selector => dialog.querySelector(selector);
   const action = name => find('[data-action="' + name + '"]');
-  const labels = { image: "生图", video: "视频", text: "文本" };
+  const labels = { image: "生图", video: "视频", audio: "音频", text: "文本" };
   let kind = draft.kind || mediaType;
   const tabs = [...dialog.querySelectorAll("[data-media]")];
   const list = find(".guide-options"), next = find(".guide-go"), note = find(".guide-note");
@@ -184,6 +238,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
   dialog.classList.add("guide-dual");
   dialog.style.setProperty("--guide-rows", String(Math.min(8, Math.max(3, ...Object.values(catalogs).map(item => item.groups.length)))));
   find(".guide-media").hidden = false;
+  find('[data-media="audio"]').hidden = !catalogs.audio.groups.length && kind !== "audio" && !missing.includes("audio");
   action("admin").textContent = "生图分组设置";
   find("#guide-title").textContent = switching ? "管理画布分组" : "选择画布分组";
   find(".guide-intro").textContent = "可多选，每个节点单独选择模型和分组。";
@@ -273,6 +328,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     } else {
       field.textContent = "需创建密钥";
     }
+    if (group.model_hub) row.append(hubLimits(group.model_hub.models));
     list.append(row);
     return row;
   }
@@ -336,6 +392,7 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     if (!visible) empty.textContent = entries.length ? "没有匹配的分组，请换个关键词或类别。" :
       kind === "text" ? data.text_groups_unavailable ? "暂时读不到主站的文本模型，请刷新列表。" :
         data.can_manage ? "暂无可用的文本分组，请检查「文本可见范围」和主站分组权限。" : "暂无可用的文本分组，请联系管理员开通。" :
+      kind === "audio" ? data.can_manage ? "暂无语音合成分组，请在主站上架语音合成模型。" : "暂无可用的语音合成分组，请联系管理员开通。" :
       kind === "video" ? data.can_manage ? "暂无视频分组。请在「视频分组设置」中选择分组和模型。" : "暂无可用的视频分组，请联系管理员开通。" :
       data.custom?.enabled ? "暂无生图分组，可以使用自定义连接。" : "暂无可用的生图分组，请联系管理员开通。";
   }
@@ -349,16 +406,19 @@ function mountCanvasChoices(dialog, actions, close, data, catalogs, { mediaType,
     action("text-admin").hidden = kind !== "text" || !data.can_manage;
     const warning = missing.includes(kind) || stale ? "上次的分组或密钥已不可用，请重新选择。" :
       kind === "image" && data.custom?.enabled && data.custom.configured && !data.custom.usable ? "自定义连接已不可用，请重新设置。" : "";
-    note.textContent = (kind === mediaType && reason) || warning;
+    const review = groups.some(group => group.model_hub) ? "提交内容未通过审核时，聚合模型会生成失败。若结果待核验，请勿重复提交。" : "";
+    note.textContent = (kind === mediaType && reason) || warning || review;
     note.hidden = !note.textContent;
     suggest();
     entries = groups.map(group => ({
       row: add(group),
-      category: groupCategory(group.platform), id: slot(kind, group.id),
-      text: [group.name, group.description, platformLabels.get(group.platform), ...(group.models || [])].join(" ").toLowerCase(),
+      category: group.model_hub ? "other" : groupCategory(group.platform), id: slot(kind, group.id),
+      text: [group.name, group.description, group.model_hub ? "聚合模型" : platformLabels.get(group.platform),
+        ...(group.models || []), ...(group.model_hub?.models.map(model => model.name) || [])].join(" ").toLowerCase(),
     }));
     list.append(empty);
-    search.hidden = !Object.values(catalogs).some(item => item.groups.length >= 5);
+    search.hidden = !Object.values(catalogs).some(item => item.groups.length >= 5 ||
+      item.groups.some(group => group.model_hub?.models.length >= 5));
     search.value = refresh && !search.hidden ? draft.query || "" : "";
     renderCategories();
     applyCategory(refresh && !providers.hidden && entries.some(row => row.category === draft.category) ? draft.category : "all");
@@ -431,7 +491,7 @@ export function creationGuide(surface, actions) {
     dialog.showModal();
   }
   window.addEventListener("sources:locked", close);
-  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, textOptions, selectedChoices = [] } = {}) {
+  function show(data, options, { reason = "", switching = false, preferredId, standaloneUrl, mediaType = "image", videoOptions, audioOptions, textOptions, selectedChoices = [] } = {}) {
     clearTimeout(waitTimer);
     const reuse = dialog?.open && !dialog.hasAttribute("data-closing");
     if (!reuse) {
@@ -468,6 +528,7 @@ export function creationGuide(surface, actions) {
           <div class="guide-tabs" role="group" aria-label="创作类型">
             <button type="button" data-media="image">生图<span></span></button>
             <button type="button" data-media="video">视频<span></span></button>
+            <button type="button" data-media="audio" hidden>音频<span></span></button>
             <button type="button" data-media="text">文本<span></span></button>
           </div>
           <input type="search" class="guide-search" aria-label="搜索分组或模型" placeholder="搜索分组或模型" hidden>
@@ -544,7 +605,7 @@ export function creationGuide(surface, actions) {
     };
     if (canvas) {
       mountCanvasChoices(dialog, actions, close, data,
-        { image: options, video: videoOptions || { groups: [] }, text: textOptions || { groups: [] } },
+        { image: options, video: videoOptions || { groups: [] }, audio: audioOptions || { groups: [] }, text: textOptions || { groups: [] } },
         { mediaType, selectedChoices, reason, preferredId, switching }, draft);
     } else {
       const groups = options.groups;

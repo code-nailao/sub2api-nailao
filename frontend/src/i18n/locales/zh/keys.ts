@@ -88,6 +88,12 @@ export default {
       domestic: '国产模型',
       other: '其他'
     },
+    modelHub: {
+      providerHint: '可选聚合模型分组。创建后点击「使用密钥」查看模型和接口。',
+      hint: '本站密钥仅用于本站 API，调用费用从账户余额扣除。聚合模型分组不支持智能路由。',
+      catalog: '从列表复制密钥，替换下方的 YOUR_API_KEY，即可查询本组可用模型。',
+      video: '提交视频任务时请为每个新任务设置唯一的 Idempotency-Key。提交结果不明时，用原值查询任务，避免重复扣费。'
+    },
     providerHints: {
       anthropic: '选择 Anthropic / Claude 的可用分组',
       openai: '选择 OpenAI / GPT 的可用分组',

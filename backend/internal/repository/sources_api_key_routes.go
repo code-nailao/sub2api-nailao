@@ -259,6 +259,10 @@ func detachAPIKeyGroupRoutes(ctx context.Context, client *dbent.Client, groupID 
 		if _, err := client.ExecContext(ctx, "SELECT k.id"+targets+" ORDER BY k.id FOR UPDATE", groupID, userID); err != nil {
 			return err
 		}
+		if err := requireNoPendingHubTasks(ctx, client, "SELECT EXISTS (SELECT 1"+targets+
+			" AND EXISTS (SELECT 1 FROM sources_model_hub_tasks t WHERE t.user_id=k.user_id AND t.api_key_id=k.id AND "+hubPending+"))", groupID, userID); err != nil {
+			return err
+		}
 		if _, err := client.ExecContext(ctx, "SELECT enqueue_auth_cache_invalidation(k.key)"+targets+" AND k.group_id <> $1", groupID, userID); err != nil {
 			return err
 		}

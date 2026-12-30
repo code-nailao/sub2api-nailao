@@ -88,6 +88,12 @@ export default {
       domestic: 'Chinese AI',
       other: 'Other'
     },
+    modelHub: {
+      providerHint: 'Model hub groups are available here. After creating a key, choose “Use Key” to see models and endpoints.',
+      hint: 'Use this site key only with this site’s API. Requests use your account balance. Model hub groups do not support smart routing.',
+      catalog: 'To list available models, replace YOUR_API_KEY with the key copied from your key list.',
+      video: 'Set a unique Idempotency-Key for each new video task. If the submission result is unknown, look it up using the original value to avoid duplicate charges.'
+    },
     providerHints: {
       anthropic: 'Choose an available Anthropic / Claude group',
       openai: 'Choose an available OpenAI / GPT group',

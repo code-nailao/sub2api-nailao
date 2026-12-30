@@ -93,9 +93,11 @@ async function displayEditor({ conflict = false, manual = false, mode = "display
     this.setExport('authorizedJSON', async (path, options) => {
       if (options.method === 'PUT') {
         writes.push({ path, body: plain(options.body) });
+        if (mode === 'image') return { ok: true, data: { revision: 4, writable: true, groups: extra } };
         return conflict ? { ok: false, data: { error: 'source_changed_refresh_page' } } : { ok: true };
       }
-      assert.equal(path, mode === 'video' ? '/api/studio/admin/registry' : '/api/studio/admin/registry?display=1');
+      assert.equal(path, ['image', 'video'].includes(mode) ? '/api/studio/admin/registry' : '/api/studio/admin/registry?display=1');
+      if (mode === 'image') return { ok: true, data: { revision: 3, writable: true, groups: extra } };
       return { ok: true, data: { revision: 3, writable: true, recommendations, text_visibility: visibility, text_groups_unavailable: unavailable, display_order: manual ? [20, 10] : [],
         video_candidates: ['video-a', 'video-b'], groups: [
           ...extra,
@@ -386,4 +388,37 @@ test('all, empty inclusion and unavailable text catalogs have distinct outcomes'
   await offline.submit();
   assert.deepEqual(offline.writes[0].body, { revision: 3, recommendations: { image: [10] } });
   offline.window.close();
+});
+
+test('Hub groups support audio recommendations and shared sorting without changing either legacy registry', async () => {
+  const hub = { name: 'Hub', group_id: 90, model_hub: {}, source: 'model_hub', locked: true, enabled: true,
+    blockers: [], video_eligible: true, video_models: ['clip'], audio_eligible: true, audio_models: ['voice'] };
+  const audio = { ...hub, name: 'Speech', group_id: 91, enabled: false, video_eligible: false, video_models: [] };
+  const editor = await displayEditor({ mediaType: 'audio', surface: 'canvas', extra: [hub, audio] });
+  const { get, window } = editor;
+  assert.equal(get('[data-kind=audio]').getAttribute('aria-pressed'), 'true');
+  get('[aria-label="推荐 Hub"]').click();
+  get('.display-tab:last-child').click();
+  const captions = [...window.document.querySelectorAll('.display-row-heading')].map(row => row.textContent);
+  assert.match(captions[0], /生图、视频、音频/);
+  assert.match(captions[1], /仅音频/);
+  await editor.submit();
+  assert.deepEqual(editor.writes[0].body, { revision: 3, recommendations: { audio: [90] } });
+  window.close();
+
+  const image = await displayEditor({ mode: 'image', extra: [hub,
+    { name: 'Ordinary', group_id: 92, source: 'managed', models: ['still'], enabled: true, blockers: [] }] });
+  assert.equal(image.window.document.querySelectorAll('.portal-row').length, 1);
+  assert.equal(image.get('.portal-row-name').textContent, 'Ordinary');
+  await image.submit();
+  assert.equal(image.saved, true);
+  assert.deepEqual(image.writes[0].body.groups, [{ group_id: 92, enabled: true, models: ['still'] }]);
+  image.window.close();
+
+  const legacy = await displayEditor({ mode: 'video', extra: [hub, ...videoRows] });
+  assert.equal(legacy.get('[aria-label="Hub"]'), null);
+  legacy.get('[aria-label="Video only"] button').click();
+  await legacy.submit();
+  assert.deepEqual(legacy.writes[0].body.groups, [{ group_id: 60, models: ['video-b'] }]);
+  legacy.window.close();
 });

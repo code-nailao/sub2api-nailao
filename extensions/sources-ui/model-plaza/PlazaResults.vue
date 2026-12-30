@@ -7,8 +7,9 @@
       :class="platformBorderStrongClass(section.platform)"
     >
       <header class="flex flex-wrap items-center gap-2 border-b border-default px-4 py-3 md:px-5">
+        <ModelHubIcon v-if="section.platform === HUB_SEGMENT" class="size-4" />
         <PlazaPlatformIcon
-          v-if="section.platform !== CN_SEGMENT"
+          v-else-if="section.platform !== CN_SEGMENT"
           :platform="section.platform"
           class="!h-3.5 !w-3.5"
         />
@@ -28,8 +29,15 @@
           {{ section.note }}
         </span>
       </header>
+      <PlazaHubModels
+        v-if="section.platform === HUB_SEGMENT"
+        :rows="section.rows"
+        :translate="t"
+        @select-group="$emit('select-group', $event)"
+        @copy-model="$emit('copy-model', $event)"
+      />
       <PlazaModelTable
-        v-if="section.rows.length > 0"
+        v-else-if="section.rows.length > 0"
         :rows="section.rows"
         :show-groups="showGroups"
         :is-group-mode="isGroupMode"
@@ -46,7 +54,9 @@
 <script setup lang="ts">
 import PlazaModelTable from './PlazaModelTable.vue'
 import PlazaPlatformIcon from './PlazaPlatformIcon.vue'
-import { CN_SEGMENT, type PlazaRow } from './plazaDisplay'
+import ModelHubIcon from './ModelHubIcon.vue'
+import PlazaHubModels from './PlazaHubModels.vue'
+import { CN_SEGMENT, HUB_SEGMENT, type PlazaRow } from './plazaDisplay'
 import { translatePlazaTable, type PlazaTranslate } from './tableMessages'
 
 const props = withDefaults(defineProps<{
