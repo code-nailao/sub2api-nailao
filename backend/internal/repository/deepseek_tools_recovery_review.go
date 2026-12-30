@@ -13,6 +13,40 @@ import (
 // carries neither raw journal identifiers nor a copy of the billing payload.
 const deepSeekReviewEvent = `sha256(convert_to(j.api_key_id::text || ':' || j.request_id, 'UTF8'))`
 
+// Serialize the short review transition with settlement for exactly one
+// billing identity. No journal row lock is taken by a deferring worker:
+// it can still record a timeout while a live request holds that row.
+// Read committed + a separate statement after the lock grant is essential.
+func lockDeepSeekReview(ctx context.Context, tx *sql.Tx, requestID string, keyID int64) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(
+		hashtextextended('sources:tool-review:' || $2::bigint::text || ':' || $1::text,0))`, requestID, keyID)
+	return err
+}
+
+// A hold can arrive while the journal or balance row is locked. Check it
+// again at commit, even if the initial lookup saw no review row. Returning
+// a conflict rolls back the deletion together with every billing effect.
+func finishDeepSeekReview(ctx context.Context, tx *sql.Tx, requestID string, keyID int64, revision int, alreadySettled bool) error {
+	if err := lockDeepSeekReview(ctx, tx, requestID, keyID); err != nil {
+		return err
+	}
+	var held bool
+	err := tx.QueryRowContext(ctx, `DELETE FROM sources_deepseek_usage_review
+		WHERE event_id=sha256(convert_to($2::bigint::text || ':' || $1, 'UTF8'))
+		RETURNING revision=$3 AND retry_at IS NULL AND NOT recheck_requested`,
+		requestID, keyID, revision).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if held && !alreadySettled {
+		return service.ErrUsageBillingRequestConflict
+	}
+	return nil
+}
+
 // Preserve the public error and errors.Is contract. The private stage is a
 // fixed reason code, never a database message or a serialized checkpoint.
 type deepSeekReviewError struct {
@@ -55,8 +89,16 @@ func (r *usageBillingRepository) RecordDeepSeekUsageFailure(ctx context.Context,
 		return "", nil
 	}
 	reason, review := deepSeekFailureReason(cause)
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = lockDeepSeekReview(ctx, tx, item.RequestID, item.APIKeyID); err != nil {
+		return "", err
+	}
 	var held bool
-	err := r.db.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO sources_deepseek_usage_review AS prior (event_id, revision, reason, failed_at, retry_at)
 		SELECT `+deepSeekReviewEvent+`, j.revision, $4, NOW(), CASE WHEN NOT $5::boolean THEN NOW() + INTERVAL '1 minute' END
 		FROM deepseek_usage_journal j
@@ -80,6 +122,9 @@ func (r *usageBillingRepository) RecordDeepSeekUsageFailure(ctx context.Context,
 		return "", nil
 	}
 	if err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
 		return "", err
 	}
 	if held {

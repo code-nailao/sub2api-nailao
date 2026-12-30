@@ -176,7 +176,7 @@ func (r *usageBillingRepository) SaveDeepSeekUsage(ctx context.Context, checkpoi
 // and the journal transition commit together. An ambiguous commit is safe to
 // retry; model/tool operations are never part of recovery.
 func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, requestID string, keyID int64) (*service.DeepSeekUsageSettlement, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +203,18 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 		return nil, service.ErrUsageBillingRequestConflict
 	}
 	out := &service.DeepSeekUsageSettlement{Result: &service.UsageBillingApplyResult{}}
+	alreadySettled := func() (*service.DeepSeekUsageSettlement, error) {
+		// Only a validated terminal record may retire stale scheduling state.
+		if tracked {
+			if err := finishDeepSeekReview(ctx, tx, requestID, keyID, revision, true); err != nil {
+				return nil, err
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
 	if command == nil || row == nil {
 		// A listing is only a hint. Recheck both SQL NULLs and the original
 		// revision under the same row lock used by SaveDeepSeekUsage.
@@ -210,7 +222,7 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 			return nil, deepSeekReviewError{"incomplete_checkpoint", service.ErrUsageBillingRequestConflict}
 		}
 		if state == "settled" {
-			return out, nil
+			return alreadySettled()
 		}
 		if state != "pending" {
 			return nil, deepSeekReviewError{"incomplete_checkpoint", service.ErrUsageBillingRequestConflict}
@@ -229,7 +241,7 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 			return nil, deepSeekReviewError{"identity_conflict", service.ErrUsageBillingRequestConflict}
 		}
 		if state == "settled" {
-			return out, nil
+			return alreadySettled()
 		}
 		out.Command.RestoreUsageEvidence(out.Usage)
 		applied, err := r.claimUsageBillingKey(ctx, tx, out.Command)
@@ -255,14 +267,11 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 			return nil, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE deepseek_usage_journal SET state='settled', updated_at=NOW() WHERE request_id=$1 AND api_key_id=$2`, requestID, keyID); err != nil {
+	if err = finishDeepSeekReview(ctx, tx, requestID, keyID, revision, false); err != nil {
 		return nil, err
 	}
-	if tracked {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM sources_deepseek_usage_review
-			WHERE event_id=sha256(convert_to($2::bigint::text || ':' || $1, 'UTF8'))`, requestID, keyID); err != nil {
-			return nil, err
-		}
+	if _, err = tx.ExecContext(ctx, `UPDATE deepseek_usage_journal SET state='settled', updated_at=NOW() WHERE request_id=$1 AND api_key_id=$2`, requestID, keyID); err != nil {
+		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err

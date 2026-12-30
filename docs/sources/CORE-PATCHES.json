@@ -2102,8 +2102,8 @@
         "team_funds_recovery",
         "usage_pricing_evidence"
       ],
-      "sha256": "cf9044dcfdc73f3ff069b32b9bf38ee5fbf4cea429d07a72a3239747e7bdd6c8",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks. Pages checkpoints and expired placeholders separately by database eligibility time and the full journal key. Under the existing settlement lock only an expired original placeholder with both payloads absent can close without a bill. Filters deferred revisions before paging, checks review holds at settlement, classifies evidence failures and clears tracked metadata with a successful transaction."
+      "sha256": "cb154ca0dc9cb86e0bee53b2cf9081a458e45d833abecaf6faf4362bf8d2dbb8",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks. Pages checkpoints and expired placeholders separately by database eligibility time and the full journal key. Under the existing settlement lock only an expired original placeholder with both payloads absent can close without a bill. Filters deferred revisions before paging, checks review holds at settlement, classifies evidence failures and clears tracked metadata with a successful transaction. Recheck holds before committing financial effects and retire stale deferrals only for validated terminal rows."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_integration_test.go",
@@ -2144,8 +2144,8 @@
       "features": [
         "deepseek_usage_review"
       ],
-      "sha256": "640bbb40e853ae0556b2af5156fbb09773561899a0b9fa6d9d984f809bc0bd68",
-      "reason": "Classifies failures using fixed reasons and persists per-revision review holds or capped retry deadlines without waiting on a locked journal row."
+      "sha256": "f04a19ed1139258d1abc694c361e6e911f2986ab9c5291fe4d00bf98a9e9df52",
+      "reason": "Classifies failures using fixed reasons and persists per-revision review holds or capped retry deadlines without waiting on a locked journal row. Serialize review transitions with final settlement and re-read the eligible revision after acquiring the event lock."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_recovery_review_integration_test.go",
@@ -20741,6 +20741,14 @@
       ],
       "reason": "Load the probe schema in the scoped status fixture so transactional scheduling stops run against the required tables.",
       "sha256": "f0df8130d3f3fa8b1bd67d98ec06114189a4dd6e0a4c8fae4e8bf04657b460ff"
+    },
+    {
+      "path": "backend/internal/repository/sources_deepseek_review_fence_integration_test.go",
+      "sha256": "355347d8c64cda6530a905c51ff3dc52daba8a15900b826c2f6ceac412e2339d",
+      "reason": "Exercise transaction ordering during journal, account, recovery and review handoffs using isolated concurrent database connections.",
+      "features": [
+        "deepseek_usage_review"
+      ]
     },
     {
       "path": "backend/internal/pkg/dbcleanup/cleanup.go",
