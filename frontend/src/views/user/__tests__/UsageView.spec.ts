@@ -414,7 +414,7 @@ describe('user UsageView', () => {
     billing.vm.$emit('change', 0)
     await flushPromises()
     expect(query.mock.calls[0][1].signal.aborted).toBe(true)
-    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }), expect.anything())
+    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }), expect.objectContaining({ view: 'summary' }))
     expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
     expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
 
@@ -722,6 +722,8 @@ describe('user UsageView', () => {
     await (wrapper.vm as any).exportToCSV()
 
     expect(exportedBlob).not.toBeNull()
+    expect(query.mock.lastCall?.[0]).not.toHaveProperty('view')
+    expect(query.mock.lastCall).toHaveLength(1)
     expect(query).toHaveBeenCalledWith(expect.objectContaining({
       page_size: 1000,
       sort_by: 'created_at',

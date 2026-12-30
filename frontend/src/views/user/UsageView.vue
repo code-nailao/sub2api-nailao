@@ -255,6 +255,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import type { UsageListRow } from '@/features/sources/usage/summary'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
 import { isBroadRequestSearch } from '@/features/sources/usage-lookup/query'
@@ -303,7 +304,7 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 
 const usageStats = ref<UsageStatsResponse | null>(null)
-const usageLogs = ref<UsageLog[]>([])
+const usageLogs = ref<UsageListRow[]>([])
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
@@ -526,6 +527,7 @@ const loadLogs = async () => {
   loading.value = true
   try {
     const res = await usageAPI.query(buildUsageListParams(pagination.page, pagination.page_size), {
+      view: 'summary',
       signal: controller.signal,
     })
     if (!controller.signal.aborted) {

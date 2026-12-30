@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import type { AdminUsageLog, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
 import type { EndpointStat } from '@/types'
 
@@ -99,9 +100,9 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
 
 // ==================== API Functions ====================
 
-const lookupQueryKeys = ['request_lookup', 'usage_log_id', 'page', 'page_size', 'sort_by', 'sort_order'] as const
+const lookupQueryKeys = ['request_lookup', 'usage_log_id', 'page', 'page_size', 'sort_by', 'sort_order', 'view'] as const
 
-function serializeLookupParams(params: AdminUsageQueryParams): string {
+function serializeLookupParams(params: AdminUsageQueryParams & { view?: 'summary' }): string {
   // The shared GET interceptor adds a timezone. Exact lookups are independent of it.
   const query = new URLSearchParams()
   for (const key of lookupQueryKeys) {
@@ -116,13 +117,21 @@ function serializeLookupParams(params: AdminUsageQueryParams): string {
  * @param params - Query parameters for filtering and pagination
  * @returns Paginated list of usage logs
  */
-export async function list(
+export function list(
+  params: AdminUsageQueryParams,
+  options: { signal?: AbortSignal; view: 'summary' }
+): Promise<PaginatedResponse<AdminUsageListRow>>
+export function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal }
-): Promise<PaginatedResponse<AdminUsageLog>> {
+): Promise<PaginatedResponse<AdminUsageLog>>
+export async function list(
+  params: AdminUsageQueryParams,
+  options?: { signal?: AbortSignal; view?: 'summary' }
+): Promise<PaginatedResponse<AdminUsageListRow>> {
   const lookup = params.request_lookup !== undefined || params.usage_log_id !== undefined
-  const { data } = await apiClient.get<PaginatedResponse<AdminUsageLog>>('/admin/usage', {
-    params,
+  const { data } = await apiClient.get<PaginatedResponse<AdminUsageListRow>>('/admin/usage', {
+    params: options?.view ? { ...params, view: options.view } : params,
     signal: options?.signal,
     ...(lookup ? { paramsSerializer: { serialize: serializeLookupParams } } : {})
   })

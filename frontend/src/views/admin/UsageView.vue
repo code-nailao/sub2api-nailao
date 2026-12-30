@@ -295,6 +295,7 @@ import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
 import { isBroadRequestSearch, readUsageLookup, usageDiagnosticsLink, usageRequestLookupId, withoutUsageLookup } from '@/features/sources/usage-lookup/query'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
@@ -334,7 +335,7 @@ let lookupDraftEdited = false
 // Keep the filter controls mounted once shown so their selections survive lookup.
 const browseFiltersMounted = ref(!lookupActive.value)
 const usageStats = ref<AdminUsageStatsResponse | null>(null)
-const usageLogs = ref<AdminUsageLog[]>([])
+const usageLogs = ref<AdminUsageListRow[]>([])
 const diagnosticsTo = computed(() => {
   const target = lookupRoute.value
   if (target.mode !== 'lookup') return usageDiagnosticsLink()
@@ -583,7 +584,7 @@ const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = u
     const target = lookupRoute.value
     if (target.mode === 'invalid') throw new Error('Invalid usage lookup')
     const { page, page_size } = pagination
-    return adminAPI.usage.list(buildUsageListParams(page, page_size, false), { signal })
+    return adminAPI.usage.list(buildUsageListParams(page, page_size, false), { signal, view: 'summary' })
   },
   onError(error) {
     tooBroad.value = isBroadRequestSearch(error)

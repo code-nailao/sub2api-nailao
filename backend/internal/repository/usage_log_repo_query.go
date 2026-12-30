@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	dbusersub "github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -179,7 +180,16 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		return nil, nil, err
 	}
 
-	if err := r.hydrateUsageLogAssociations(ctx, logs); err != nil {
+	// Restricted administrators receive a flat allowlist, with no associations.
+	if len(logs) == 0 || adminaccess.RestrictedFromContext(ctx) != nil {
+		return logs, page, nil
+	}
+	if filters.ListSummary != nil {
+		err = r.loadUsageListSummary(ctx, logs, filters.UserID, filters.ListSummary)
+	} else {
+		err = r.hydrateUsageLogAssociations(ctx, logs)
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	return logs, page, nil
@@ -396,7 +406,14 @@ func (r *usageLogRepository) loadUsers(ctx context.Context, ids []int64) (map[in
 		return out, nil
 	}
 	// 无条件穿透软删除：ids 来自调用方已按 user_id 筛选的日志行；普通用户路径强制 UserID=本人（本人必为活跃用户），不会借此解析他人已删身份；仅 admin 路径可借此显示已删用户。
-	models, err := r.client.User.Query().Where(dbuser.IDIn(ids...)).All(mixins.SkipSoftDelete(ctx))
+	models, err := r.client.User.Query().Where(dbuser.IDIn(ids...)).
+		Select(dbuser.FieldID, dbuser.FieldEmail, dbuser.FieldUsername, dbuser.FieldRole,
+			dbuser.FieldBalance, dbuser.FieldFrozenBalance, dbuser.FieldConcurrency, dbuser.FieldStatus,
+			dbuser.FieldLastActiveAt, dbuser.FieldCreatedAt, dbuser.FieldUpdatedAt, dbuser.FieldDeletedAt,
+			dbuser.FieldBalanceNotifyEnabled, dbuser.FieldBalanceNotifyThresholdType,
+			dbuser.FieldBalanceNotifyThreshold, dbuser.FieldBalanceNotifyExtraEmails,
+			dbuser.FieldTotalRecharged, dbuser.FieldRpmLimit).
+		All(mixins.SkipSoftDelete(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -426,12 +443,14 @@ func (r *usageLogRepository) loadAccounts(ctx context.Context, ids []int64) (map
 	if len(ids) == 0 {
 		return out, nil
 	}
-	models, err := r.client.Account.Query().Where(dbaccount.IDIn(ids...)).All(ctx)
+	// Even the full usage DTO exposes only the account ID and display name.
+	models, err := r.client.Account.Query().Where(dbaccount.IDIn(ids...)).
+		Select(dbaccount.FieldID, dbaccount.FieldName).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, m := range models {
-		out[m.ID] = accountEntityToService(m)
+		out[m.ID] = &service.Account{ID: m.ID, Name: m.Name}
 	}
 	return out, nil
 }

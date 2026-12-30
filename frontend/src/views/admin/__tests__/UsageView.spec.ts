@@ -213,7 +213,7 @@ describe('admin UsageView route filters', () => {
     await flushPromises()
     const pagination = wrapper.getComponent({ name: 'Pagination' })
     expect(pagination.props('totalIsLowerBound')).toBe(true)
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ exact_total: false }), expect.anything())
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ exact_total: false }), expect.objectContaining({ view: 'summary' }))
 
     pagination.vm.$emit('update:page', 2)
     await flushPromises()
@@ -1083,7 +1083,8 @@ describe('admin UsageView Excel export', () => {
 				.mockResolvedValueOnce({ items: full.slice(0, 1), total: 201 })
 			await (wrapper.vm as any).exportToExcel()
 			expect(exportList.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 3])
-			for (const [params] of exportList.mock.calls) {
+			for (const [params, options] of exportList.mock.calls) {
+				expect(options).not.toHaveProperty('view')
 				expect(params.request_lookup).toBe('msg_fixture')
 				expect(params).not.toHaveProperty('user_id')
 				expect(params).not.toHaveProperty('start_date')

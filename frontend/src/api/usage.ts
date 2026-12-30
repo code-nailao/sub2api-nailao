@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import type { UsageListRow } from '@/features/sources/usage/summary'
 import type {
   UsageLog,
   UsageQueryParams,
@@ -150,13 +151,22 @@ export async function list(
  * @param params - Query parameters for filtering and pagination
  * @returns Paginated list of usage logs
  */
+export function query(
+  params: UsageQueryParams,
+  config: { signal?: AbortSignal; view: 'summary' }
+): Promise<PaginatedResponse<UsageListRow>>
+export function query(
+  params: UsageQueryParams,
+  config?: { signal?: AbortSignal }
+): Promise<PaginatedResponse<UsageLog>>
 export async function query(
-  params: UsageQueryParams & { sort_by?: string; sort_order?: 'asc' | 'desc' },
-  config: { signal?: AbortSignal } = {}
-): Promise<PaginatedResponse<UsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<UsageLog>>('/usage', {
-    ...config,
-    params
+  params: UsageQueryParams,
+  config: { signal?: AbortSignal; view?: 'summary' } = {}
+): Promise<PaginatedResponse<UsageListRow>> {
+  const { view, ...options } = config
+  const { data } = await apiClient.get<PaginatedResponse<UsageListRow>>('/usage', {
+    ...options,
+    params: view ? { ...params, view } : params
   })
   return data
 }

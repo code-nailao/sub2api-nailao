@@ -257,6 +257,9 @@ func (h *UsageHandler) list(c *gin.Context, resolve usagestats.RequestAliasResol
 		response.ErrorFrom(c, err)
 		return
 	}
+	if query.Get("view") == "summary" {
+		filters.ListSummary = &usagestats.UsageListSummary{Admin: true}
+	}
 	records, result, err := h.usageService.ListWithFilters(ctx, params, filters)
 	if err != nil {
 		response.ErrorFrom(c, err)
