@@ -30,6 +30,7 @@ import (
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
@@ -303,17 +304,19 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	if task == nil {
 		return nil, func() {}
 	}
+	live := sourcesinflight.From(parent)
 	done := func() {}
 	if parent != nil {
 		service.AcquireTeamUsage(parent)
 		inflightDone := service.InflightReservationFromContext(parent).Acquire()
 		spendDone := service.AcquirePersonalSpend(parent)
-		done = func() { inflightDone(); spendDone() }
+		finishObservation := live.Settle()
+		done = func() { inflightDone(); spendDone(); finishObservation() }
 	}
 	requestContext := usageRecordContext(parent, context.Background())
 	return func(ctx context.Context) {
 		defer done()
-		task(usageRecordContext(requestContext, ctx))
+		task(sourcesinflight.WithSettlement(usageRecordContext(requestContext, ctx), live))
 	}, done
 }
 
@@ -1032,7 +1035,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		setUsageAccount(c, account)
 
 		// composite 账号池请求的组 effort 策略在账号选定后按账号平台补齐；
 		// 放在槽位获取前，deny/over-limit 可直接终止而不占槽。canonical
@@ -1914,7 +1917,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		reqLog.Debug("openai_messages.account_selected", zap.Int64("account_id", account.ID), zap.String("account_name", account.Name))
 		_ = scheduleDecision
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		setUsageAccount(c, account)
 
 		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
 		// 配额预检与渠道映射/限制（准入 CheckBillingEligibility 时池没有 resolved
@@ -3573,6 +3576,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	)
 	setOpsRequestContext(c, reqModel, true)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
+	liveSocket := beginInflightSocket(c, reqModel, firstTurnStartedAt)
+	defer liveSocket.finish()
 
 	if decision := h.checkSecurityAuditStage(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, firstMessage, "first_turn"); decision != nil && !decision.AllowNextStage {
 		writeSecurityAuditWSError(ctx, wsConn, decision)
@@ -4235,7 +4240,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				return checkSimpleModeTurnBilling(wsAttemptCtx)
 			},
-			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+		}
+		afterTurn := func(live *inflightAttempt) func(int, *service.OpenAIForwardResult, error) {
+			return func(turn int, result *service.OpenAIForwardResult, turnErr error) {
+				usageCtx, finishObservation := live.after(ctx, turn, turnErr)
+				defer finishObservation()
 				turnStart := getTurnStart(turn)
 				// Capture key and pricing time together before releasing slots.
 				bill := turnBillingAPIKeys.snapshot(turn)
@@ -4332,7 +4341,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 				nativeV2 := service.HasCompactionTriggerInInput(cyberBlockBody)
-				h.submitOpenAIUsageRecordTask(ctx, result, func(taskCtx context.Context) {
+				h.submitOpenAIUsageRecordTask(usageCtx, result, func(taskCtx context.Context) {
 					if err := h.gatewayService.RecordUsage(taskCtx, &service.OpenAIRecordUsageInput{
 						Result:             result,
 						APIKey:             bill.key,
@@ -4359,7 +4368,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						)
 					}
 				})
-			},
+			}
 		}
 
 		wsFirstMessage := wsAttemptMessage
@@ -4393,7 +4402,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 			}
 			if err == nil {
-				err = h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
+				attemptHooks := *hooks
+				proxyCtx, live := liveSocket.attempt(wsAttemptCtx, account.ID, account.Name, &attemptHooks)
+				attemptHooks.AfterTurn = afterTurn(live)
+				err = h.gatewayService.ProxyResponsesWebSocketFromClient(proxyCtx, c, wsConn, account, token, wsFirstMessage, &attemptHooks)
+				live.finish(err)
 			}
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))
@@ -4690,6 +4703,7 @@ func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, tas
 }
 
 func (h *OpenAIGatewayHandler) submitOpenAIUsageRecordTask(parent context.Context, result *service.OpenAIForwardResult, task service.UsageRecordTask) {
+	observeInflightResult(parent, result)
 	// Money-critical bills never drop on pool overflow: media, search surcharge, voice.
 	if result != nil && (result.ImageCount > 0 || result.VideoCount > 0 ||
 		result.DeepSeekTools != nil || result.SearchCount > 0 || result.WebSearchCalls > 0 || result.AudioUsage != nil ||

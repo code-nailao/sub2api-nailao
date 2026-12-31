@@ -724,6 +724,14 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.AccountStatsCost = &procurement
 	}
 
+	// A socket handshake is shared across turns and cannot identify a turn.
+	if !apiKey.IsTeamKey() {
+		observedID := usageLog.RequestID
+		if result.OpenAIWSMode && strings.TrimSpace(result.RequestID) == "" && result.wsFallbackBillingID == "" {
+			observedID = ""
+		}
+		observeInflightBillingID(ctx, account, usageLog, observedID)
+	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")

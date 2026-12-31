@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -151,6 +152,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		maxLineSize = openAIHTTPStreamLineLimit(maxLineSize)
 	}
 	var firstTokenMs *int
+	liveOutput := sourcesinflight.From(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	firstOutputProgressObserved := false
 	bufferedWriter := bufio.NewWriterSize(w, 4*1024)
@@ -907,6 +909,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
+			if liveOutput != nil && startsVisibleOutput {
+				liveOutput.FirstToken(int(time.Since(startTime).Milliseconds()))
+				liveOutput = nil
+			}
 			observeResponsesEvent(requestTiming, account, eventType, upstreamData, startsVisibleOutput, prewarm)
 			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 			if stageFirstOutput {

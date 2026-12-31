@@ -15,6 +15,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	openaiwsv2 "github.com/Wei-Shaw/sub2api/internal/service/openai_ws_v2"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -1253,6 +1254,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			return turnID.normalize(typ, data, id)
 		}
 	}
+	var streamedTurn int32 // touched only by the upstream-to-client writer
 	relayResult, relayExit := openaiwsv2.RunEntry(openaiwsv2.EntryInput{
 		Ctx:                ctx,
 		ClientConn:         policyClientConn,
@@ -1344,8 +1346,16 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			},
 			AfterClientWrite: func(msgType coderws.MessageType, payload []byte, writeErr error) {
 				if msgType == coderws.MessageText && writeErr == nil {
-					eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
+					eventType, _, response := parseOpenAIWSEventEnvelope(payload)
+					turn := completedTurns.Load() + 1
+					observeInflightResponseID(ctx, account, int(turn), eventType, response)
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
+					// An ID-less delta can precede creation of the relay's timing
+					// record. Observe delivery once without manufacturing TTFT.
+					if streamedTurn != turn && isOpenAIWSTokenEvent(eventType) && inflightWSOutput(payload, eventType) {
+						streamedTurn = turn
+						sourcesinflight.FirstToken(ctx, int(turn), -1)
+					}
 				}
 				if msgType == coderws.MessageText && openAIWSPassthroughIsTerminalOutput(payload) {
 					turnLifecycle.finishTerminalWrite(writeErr == nil, clientFrameConn.markTurnCompleted)

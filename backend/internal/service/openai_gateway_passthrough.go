@@ -22,6 +22,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -2494,6 +2495,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	usage := &OpenAIUsage{}
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
+	liveOutput := sourcesinflight.From(ctx)
 	responseID := ""
 	checkResponseID := sourcesHTTPStreamChecksID(ctx, account)
 	bindingOnly := !checkResponseID && account != nil && account.IsOpenAI()
@@ -2880,6 +2882,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				!sawFailedEvent && !semanticOutputSeen && !clientOutputStarted && rejectionObserver.Evidence() == nil &&
 				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) && !openAICachePrewarm(ctx) {
 				return resultWithUsage(), newOpenAIResponsesEmptyCompletedFailoverError(c, account, upstreamRequestID)
+			}
+			if liveOutput != nil && len(trimmedData) <= maxTimingFrameBytes && !openAIStreamEventIsMetadata(eventType) && openAIStreamDataStartsVisibleOutput(trimmedData, eventType) {
+				liveOutput.FirstToken(int(time.Since(startTime).Milliseconds()))
+				liveOutput = nil
 			}
 			if firstTokenMs == nil && openAIStreamDataStartsTTFT(trimmedData, eventType, forceFlushFailedEvent, ttftMode) {
 				ms := int(time.Since(startTime).Milliseconds())

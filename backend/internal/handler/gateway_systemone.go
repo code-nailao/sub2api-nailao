@@ -238,7 +238,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			return
 		}
 		accountRelease = wrapReleaseOnDone(c.Request.Context(), accountRelease)
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		setUsageAccount(c, account)
 		service.SetOpsUpstreamModel(c, model)
 		setActualUpstreamEndpoint(c, EndpointSystemOne)
 

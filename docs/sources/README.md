@@ -29,6 +29,7 @@
 - [PAYMENT-NETWORK-ICONS.md](PAYMENT-NETWORK-ICONS.md)：支付网络官方图标来源与使用边界。
 - [PAYMENT-METHOD-POLICY.md](PAYMENT-METHOD-POLICY.md)：按支付方式配置手续费、充值优惠和冻结报价的实现与接口。
 - [UI-V2.md](UI-V2.md)：Main 与 Portal 的展示体系、页面职责、组件预览和回退边界。
+- [USAGE-INFLIGHT.md](USAGE-INFLIGHT.md) 说明实时用量查询、账号名称、请求关联、采集覆盖和缓存失效边界。
 - [USAGE-BILLING.md](USAGE-BILLING.md)：个人流水、返利、管理员消费汇总、诊断采样及回退。
 - [USER-DASHBOARD.md](USER-DASHBOARD.md)：用户仪表盘历史与今日缓存、小时及日汇总、补算与验收。
 - [TEAMS.md](TEAMS.md) 介绍控制台协作、角色与邀请、共享钱包、站管和参考差异。[TEAM-KEYS.md](TEAM-KEYS.md) 说明团队密钥、协议准入、预占及结算。

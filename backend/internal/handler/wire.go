@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcesbilling"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
@@ -233,6 +234,7 @@ func ProvideHandlers(
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
 	modelHub *service.ModelHub,
+	inflight *sourcesinflight.Store,
 ) *Handlers {
 	openaiGatewayHandler.modelHub = modelHub
 	modelPlazaHandler.modelHub = modelHub
@@ -248,6 +250,7 @@ func ProvideHandlers(
 		Teams:             &SourcesTeamsHandler{VerifyHold: verifyHold, DB: db, Keys: apiKeyService, Billing: billingCacheService},
 		Billing:           sourcesbilling.New(db),
 		Diagnostics:       diagnostics,
+		Inflight:          inflight,
 		Rebates:           sourcesrebates.New(db),
 		OfficialStatus:    sourcesstatus.NewManaged(db, path),
 		Notifications:     sourcesnotifications.New(db).WithForecast(balanceNotify.Forecast),

@@ -6,6 +6,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/sourcesbilling"
 	"github.com/Wei-Shaw/sub2api/internal/sourcescredits"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinvoices"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesnotifications"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesrebates"
@@ -58,6 +59,7 @@ type Handlers struct {
 	Teams             *SourcesTeamsHandler
 	Billing           *sourcesbilling.Handler
 	Diagnostics       *sourcesdiagnostics.Handler
+	Inflight          *sourcesinflight.Store
 	Rebates           *sourcesrebates.Handler
 	OfficialStatus    *sourcesstatus.Handler
 	Notifications     *sourcesnotifications.Handler

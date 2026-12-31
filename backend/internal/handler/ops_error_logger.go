@@ -448,6 +448,7 @@ func setOpsRequestContext(c *gin.Context, model string, stream bool) {
 	c.Set(opsModelKey, model)
 	c.Set(opsStreamKey, stream)
 	if c.Request != nil && model != "" {
+		beginInflightHTTP(c, model, stream)
 		ctx := context.WithValue(c.Request.Context(), ctxkey.Model, model)
 		c.Request = c.Request.WithContext(ctx)
 	}
@@ -548,6 +549,7 @@ type opsCaptureWriterState struct {
 	sseCapturing   bool
 	terminalError  parsedOpsError
 	terminalFound  bool
+	streamStarted  func()
 	ctx            *gin.Context
 }
 
@@ -617,6 +619,7 @@ func releaseOpsCaptureWriter(w *opsCaptureWriter) {
 	// inFlight until their network operation returns.
 	state.generation++
 	state.responseWriter = nil
+	state.streamStarted = nil
 	state.ctx = nil
 	state.mu.Unlock()
 	state.inFlight.Wait()
@@ -941,6 +944,10 @@ func (state *opsCaptureWriterState) captureResponseChunk(chunk []byte, status in
 	if status >= 400 {
 		state.appendCapturedResponse(chunk)
 		return
+	}
+	if state.streamStarted != nil && inflightSSEData(chunk) {
+		state.streamStarted()
+		state.streamStarted = nil
 	}
 	if state.sseCapturing {
 		state.appendTerminalProbe(chunk)
