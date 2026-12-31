@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -19,10 +20,12 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -129,7 +132,10 @@ func TestSourcesUsageListSummaryPostgres(t *testing.T) {
  `)
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	queries := &usageListQueries{DB: db}
-	usage := service.NewUsageService(newUsageLogRepositoryWithSQL(client, queries), nil, nil, nil)
+	// Even with an available pool, every read must go through the wrapper.
+	wrapped := newUsageLogRepositoryWithSQL(client, queries)
+	wrapped.db = db
+	usage := service.NewUsageService(wrapped, nil, nil, nil)
 	keys := service.NewAPIKeyService(NewAPIKeyRepository(client, db), nil, nil, nil, nil, nil, nil)
 	router := gin.New()
 	a := admin.NewUsageHandler(usage, nil, nil, nil)
@@ -266,4 +272,123 @@ func TestSourcesUsageListSummaryPostgres(t *testing.T) {
 		require.Len(t, queries.statements, 1)
 	}
 	exec("RESET ROLE")
+	require.Nil(t, wrapped.listLabels.personal.Load())
+	require.Nil(t, wrapped.listLabels.admin.Load())
+	checkUsageListLabelStatements(t, db, client)
+}
+
+// The fixture uses a single connection, so PostgreSQL can identify both
+// physical statements across reads, role changes and renames.
+func checkUsageListLabelStatements(t *testing.T, db *sql.DB, client *dbent.Client) {
+	t.Helper()
+	ctx := t.Context()
+	repo := newUsageLogRepositoryWithSQL(client, db)
+	exec := func(query string) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, query)
+		require.NoError(t, err)
+	}
+	prepared := func(text string) (string, int) {
+		t.Helper()
+		var name string
+		var uses int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT name,custom_plans+generic_plans
+            FROM pg_prepared_statements WHERE statement=$1`, text).Scan(&name, &uses))
+		return name, uses
+	}
+	page := pagination.DefaultPagination()
+	read := func(owner, id int64, language string) *usagestats.UsageListSummary {
+		t.Helper()
+		view := &usagestats.UsageListSummary{Admin: owner == 0, Language: language}
+		logs, _, err := repo.ListWithFilters(ctx, page, UsageLogFilters{UserID: owner, UsageLogID: id, ListSummary: view})
+		require.NoError(t, err)
+		require.Len(t, logs, 1)
+		return view
+	}
+	exec("SET ROLE fixture_summary")
+	adminView := read(0, 1, "")
+	require.Equal(t, "first", adminView.Users[1].Username)
+	require.Equal(t, "account label", adminView.Accounts[1].Name)
+	require.Nil(t, repo.listLabels.personal.Load())
+	adminStmt, adminUses := prepared(adminUsageListLabelsSQL)
+	exec("RESET ROLE; SET ROLE fixture_self")
+	own := read(1, 1, "en-GB")
+	require.Equal(t, "key label", own.Keys[1].Name)
+	require.Equal(t, "translated", own.Groups[101].Name)
+	require.Nil(t, own.Users)
+	personalStmt, personalUses := prepared(personalUsageListLabelsSQL)
+	require.NotEqual(t, adminStmt, personalStmt)
+	// Access to a prepared statement cannot preserve a previous role's grants.
+	_, _, err := repo.ListWithFilters(ctx, page, UsageLogFilters{UsageLogID: 1, ListSummary: &usagestats.UsageListSummary{Admin: true}})
+	var denied *pq.Error
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, pq.ErrorCode("42501"), denied.Code)
+	require.Nil(t, read(1, 4, "").Keys[3])
+	exec("RESET ROLE; SET ROLE fixture_flat")
+	flat := &usagestats.UsageListSummary{Admin: true}
+	scoped := adminaccess.WithPrincipal(ctx, &adminaccess.Principal{})
+	rows, _, err := repo.ListWithFilters(scoped, page, UsageLogFilters{UsageLogID: 1, ListSummary: flat})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Nil(t, flat.Users)
+	require.Nil(t, flat.Keys)
+	exec(`RESET ROLE;
+        UPDATE users SET username='renamed',email='changed' WHERE id=1;
+        UPDATE accounts SET name='updated account' WHERE id=1;
+        UPDATE api_keys SET name='updated key' WHERE id=1;
+        UPDATE groups SET name='updated group',i18n='{"en":{"name":"updated translation"}}' WHERE id=101`)
+	fresh := read(0, 1, "")
+	require.Equal(t, "renamed", fresh.Users[1].Username)
+	require.Equal(t, "changed", fresh.Users[1].Email)
+	require.Equal(t, "updated account", fresh.Accounts[1].Name)
+	require.Equal(t, "updated group", fresh.Groups[101].Name)
+	require.Equal(t, "updated key", read(1, 1, "").Keys[1].Name)
+	require.Equal(t, "updated translation", read(1, 1, "en-GB").Groups[101].Name)
+	require.Equal(t, "updated group", read(1, 1, "").Groups[101].Name)
+	require.Equal(t, "translated", own.Groups[101].Name)
+	removed := read(0, 2, "")
+	require.NotNil(t, removed.Users[2].DeletedAt)
+	require.Nil(t, removed.Keys[2])
+	require.Nil(t, removed.Groups[102])
+	require.Nil(t, removed.Accounts[2])
+	name, uses := prepared(adminUsageListLabelsSQL)
+	require.Equal(t, adminStmt, name)
+	require.Greater(t, uses, adminUses)
+	name, uses = prepared(personalUsageListLabelsSQL)
+	require.Equal(t, personalStmt, name)
+	require.Greater(t, uses, personalUses)
+
+	// Observe both the row and its label in the same uncommitted transaction.
+	// An accidental pool escape would also wait for this sole connection.
+	txCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	tx, err := db.BeginTx(txCtx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(txCtx, `UPDATE usage_logs SET model='pending' WHERE id=1;
+        UPDATE api_keys SET name='pending label' WHERE id=1`)
+	require.NoError(t, err)
+	txRepo := &usageLogRepository{sql: tx, db: db}
+	view := &usagestats.UsageListSummary{}
+	logs, _, err := txRepo.ListWithFilters(txCtx, page, UsageLogFilters{UserID: 1, UsageLogID: 1, ListSummary: view})
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	require.Equal(t, "pending", logs[0].Model)
+	require.Equal(t, "pending label", view.Keys[1].Name)
+	require.Nil(t, txRepo.listLabels.personal.Load())
+	require.NoError(t, tx.Rollback())
+	require.Equal(t, "updated key", read(1, 1, "").Keys[1].Name)
+
+	// Reuse the personal statement for a different owner of the same key.
+	// Both the ownership predicate and the locale are request-specific.
+	exec(`UPDATE api_keys SET user_id=1001 WHERE id=1;
+        INSERT INTO usage_logs(id,user_id,api_key_id,account_id,group_id,request_id,model)
+        VALUES(5,1001,1,1,101,'fixture-owner-change','wire')`)
+	require.Nil(t, read(1, 1, "").Keys[1])
+	require.Equal(t, "updated key", read(1001, 5, "en-GB").Keys[1].Name)
+	require.Nil(t, read(1, 1, "en-GB").Keys[1])
+
+	exec("UPDATE api_keys SET deleted_at=now() WHERE id=1")
+	require.Nil(t, read(1001, 5, "").Keys[1])
+	require.Nil(t, read(0, 1, "").Keys[1])
 }

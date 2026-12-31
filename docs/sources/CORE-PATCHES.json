@@ -2631,10 +2631,11 @@
       "path": "backend/internal/repository/usage_log_repo.go",
       "features": [
         "user_dashboard_rollups",
-        "usage_lookup_read_performance"
+        "usage_lookup_read_performance",
+        "usage_list_summary"
       ],
-      "sha256": "ba308a2439ccbfa4f2abb3f5ff25aca1322a2c8381c9ebab0ad398b9a689feba",
-      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool."
+      "sha256": "3396bc3c5ee878933451f10da4760eaab9fc5986ac096209083377b3f7b14a9a",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool. Keep independent personal and administrator label statement slots on each usage repository."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
@@ -22858,16 +22859,16 @@
       "features": [
         "usage_list_summary"
       ],
-      "sha256": "74fea3c274a23721a14975be99b1f741a7fba6c47d5167e2a61fc0bd400066c0",
-      "reason": "Read labels for distinct references from the authorized page in one bounded statement. Preserve historical user attribution and localize personal group names."
+      "sha256": "00bc34f3e141b1c584aad3c2d04fa31baf2248ba5dba31c32994b93e3e4245b5",
+      "reason": "Read labels for distinct references from the authorized page in one bounded statement. Preserve historical user attribution and localize personal group names. Reuse only the two fixed label statements on the exact page pool and close unused preparations. Keep transaction and wrapper execution on the original page executor."
     },
     {
       "path": "backend/internal/repository/sources_usage_list_summary_pg_test.go",
       "features": [
         "usage_list_summary"
       ],
-      "sha256": "7bc97e1c71269625c06bb7aacc0196ab664306717232accde1cc46b323ff89ec",
-      "reason": "Verify indexed label plans, column permissions, pagination and lookup parity, missing associations and deleted users against a migrated synthetic PostgreSQL database."
+      "sha256": "16e97fd040b88aa6042dc45cd232427a03d4d6c8c444fe8a887a385234015476",
+      "reason": "Verify indexed label plans, column permissions, pagination and lookup parity, missing associations and deleted users against a migrated synthetic PostgreSQL database. Verify statement reuse, fresh labels after renaming or changing key ownership, role changes, localization and transaction visibility on isolated PostgreSQL."
     },
     {
       "path": "frontend/src/features/sources/usage/__tests__/summary.spec.ts",
@@ -23220,6 +23221,14 @@
       "reason": "Build a concurrent nonunique lookup index containing only verified non-NULL message digests.",
       "features": [
         "usage_message_digest"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_list_summary_test.go",
+      "sha256": "4f976bbdf1f096fdd421a2c124c3d1e3d7c67990129fec2ea6bdd4fa3b09e6fa",
+      "reason": "Exercise concurrent first preparation for both label queries, release of losing statements, cancellation and retry, and closure with the underlying connection pool.",
+      "features": [
+        "usage_list_summary"
       ]
     }
   ],
