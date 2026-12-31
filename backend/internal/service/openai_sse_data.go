@@ -52,9 +52,9 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 
 // Preserve the existing EOF and malformed-frame callbacks. Diagnostic
 // identities additionally require a valid event closed by a real blank line.
-func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []byte, bool)) {
+func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []byte, bool)) bool {
 	if fn == nil || strings.TrimSpace(body) == "" {
-		return
+		return false
 	}
 	var parser openAICompatSSEFrameParser
 	emit := func(frame openAICompatSSEFrame, ok, closed bool) {
@@ -90,6 +90,8 @@ func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []by
 	}
 	frame, ok := parser.Finish()
 	emit(frame, ok, false)
+	// The final frame may have been empty and never reached fn.
+	return trusted && !evidence.terminal
 }
 
 func emitOpenAISSEDataPayloads(lines []string, fn func([]byte)) {

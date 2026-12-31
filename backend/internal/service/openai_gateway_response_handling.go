@@ -217,6 +217,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		split = newBoundedSSESplit(s.cfg, maxLineSize, nil)
 	}
 	requestTiming := timing.From(ctx)
+	aliasScope := newResponseAliasScope(requestTiming.ResultAliases(), c, account, resp)
 	documentScanner := newAliasAwareSSEScanner(scanner, split, requestTiming.ResultAliases() != nil)
 
 	streamInterval := time.Duration(0)
@@ -656,7 +657,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
 			eventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
-			observeAliasEvent(requestTiming.ResultAliases(), account, eventType, pendingSSEEventType, dataBytes)
+			observeAliasEvent(requestTiming.ResultAliases(), aliasScope, eventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				eventType = "response.failed"
@@ -907,7 +908,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			}
 			startsClientOutput := forceFlushFailedEvent || openAIStreamDataStartsClientOutput(data, eventType)
 			startsVisibleOutput := openAIStreamDataStartsVisibleOutput(data, eventType)
-			observeResponsesEvent(requestTiming, account, eventType, upstreamData, startsVisibleOutput, prewarm)
+			observeResponsesEvent(requestTiming, aliasScope, eventType, upstreamData, startsVisibleOutput, prewarm)
 			startsTTFTOutput := openAIStreamDataStartsTTFT(data, eventType, forceFlushFailedEvent, ttftMode)
 			if stageFirstOutput {
 				eventStartsClientOutput = eventStartsClientOutput || startsClientOutput
@@ -2050,7 +2051,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	observeBufferedResponses(ctx, account, observer, resp.Body, body)
+	observeBufferedResponses(ctx, newResponseAliasScope(timing.From(ctx).ResultAliases(), c, account, resp), observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, false); failure != nil {
 			return &openaiNonStreamingResult{usage: meter, OpenAIUsage: meter}, failure

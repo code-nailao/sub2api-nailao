@@ -4,11 +4,48 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
+	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
+
+// This scope lives only in the original HTTP parser. A refreshed bearer
+// can differ from the credential on the scheduler's account snapshot.
+type responseAliasScope struct {
+	account           *Account
+	clientKey, bearer string
+}
+
+func newResponseAliasScope(aliases *timing.ResultAliases, c *gin.Context, account *Account, resp *http.Response) *responseAliasScope {
+	if account == nil || !aliases.ForAccount(account.ID) {
+		return nil
+	}
+	scope := &responseAliasScope{account: account}
+	if c != nil {
+		if key := getAPIKeyFromContext(c); key != nil {
+			scope.clientKey = strings.TrimSpace(key.Key)
+		}
+	}
+	if resp != nil && resp.Request != nil {
+		scheme, token, ok := strings.Cut(resp.Request.Header.Get("Authorization"), " ")
+		if ok && strings.EqualFold(scheme, "Bearer") {
+			scope.bearer = strings.TrimSpace(token)
+		}
+	}
+	return scope
+}
+
+func (scope *responseAliasScope) digest(id string) string {
+	if scope == nil || len(id) > 128 ||
+		scope.clientKey != "" && strings.Contains(id, scope.clientKey) ||
+		scope.bearer != "" && strings.Contains(id, scope.bearer) {
+		return ""
+	}
+	return checkedResultDigest(scope.account, id)
+}
 
 // Compare inside the gateway while the selected account is in scope. Never
 // retain credentials or a callback over the account in diagnostic state.
@@ -52,13 +89,17 @@ func messageAliasEvent(event string, root gjson.Result) bool {
 // Check physical fields before the compatibility parser overwrites the event
 // name. Only evidence is rejected, never the gateway's line or payload.
 type aliasSSEFrame struct {
-	name, data bool
+	name, data        bool
+	terminal, content bool
 }
 
 func (f *aliasSSEFrame) accept(line string) bool {
 	if line == "" {
+		// Compatibility parsers can skip named terminals without data.
+		// Treat one as contradictory even if it never emits a callback.
+		valid := !f.terminal || f.content
 		*f = aliasSSEFrame{}
-		return true
+		return valid
 	}
 	if len(line) > maxTimingFrameBytes || strings.IndexByte(line, '\r') >= 0 {
 		return false
@@ -73,11 +114,19 @@ func (f *aliasSSEFrame) accept(line string) bool {
 			return false
 		}
 		f.name = true
+		f.terminal = openAIStreamEventTypeIsTerminal(value)
 	case "data":
 		if !colon {
 			return false
 		}
 		f.data = true
+		if f.terminal {
+			data := strings.TrimSpace(value)
+			if data == "[DONE]" {
+				return false
+			}
+			f.content = f.content || data != ""
+		}
 	default:
 		// A misspelled event field must not hide a contradictory name.
 		return !strings.EqualFold(strings.TrimSpace(field), "event")
@@ -125,7 +174,7 @@ func dispatchAliasEvent(a *timing.ResultAliases, scanner *openAISSEJSONDocumentS
 
 // Only the upstream event, before normalization or output reconstruction,
 // may corroborate or contradict the IDs in the completed response.
-func observeAliasEvent(a *timing.ResultAliases, account *Account, event, header string, data []byte) {
+func observeAliasEvent(a *timing.ResultAliases, scope *responseAliasScope, event, header string, data []byte) {
 	if a == nil || !a.BeginData() {
 		return
 	}
@@ -162,10 +211,10 @@ func observeAliasEvent(a *timing.ResultAliases, account *Account, event, header 
 		return
 	}
 	if id := root.Get("response_id"); observedAliasValue(id) {
-		a.ObserveResponse(checkedResultDigest(account, id.Str))
+		a.ObserveResponse(scope.digest(id.Str))
 	}
 	if id := root.Get("item_id"); observedAliasValue(id) && messageAliasEvent(event, root) {
-		a.ObserveMessage(checkedResultDigest(account, id.Str))
+		a.ObserveMessage(scope.digest(id.Str))
 	}
 	if response := root.Get("response"); response.Exists() {
 		if !response.IsObject() || hasDuplicateJSONObjectKeys(response) {
@@ -173,15 +222,15 @@ func observeAliasEvent(a *timing.ResultAliases, account *Account, event, header 
 			return
 		}
 		if id := response.Get("id"); observedAliasValue(id) {
-			a.ObserveResponse(checkedResultDigest(account, id.Str))
+			a.ObserveResponse(scope.digest(id.Str))
 		}
 	}
 	if event == "response.output_item.added" || event == "response.output_item.done" {
-		observeAssistantID(a, account, root.Get("item"), false)
+		observeAssistantID(a, scope, root.Get("item"), false)
 	}
 }
 
-func observeAssistantID(a *timing.ResultAliases, account *Account, item gjson.Result, final bool) bool {
+func observeAssistantID(a *timing.ResultAliases, scope *responseAliasScope, item gjson.Result, final bool) bool {
 	if !item.IsObject() || hasDuplicateJSONObjectKeys(item) {
 		a.ObserveMessage("")
 		return false
@@ -196,14 +245,14 @@ func observeAssistantID(a *timing.ResultAliases, account *Account, item gjson.Re
 	}
 	id := item.Get("id")
 	if final || observedAliasValue(id) {
-		a.ObserveMessage(checkedResultDigest(account, id.Str))
+		a.ObserveMessage(scope.digest(id.Str))
 	}
 	return id.Str != ""
 }
 
 // Use the timing parser's original validated JSON view. Never look inside
 // input, metadata, tool results, free text or previously supplied messages.
-func observeTerminalAliases(a *timing.ResultAliases, account *Account, event string, root, reply gjson.Result) {
+func observeTerminalAliases(a *timing.ResultAliases, scope *responseAliasScope, event string, root, reply gjson.Result) {
 	if a == nil {
 		return
 	}
@@ -222,7 +271,7 @@ func observeTerminalAliases(a *timing.ResultAliases, account *Account, event str
 			return
 		}
 		if id := root.Get("response_id"); observedAliasValue(id) {
-			a.ObserveResponse(checkedResultDigest(account, id.Str))
+			a.ObserveResponse(scope.digest(id.Str))
 		}
 	} else if root.Get("response").Exists() || root.Get("type").Exists() {
 		a.Reject()
@@ -236,11 +285,15 @@ func observeTerminalAliases(a *timing.ResultAliases, account *Account, event str
 	output := reply.Get("output")
 	if output.IsArray() {
 		output.ForEach(func(_, item gjson.Result) bool {
-			if observeAssistantID(a, account, item, true) {
+			if observeAssistantID(a, scope, item, true) {
+				if hasMessage {
+					// A repeated item is not proof of a unique terminal message.
+					a.ObserveMessage("")
+				}
 				hasMessage = true
 			}
 			return true
 		})
 	}
-	a.Terminal(checkedResultDigest(account, reply.Get("id").Str), hasMessage, stream)
+	a.Terminal(scope.digest(reply.Get("id").Str), hasMessage, stream)
 }

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,12 +26,13 @@ func usageBillingIDs(id string) []string {
 // Combine the indexed alternatives inside a single predicate. All ownership,
 // date, model, row and key constraints must remain outside the OR, on both
 // the candidate query and the page read. A reused ID never collapses two rows.
-func appendUsageExact(ctx context.Context, conditions []string, args []any, f UsageLogFilters) ([]string, []any) {
+func appendUsageExact(ctx context.Context, conditions []string, args []any, f UsageLogFilters) ([]string, []any, string) {
+	var messageMatch string
 	lookup := f.RequestLookup
 	personal := f.PersonalRequestID != ""
 	if personal {
 		if f.UserID <= 0 || lookup != "" {
-			return append(conditions, "FALSE"), args
+			return append(conditions, "FALSE"), args, ""
 		}
 		lookup = f.PersonalRequestID
 	}
@@ -41,15 +43,38 @@ func appendUsageExact(ctx context.Context, conditions []string, args []any, f Us
 			matches = append(matches, fmt.Sprintf("upstream_request_id = $%d", len(args)+1))
 			args = append(args, lookup)
 		}
+		digest := f.MessageDigest(ctx)
 		if len(f.RequestAliases) > 0 {
-			matches = append(matches, fmt.Sprintf("id = ANY($%d)", len(args)+1))
-			args = append(args, pq.Array(slices.Sorted(maps.Keys(f.RequestAliases))))
+			ids := slices.Sorted(maps.Keys(f.RequestAliases))
+			clause := fmt.Sprintf("id = ANY($%d)", len(args)+1)
+			args = append(args, pq.Array(ids))
+			if digest != "" {
+				// Only legacy rows with no decision may use diagnostic message
+				// aliases. A new writer's NULL is final, even on a lost claim.
+				var legacy []int64
+				for _, id := range ids {
+					if f.RequestAliases[id] == "message" {
+						legacy = append(legacy, id)
+					}
+				}
+				if len(legacy) > 0 {
+					clause = fmt.Sprintf("(%s AND ((message_digest_checked IS NULL AND message_id_digest IS NULL) OR id <> ALL($%d)))", clause, len(args)+1)
+					args = append(args, pq.Array(legacy))
+				}
+			}
+			matches = append(matches, clause)
+		}
+		if digest != "" {
+			match := fmt.Sprintf("message_id_digest = $%d", len(args)+1)
+			matches = append(matches, match)
+			messageMatch = ", COALESCE(" + match + ", false) AS verified_message"
+			args = append(args, digest)
 		}
 	}
 	if len(matches) == 1 {
-		return append(conditions, matches[0]), args
+		return append(conditions, matches[0]), args, ""
 	}
-	return append(conditions, "("+strings.Join(matches, " OR ")+")"), args
+	return append(conditions, "("+strings.Join(matches, " OR ")+")"), args, messageMatch
 }
 
 func appendUsagePrefix(conditions []string, args []any, prefix string) ([]string, []any) {
@@ -66,7 +91,7 @@ func appendUsagePrefix(conditions []string, args []any, prefix string) ([]string
 	return append(conditions, "("+strings.Join(ranges, " OR ")+")"), args
 }
 
-func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where string, args []any, params pagination.PaginationParams, filters UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
+func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where string, args []any, params pagination.PaginationParams, filters UsageLogFilters, messageMatch string) ([]service.UsageLog, *pagination.PaginationResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -75,18 +100,15 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 	const maxMatches = 1000
 	order := usageLogOrderBy(params)
 
-	// On an exact first page, one extra authorized row distinguishes a
-	// complete small result from a sample. Sort only the bounded set. If
-	// the probe fills up, discard it and rerun the existing complete ID
-	// path under the SAME deadline. A hit never short-circuits diagnostics.
-	// Narrow pages go straight to IDs so they don't pay for a wide read
-	// before paging through even a small set of ambiguous matches.
+	// Small pages get evidence and details in one query. One extra row
+	// distinguishes a complete result from an unordered sample. Overflow
+	// and narrow pages use the ID-first path under the same deadline.
 	const probeRows = 8
 	if params.Page == 1 && params.Limit() >= probeRows && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
 		filters.RequestPrefix == "" && (filters.RequestLookup != "" || filters.PersonalRequestID != "") {
 		probe := fmt.Sprintf("SELECT * FROM (SELECT %s FROM usage_logs %s LIMIT %d) AS probe ORDER BY %s",
-			usageLogSelectColumns, where, probeRows+1, order)
-		logs, err := r.smallUsagePage(ctx, probe, args, probeRows)
+			usageLogSelectColumns+messageMatch, where, probeRows+1, order)
+		logs, verified, err := r.readUsageMatchPage(ctx, probe, args, probeRows, messageMatch != "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -95,6 +117,7 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 			for i := range logs {
 				complete[i] = logs[i].ID
 			}
+			markVerifiedMessages(filters, verified)
 			filters.SealRequestMatches(complete)
 			return logs, paginationResultFromTotal(int64(len(complete)), params), nil
 		}
@@ -102,7 +125,18 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 
 	query := fmt.Sprintf("SELECT ARRAY(SELECT id FROM (SELECT id, created_at, model, requested_model FROM usage_logs %s LIMIT %d) AS matched ORDER BY %s)", where, maxMatches+1, order)
 	var ids pq.Int64Array
-	if err := scanSingleRow(ctx, r.sql, query, args, &ids); err != nil {
+	var verified pq.Int64Array
+	targets := []any{&ids}
+	if messageMatch != "" {
+		// Keep the bound ahead of the sort. Both arrays come from the same
+		// candidate snapshot so an off-page hit can also suppress diagnostics.
+		query = fmt.Sprintf(`WITH matched AS MATERIALIZED (
+            SELECT id, created_at, model, requested_model%s FROM usage_logs %s LIMIT %d
+        ) SELECT ARRAY(SELECT id FROM matched ORDER BY %s),
+                 ARRAY(SELECT id FROM matched WHERE verified_message)`, messageMatch, where, maxMatches+1, order)
+		targets = append(targets, &verified)
+	}
+	if err := scanSingleRow(ctx, r.sql, query, args, targets...); err != nil {
 		return nil, nil, err
 	}
 	if len(ids) > maxMatches {
@@ -110,11 +144,23 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 			// Large administrative lookups retain their original fast paging.
 			// Without a bounded snapshot the client cannot safely export them.
 			filters.RequestMatch.Incomplete = true
-			return r.listUsageLogsWithFastPagination(ctx, "(SELECT * FROM usage_logs "+where+" OFFSET 0) AS matched", args, params)
+			from := "(SELECT * FROM usage_logs " + where + " OFFSET 0) AS matched"
+			if messageMatch != "" {
+				query := fmt.Sprintf("SELECT %s%s FROM %s ORDER BY %s LIMIT $%d OFFSET $%d", usageLogSelectColumns, messageMatch, from, order, len(args)+1, len(args)+2)
+				logs, hits, err := r.readUsageMatchPage(ctx, query, append(args, params.Limit()+1, params.Offset()), 0, true)
+				if err != nil {
+					return nil, nil, err
+				}
+				markVerifiedMessages(filters, hits)
+				logs, page := trimUsageLogLookahead(logs, params)
+				return logs, page, nil
+			}
+			return r.listUsageLogsWithFastPagination(ctx, from, args, params)
 		}
 		return nil, nil, usagestats.ErrRequestTooBroad
 	}
 
+	markVerifiedMessages(filters, verified)
 	filters.SealRequestMatches(ids)
 	page := paginationResultFromTotal(int64(len(ids)), params)
 	selected := paginateSlice(ids, params)
@@ -134,35 +180,63 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 	return logs, page, err
 }
 
-// An empty, non-nil slice proves there were no matches. A nil slice asks
-// the caller to use the original ID-first paging query under the same deadline.
-// A row outside the requested page may have a legacy snapshot that cannot be
-// decoded. Do not decode the extra row or reject an unordered overflow sample.
-func (r *usageLogRepository) smallUsagePage(ctx context.Context, query string, args []any, limit int) (logs []service.UsageLog, err error) {
+func markVerifiedMessages(f UsageLogFilters, ids []int64) {
+	if f.RequestAliases != nil {
+		for _, id := range ids {
+			f.RequestAliases[id] = "message"
+		}
+	}
+}
+
+// A request-specific projection avoids loading digests during ordinary
+// browsing, hydration, statistics or serialization.
+type usageMessageScanner struct {
+	*sql.Rows
+	verified bool
+}
+
+func (s *usageMessageScanner) Scan(dst ...any) error {
+	return s.Rows.Scan(append(dst, &s.verified)...)
+}
+
+// A nil probe asks for ID-first pagination. Never decode a damaged lookahead
+// or carry a discarded probe's evidence into the authoritative result.
+func (r *usageLogRepository) readUsageMatchPage(ctx context.Context, query string, args []any, probe int, messages bool) (logs []service.UsageLog, verified []int64, err error) {
 	rows, err := r.sql.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
-			logs, err = nil, closeErr
+			logs, verified, err = nil, nil, closeErr
 		}
 	}()
 	logs = make([]service.UsageLog, 0, 1)
+	scanner := &usageMessageScanner{Rows: rows}
 	for rows.Next() {
-		if len(logs) == limit {
-			return nil, nil
+		if probe > 0 && len(logs) == probe {
+			return nil, nil, nil
 		}
-		row, scanErr := scanUsageLog(rows)
+		var row *service.UsageLog
+		var scanErr error
+		if messages {
+			row, scanErr = scanUsageLog(scanner)
+		} else {
+			row, scanErr = scanUsageLog(rows)
+		}
 		if scanErr != nil {
-			// The bounded probe is sorted after its limit. Only the authoritative
-			// page can decide whether this row's decode error matters to the caller.
-			return nil, rows.Err()
+			if probe > 0 {
+				return nil, nil, rows.Err()
+			}
+			return nil, nil, scanErr
+		}
+		if scanner.verified {
+			verified = append(verified, row.ID)
 		}
 		logs = append(logs, *row)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return logs, nil
+	return logs, verified, nil
 }

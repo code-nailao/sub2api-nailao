@@ -119,6 +119,8 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
 			createdAt,
+			nil,  // no verified HTTP message
+			true, // new writer, no legacy enrichment
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
 
@@ -217,6 +219,8 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
 			createdAt,
+			nil,  // no verified HTTP message
+			true, // new writer, no legacy enrichment
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
 

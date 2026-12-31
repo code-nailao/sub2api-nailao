@@ -253,11 +253,7 @@ func (h *UsageHandler) list(c *gin.Context, resolve usagestats.RequestAliasResol
 	}
 
 	ctx := c.Request.Context()
-	if err := filters.ResolveRequestAliases(ctx, resolve); err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	records, result, err := h.usageService.ListWithFilters(ctx, params, filters)
+	records, result, err := h.usageService.ListWithRequestAliases(ctx, params, &filters, resolve)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

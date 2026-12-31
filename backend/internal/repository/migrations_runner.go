@@ -156,7 +156,7 @@ func ApplySourcesDeploymentMigrations(ctx context.Context, db *sql.DB, approved 
 }
 
 func deploymentMigrationBudget(verified []string) time.Duration {
-	if slices.Contains(verified, usageRequestPrefixMigration) {
+	if slices.Contains(verified, usageRequestPrefixMigration) || slices.Contains(verified, usageMessageIndexMigration) {
 		return 720 * time.Second
 	}
 	return 120 * time.Second
@@ -267,10 +267,10 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 					name, existing, checksum, name, name,
 				)
 			}
-			if name == usageRequestPrefixMigration {
+			if name == usageRequestPrefixMigration || name == usageMessageIndexMigration {
 				// A previous runner may have recorded a failed concurrent build.
 				// Report drift without rewriting history or replaying approved DDL.
-				if err := checkUsageRequestPrefixIndex(ctx, lockConn, false); err != nil {
+				if err := checkUsageIndex(ctx, lockConn, name, false); err != nil {
 					return fmt.Errorf("verify recorded migration %s: %w", name, err)
 				}
 			}
@@ -304,8 +304,8 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 				if stripSQLLineComment(trimmed) == "" {
 					continue
 				}
-				if extended && name == usageRequestPrefixMigration {
-					err = execUsagePrefixCreate(ctx, lockConn, trimmed)
+				if extended && (name == usageRequestPrefixMigration || name == usageMessageIndexMigration) {
+					err = execUsageIndexCreate(ctx, lockConn, name, trimmed)
 				} else {
 					_, err = lockConn.ExecContext(ctx, trimmed)
 				}
@@ -313,8 +313,8 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 					return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
 				}
 			}
-			if name == usageRequestPrefixMigration {
-				if err := checkUsageRequestPrefixIndex(ctx, lockConn, false); err != nil {
+			if name == usageRequestPrefixMigration || name == usageMessageIndexMigration {
+				if err := checkUsageIndex(ctx, lockConn, name, false); err != nil {
 					return fmt.Errorf("verify migration %s before recording: %w", name, err)
 				}
 			}
@@ -352,11 +352,18 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 	return nil
 }
 
-func execUsagePrefixCreate(ctx context.Context, conn *sql.Conn, stmt string) (err error) {
-	const create = `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_usage_logs_request_prefix
+func execUsageIndexCreate(ctx context.Context, conn *sql.Conn, migration, stmt string) (err error) {
+	var create string
+	switch migration {
+	case usageRequestPrefixMigration:
+		create = `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_usage_logs_request_prefix
     ON usage_logs (request_id COLLATE "C", created_at)`
-	if stripSQLLineComment(stmt) != create {
-		return errors.New("unexpected usage prefix migration statement")
+	case usageMessageIndexMigration:
+		create = `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_usage_logs_message_digest
+    ON public.usage_logs (message_id_digest) WHERE message_id_digest IS NOT NULL`
+	}
+	if create == "" || stripSQLLineComment(stmt) != create {
+		return errors.New("unexpected usage index migration statement")
 	}
 	var prior string
 	if err = conn.QueryRowContext(ctx, "SHOW statement_timeout").Scan(&prior); err != nil {
@@ -388,8 +395,8 @@ type migrationConnection interface {
 
 func prepareNonTransactionalMigration(ctx context.Context, db migrationConnection, name string) error {
 	switch name {
-	case usageRequestPrefixMigration:
-		return checkUsageRequestPrefixIndex(ctx, db, true)
+	case usageRequestPrefixMigration, usageMessageIndexMigration:
+		return checkUsageIndex(ctx, db, name, true)
 	case paymentOrdersOutTradeNoUniqueMigration:
 		return preparePaymentOrdersOutTradeNoUniqueMigration(ctx, db)
 	case schedulerOutboxPendingDedupKeyMigration:

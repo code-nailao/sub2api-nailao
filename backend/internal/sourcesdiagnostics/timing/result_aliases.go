@@ -1,6 +1,7 @@
 package timing
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
@@ -70,6 +71,11 @@ func validResultDigest(digest, tag string) bool {
 	return true
 }
 
+// The parser must still be handling the account bound to this HTTP attempt.
+func (a *ResultAliases) ForAccount(account int64) bool {
+	return a != nil && account > 0 && a.account == account
+}
+
 func (a *ResultAliases) Reject() { a.invalid = true }
 
 // Multiple independently parsed data documents within one undelimited
@@ -134,16 +140,66 @@ func (a *ResultAliases) Confirm() {
 	a.confirmed = a.PendingResponseDigest() != ""
 }
 
-func (r *Recorder) attachResultAliases(s *Snapshot, end Final) {
-	result := r.result
-	r.result = nil
-	if result == nil || result.invalid || !result.confirmed || s.UserID != result.user || s.APIKeyID != result.key ||
-		end.AccountID != result.account || s.AccountID != result.account || s.UsageRequestID == "" ||
-		s.StatusCode < 200 || s.StatusCode >= 300 || s.Outcome != Completed {
-		return
+// MessageIDDigest only accepts the complete wire form. The namespace is
+// part of the hash input as well as the stored value.
+func MessageIDDigest(id string) string {
+	if !strings.HasPrefix(id, "msg_") {
+		return ""
 	}
+	return ResultIDDigest(id)
+}
+
+// UsageMessage is copied out before the usage worker runs. It never refers to
+// a recorder, attempt, request, response body, key material or sampling queue.
+type UsageMessage struct {
+	user, key, account         int64
+	billing, response, message string
+}
+
+// Both destinations require the same last, confirmed HTTP attempt. Sampling
+// happens later, after Finish has handed off the diagnostic snapshot.
+func (r *Recorder) confirmedResult(end Final) *ResultAliases {
 	a := r.last()
-	if a != nil && a.Index == s.AttemptCount && a.Outcome == Completed {
+	if a == nil || a.Index != r.data.AttemptCount || a.Outcome != Completed ||
+		a.StatusCode < 200 || a.StatusCode >= 300 || r.data.UsageRequestID == "" ||
+		end.StatusCode < 200 || end.StatusCode >= 300 || end.StreamError {
+		return nil
+	}
+	result := r.result
+	if result == nil || result.invalid || !result.confirmed || end.UserID != result.user ||
+		end.APIKeyID != result.key || end.AccountID != result.account || a.AccountID != result.account {
+		return nil
+	}
+	return result
+}
+
+func (r *Recorder) UsageMessage(ctx context.Context, end Final) *UsageMessage {
+	if r == nil || From(ctx) != r || ctx.Err() != nil || r.sink == nil || current.Load() != r.sink {
+		return nil
+	}
+	result := r.confirmedResult(end)
+	if result == nil || result.messageConflict || !validResultDigest(result.message, messageTag) {
+		return nil
+	}
+	return &UsageMessage{user: result.user, key: result.key, account: result.account,
+		billing: r.data.UsageRequestID, response: result.response, message: result.message}
+}
+
+// Match the worker's actual billing identity, including any request ID
+// override. An observation cannot be reassigned to another result or row.
+func (m *UsageMessage) Digest(user, key, account int64, billing, responseID string) string {
+	if m == nil || m.user != user || m.key != key || m.account != account ||
+		m.billing != billing || m.response != ResultIDDigest(responseID) {
+		return ""
+	}
+	return m.message
+}
+
+func (r *Recorder) attachResultAliases(s *Snapshot, end Final) {
+	result := r.confirmedResult(end)
+	r.result = nil
+	if result != nil && s.Outcome == Completed {
+		a := r.last()
 		a.ResponseIDDigest, a.MessageIDDigest = result.response, result.message
 	}
 }
@@ -153,6 +209,7 @@ func (r *Recorder) attachResultAliases(s *Snapshot, end Final) {
 func (s *Snapshot) SanitizeResultAliases() {
 	for i := range s.Attempts {
 		a := &s.Attempts[i]
+		a.UsageMessageWriter = false
 		if i != len(s.Attempts)-1 || a.Index != s.AttemptCount || a.Index <= 0 ||
 			s.UserID <= 0 || s.APIKeyID <= 0 || s.AccountID <= 0 || a.AccountID != s.AccountID || s.UsageRequestID == "" ||
 			s.Outcome != Completed || a.Outcome != Completed || s.StatusCode < 200 || s.StatusCode >= 300 ||
@@ -163,5 +220,8 @@ func (s *Snapshot) SanitizeResultAliases() {
 		if !validResultDigest(a.MessageIDDigest, messageTag) {
 			a.MessageIDDigest = ""
 		}
+		// Stamp only sampled, verified messages at the storage boundary.
+		// A duplicate can be sampled even when its usage INSERT loses.
+		a.UsageMessageWriter = a.MessageIDDigest != ""
 	}
 }

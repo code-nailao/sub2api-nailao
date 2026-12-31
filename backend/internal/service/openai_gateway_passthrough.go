@@ -2500,6 +2500,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	streamID := newSourcesResponsesStreamID(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	requestTiming := timing.From(ctx)
+	aliasScope := newResponseAliasScope(requestTiming.ResultAliases(), c, account, resp)
 	prewarm := openAICachePrewarm(ctx)
 	clientDisconnected := false
 	if requestTiming != nil {
@@ -2662,7 +2663,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
-			observeAliasEvent(requestTiming.ResultAliases(), account, rawEventType, pendingSSEEventType, dataBytes)
+			observeAliasEvent(requestTiming.ResultAliases(), aliasScope, rawEventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
 				rawEventType = "response.failed"
@@ -2867,7 +2868,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					line = "data: " + trimmedData
 				}
 			}
-			observeUnclassifiedResponsesEvent(requestTiming, account, eventType, upstreamData, prewarm)
+			observeUnclassifiedResponsesEvent(requestTiming, aliasScope, eventType, upstreamData, prewarm)
 			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
 				semanticOutputSeen = true
@@ -3051,7 +3052,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	observeBufferedResponses(ctx, account, observer, resp.Body, body)
+	observeBufferedResponses(ctx, newResponseAliasScope(timing.From(ctx).ResultAliases(), c, account, resp), observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {
 			return &openaiNonStreamingResultPassthrough{usage: meter, OpenAIUsage: meter}, failure

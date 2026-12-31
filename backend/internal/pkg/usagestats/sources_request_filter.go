@@ -29,6 +29,38 @@ var ErrRequestTooBroad = apperrors.BadRequest("USAGE_REQUEST_TOO_BROAD", "Too ma
 type RequestMatchState struct {
 	Incomplete bool   `json:"request_match_incomplete,omitempty"`
 	Revision   string `json:"request_match_revision,omitempty"`
+	// The legacy diagnostic window cannot certify all historical messages.
+	Coverage string `json:"request_match_coverage,omitempty"`
+}
+
+const (
+	MessageUsageOnly         = "usage"
+	MessageRecentDiagnostics = "usage_and_recent_diagnostics"
+)
+
+// Bind the export to the final search scope even when the initial direct
+// read was reused after an empty diagnostic lookup.
+func (s *RequestMatchState) SetMessageCoverage(coverage string) {
+	s.Coverage = coverage
+	if s.Revision != "" && !s.Incomplete {
+		sum := sha256.Sum256([]byte(coverage + "\x00" + s.Revision))
+		s.Revision = hex.EncodeToString(sum[:])
+	}
+}
+
+// Only authorized exact searches can use the typed digest. A raw billing
+// filter, prefix or restricted administrator never opens this scope.
+func (f UsageLogFilters) MessageDigest(ctx context.Context) string {
+	if f.RequestPrefix != "" || adminaccess.RestrictedFromContext(ctx) != nil {
+		return ""
+	}
+	if f.PersonalRequestID != "" {
+		if f.UserID <= 0 || f.RequestLookup != "" {
+			return ""
+		}
+		return timing.MessageIDDigest(f.PersonalRequestID)
+	}
+	return timing.MessageIDDigest(f.RequestLookup)
 }
 
 // Bind an export to the ordered, authorized match set independently of page
@@ -82,7 +114,8 @@ func (f *UsageLogFilters) ResolveRequestAliases(ctx context.Context, resolve Req
 // legacy admin intersection of request_id, request_lookup and usage_log_id.
 func ValidRequestScope(q url.Values) bool {
 	if q.Has("upstream_request_id") || q.Has("client_request_id") || q.Has("gateway_request_id") ||
-		q.Has("message_id") || q.Has("response_id") || q.Has("attempt_id") || q.Has("request_match") {
+		q.Has("message_id") || q.Has("message_id_digest") || q.Has("response_id") || q.Has("attempt_id") ||
+		q.Has("request_match") || q.Has("request_match_coverage") {
 		return false
 	}
 	if !q.Has("request_id") && !q.Has("request_lookup") && !q.Has("usage_log_id") && !q.Has("request_prefix") {
