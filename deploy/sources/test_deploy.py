@@ -44,6 +44,7 @@ class FakeOps(deploy.Ops):
         # The real binary refuses to start against a database with pending
         # migrations until -migrate-only has applied them.
         self.migrated = False
+        self.migration_admission_receipt = f"{deploy.MIGRATION_ADMISSION_PREFIX} ready\n"
         self.unready_ports: set[int] = set()
         self.memory: dict[str, int] = {}
         self.memory_after_switch: int | None = None
@@ -109,17 +110,15 @@ class FakeOps(deploy.Ops):
                 port = int(args[args.index("--publish") + 1].split(":")[1])
             role = next((a.split("=", 1)[1] for a in args if a.startswith("SOURCES_PROCESS_ROLE=")), "serving")
             oneoff = "oneoff" in name
-            image = args[-1] if not oneoff else next(
-                args[i - 1] for i, arg in enumerate(args) if arg in
-                ("-list-pending-migrations", "-migrate-only", "-check-startup", "-export-web-assets"))
-            self.add(name, port, running=False, image=self.image_refs.get(image, image))
-            self.containers[name]["Image"] = image
-            self.containers[name]["role"] = role
             # One-off command flags use a single dash (-check-startup ...); docker's
             # own flags here are "--long" or "-e".
             start = next((i for i, a in enumerate(args)
                           if i > 2 and a.startswith("-") and not a.startswith("--") and a != "-e"
                           and not args[i - 1] == "-e"), len(args))
+            image = args[start - 1] if oneoff else args[-1]
+            self.add(name, port, running=False, image=self.image_refs.get(image, image))
+            self.containers[name]["Image"] = image
+            self.containers[name]["role"] = role
             self.containers[name]["cmd"] = args[start:] if oneoff else []
             if oneoff:
                 c = self.containers[name]
@@ -140,6 +139,8 @@ class FakeOps(deploy.Ops):
                 self.oneoffs.append(cmd)
                 if cmd[0] == "-list-pending-migrations":
                     out = f"INFO log line\n{deploy.PENDING_PREFIX} {self.pending}\n"
+                elif cmd[0] == "-check-migration-admission":
+                    out = self.migration_admission_receipt
                 elif cmd[0] == "-migrate-only":
                     self.migrated = True
                 elif cmd[0] == "-check-startup":
@@ -489,7 +490,8 @@ class DeployTest(unittest.TestCase):
         self.assertIsNone(state["in_progress"])
         self.assertEqual(["sources-main-a-serving", "sources-main-a-background"],
                          self.created())
-        self.assertEqual([["-list-pending-migrations"], ["-migrate-only", "001_add.sql"], ["-check-startup"],
+        self.assertEqual([["-list-pending-migrations"], ["-check-migration-admission", "001_add.sql"],
+                          ["-migrate-only", "001_add.sql"], ["-check-startup"],
                           ["-check-startup"], ["-export-web-assets", "/export"]], self.ops.oneoffs)
         upstream = self.ops.files[self.cfg.upstream_file]
         self.assertIn("127.0.0.1:9401 max_fails", upstream)
@@ -505,8 +507,35 @@ class DeployTest(unittest.TestCase):
         self.assertEqual("no", self.ops.containers["old-serving"]["HostConfig"]["RestartPolicy"]["Name"])
         self.assertEqual("ok", self.history()[-1]["result"])
         steps = [s["step"] for s in self.history()[-1]["steps"]]
-        self.assertEqual(["pull image", "preflight", "migrate", "startup check", "export assets", "start serving",
+        self.assertEqual(["pull image", "preflight", "migration admission", "migrate", "startup check", "export assets", "start serving",
                           "background handoff", "switch", "guard", "retire previous serving"], steps)
+
+    def test_migration_admission_refuses_to_prepare_after_blocked_or_unverified_receipt(self):
+        before = self.state()
+        route_before = self.ops.loaded_upstreams
+        prefix = deploy.MIGRATION_ADMISSION_PREFIX
+        for output, problem in (
+            (f"{prefix} blocked old snapshot\n", "blocked: a long transaction"),
+            (f"{prefix} unverified session statistics\n", "unverified: session statistics"),
+            (f"{prefix} ready\n{prefix} blocked relation locks\n", "unverified: no valid receipt"),
+            ("", "unverified: no valid receipt"),
+        ):
+            with self.subTest(problem=problem):
+                self.ops.migration_admission_receipt = output
+                self.ops.oneoffs.clear()
+                with self.assertRaisesRegex(deploy.DeployError, problem):
+                    self.deploy()
+                self.assertEqual([["-list-pending-migrations"], ["-check-migration-admission", "001_add.sql"]],
+                                 self.ops.oneoffs)
+                progress = self.state()["in_progress"]
+                self.assertEqual("preparing", progress["phase"])
+                self.assertEqual("done", progress["operations"]["migration admission"]["stage"])
+                self.assertNotIn("apply migrations", progress["operations"])
+                self.assertEqual(route_before, self.ops.loaded_upstreams)
+                self.assertEqual("failed", self.history()[-1]["result"])
+                self.assertEqual([], self.created())
+                deploy.Deployer(self.cfg, self.ops).abort()
+                self.assertEqual(before, self.state())
 
     def test_export_failure_leaves_owner_and_route_unchanged(self):
         original = self.ops.loaded_upstreams
@@ -4069,6 +4098,7 @@ docker kill --signal=TERM old-serving
     def test_dry_run_with_pending_migrations_skips_startup_check(self):
         self.ops.dry_run = True
         self.deploy()
+        self.assertIn(["-check-migration-admission", "001_add.sql"], self.ops.oneoffs)
         self.assertNotIn(["-check-startup"], self.ops.oneoffs)
         self.assertTrue(any("001_add.sql" in line and "skipped" in line and "dry run" in line
                             for line in self.ops.logs), self.ops.logs)
@@ -4079,6 +4109,7 @@ docker kill --signal=TERM old-serving
         self.ops.dry_run = True
         self.ops.pending = ""
         self.deploy()
+        self.assertFalse(any(cmd[0] == "-check-migration-admission" for cmd in self.ops.oneoffs))
         self.assertEqual(2, self.ops.oneoffs.count(["-check-startup"]))
         self.assertFalse(any("did NOT verify" in line for line in self.ops.logs))
 

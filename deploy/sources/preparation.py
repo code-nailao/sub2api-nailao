@@ -17,6 +17,7 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 TIMEOUT = deploy.DOCKER_STATUS_TIMEOUT_SECONDS
 OPERATIONS = {
     ("background", "-list-pending-migrations"): "list migrations",
+    ("background", "-check-migration-admission"): "migration admission",
     ("background", "-migrate-only"): "apply migrations",
     ("serving", "-check-startup"): "check serving",
     ("background", "-check-startup"): "check background",
@@ -106,6 +107,10 @@ class Preparation:
         serving, admin, known = deploy.observe_upstream_ports(self.cfg, self.ops)
         if not known or serving != [current["ports"]["serving"]] or admin != current["ports"]["background"]:
             raise deploy.DeployError("current release and managed route disagree; preparation retained")
+        reload = fresh.get("serving_last_reload")
+        if reload is not None and (reload.get("reload_confirmed") is not True
+                                   or reload.get("after_sha256") != self.progress["fingerprints"]["upstream_fingerprint"]):
+            raise deploy.DeployError("managed route reload is not confirmed; preparation retained")
         if (not self.runner.background_answering(current)
                 or not self.runner.held_serving_readiness(current, "serving")[1]):
             raise deploy.DeployError("current serving or background lock could not be confirmed healthy")
@@ -256,6 +261,10 @@ class Preparation:
                         or len(raw.split(",")) != len(set(raw.split(",")))):
                 raise deploy.DeployError("invalid pending migrations receipt")
             result = f"{deploy.PENDING_PREFIX} {raw}"
+        elif key == "migration admission":
+            receipt = self.runner.migration_admission_receipt(output)
+            if receipt:
+                result = f"{deploy.MIGRATION_ADMISSION_PREFIX} {receipt}"
         elif operation["command"] == ["-check-startup"]:
             self.runner.result_line(output, deploy.CHECK_PREFIX)
             result = f"{deploy.CHECK_PREFIX} verified"
@@ -271,6 +280,30 @@ class Preparation:
             result = f"{deploy.ASSETS_PREFIX} {count}"
         operation.update(stage="cleanup", result=result)
         self.save()
+
+    @staticmethod
+    def tracks(role: str, command: list[str]) -> bool:
+        return bool(command) and (role, command[0]) in OPERATIONS
+
+    def migration_will_start(self) -> bool:
+        return self.operations.get("apply migrations", {}).get("stage") in (None, "creating", "created")
+
+    def forget_completed(self, key: str) -> None:
+        if self.operations.get(key, {}).get("stage") != "done":
+            return
+        _, missing = self._inspect(self.operations[key])
+        if not missing:
+            raise deploy.DeployError(f"{key}: cannot confirm the completed one-off is still absent")
+        del self.operations[key]
+        self.save()
+
+    def refresh_admission(self, image: str, command: list[str]) -> None:
+        # An admission result describes a point in time. On resume, reconcile
+        # any old attempt before taking a new sample for the upcoming start.
+        stage = self.operations.get("migration admission", {}).get("stage")
+        if stage in ("starting", "cleanup"):
+            self.one_off(image, "background", command, None, deploy.MIGRATION_ADMISSION_TIMEOUT_SECONDS)
+        self.forget_completed("migration admission")
 
     def one_off(self, image: str, role: str, command: list[str],
                 mounts: list[Any] | None, timeout: float, *, key: str | None = None) -> str:
@@ -313,12 +346,7 @@ class Preparation:
         # Recheck live configuration and the read-only migration checksum
         # ledger before relying on it in a new release process.
         key = f"verify {role} startup"
-        if self.operations.get(key, {}).get("stage") == "done":
-            _, missing = self._inspect(self.operations[key])
-            if not missing:
-                raise deploy.DeployError(f"{key}: cannot confirm the completed one-off is still absent")
-            del self.operations[key]
-            self.save()
+        self.forget_completed(key)
         return self.one_off(image, role, ["-check-startup"], None, 600, key=key)
 
     def review_resume(self) -> None:

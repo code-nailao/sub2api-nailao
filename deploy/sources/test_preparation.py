@@ -95,8 +95,39 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.assertEqual("exited", self.ops.containers[op["container"]]["State"]["Status"])
         self.assertEqual((0, ""), self.cli("resume"))
         self.assertEqual(1, self.ops.oneoffs.count(["-migrate-only", "001_add.sql"]))
+        self.assertEqual(1, self.ops.oneoffs.count(["-check-migration-admission", "001_add.sql"]))
         self.assertEqual(2, self.ops.oneoffs.count(["-check-startup"]))
         self.assertIsNone(self.state()["in_progress"])
+
+    def test_resumed_migrator_requires_fresh_admission_before_start(self):
+        op = self.interrupt("apply migrations", ["docker", "create"], "creating")
+        admission = ["-check-migration-admission", "001_add.sql"]
+        self.assertEqual(1, self.ops.oneoffs.count(admission))
+        self.ops.migration_admission_receipt = f"{deploy.MIGRATION_ADMISSION_PREFIX} blocked old snapshot\n"
+
+        code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("blocked: a long transaction", error)
+        self.assertEqual(2, self.ops.oneoffs.count(admission))
+        self.assertEqual("created", self.ops.containers[op["container"]]["State"]["Status"])
+        self.assertNotIn(["-migrate-only", "001_add.sql"], self.ops.oneoffs)
+        self.assertFalse(self.ops.switched)
+
+        self.ops.migration_admission_receipt = f"{deploy.MIGRATION_ADMISSION_PREFIX} ready\n"
+        self.assertEqual((0, ""), self.cli("resume"))
+        self.assertEqual(3, self.ops.oneoffs.count(admission))
+        self.assertEqual(1, self.ops.oneoffs.count(["-migrate-only", "001_add.sql"]))
+
+    def test_admission_exit_before_client_receipt_does_not_reuse_stale_ready(self):
+        op = self.interrupt("migration admission", ["docker", "start"], "starting")
+        self.assertEqual("exited", self.ops.containers[op["container"]]["State"]["Status"])
+        self.ops.migration_admission_receipt = f"{deploy.MIGRATION_ADMISSION_PREFIX} blocked relation locks\n"
+        code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("blocked: competing relation locks", error)
+        self.assertEqual(2, self.ops.oneoffs.count(["-check-migration-admission", "001_add.sql"]))
+        self.assertNotIn(op["container"], self.ops.containers)
+        self.assertNotIn(["-migrate-only", "001_add.sql"], self.ops.oneoffs)
 
     def test_ledger_rejection_keeps_preparation_before_slot_use(self):
         self.interrupt("apply migrations", ["docker", "start"], "starting")
@@ -332,6 +363,15 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.assertNotIn(["docker", "rm", "-f", candidate], self.ops.commands)
         self.assertEqual("failed", self.state()["in_progress"]["phase"])
         self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+
+    def test_interrupted_new_preparation_cannot_proceed_with_unconfirmed_reload(self):
+        self.interrupt("list migrations", ["docker", "create"], "creating")
+        state = self.state()
+        state["serving_last_reload"] = {"reload_confirmed": False}
+        deploy.save_state(self.cfg, state)
+        self.assert_refuses("resume", "managed route reload is not confirmed")
+        self.assert_refuses("abort", "managed route reload is not confirmed")
+        self.assertFalse(self.ops.switched)
 
     def test_abort_can_resume_exact_cleanup_after_lost_remove_receipt(self):
         op = self.interrupt("list migrations", ["docker", "create"], "creating")

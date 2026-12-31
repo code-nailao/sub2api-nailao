@@ -59,6 +59,16 @@ DEFAULT_CONFIG = "/opt/sources-deploy/main.json"
 ROLES = ("serving", "background")
 SERVING_ROLES = ("serving",)
 PENDING_PREFIX = "SOURCES_PENDING_MIGRATIONS"
+MIGRATION_ADMISSION_PREFIX = "SOURCES_MIGRATION_ADMISSION"
+MIGRATION_ADMISSION_TIMEOUT_SECONDS = 15
+MIGRATION_ADMISSION_MESSAGES = {
+    "blocked migration lock": "blocked: the database migration lock is busy",
+    "blocked relation locks": "blocked: competing relation locks are present",
+    "blocked old snapshot": "blocked: a long transaction still holds a snapshot",
+    "unverified plan": "unverified: the migration plan or ledger could not be verified",
+    "unverified database": "unverified: the database check did not complete",
+    "unverified session statistics": "unverified: session statistics are unavailable or incomplete",
+}
 CHECK_PREFIX = "SOURCES_STARTUP_CHECK_OK"
 ASSETS_PREFIX = "SOURCES_WEB_ASSETS_EXPORTED"
 GIB = 1 << 30
@@ -1283,7 +1293,7 @@ class Deployer:
                 timeout: float = 600, mutate: bool = False) -> str:
         """Run the image once with the role's env and mounts; returns stdout.
         Read-only commands also run in dry-run mode; mutating ones are printed."""
-        if self._preparation is not None:
+        if self._preparation is not None and self._preparation.tracks(role, command):
             return self._preparation.one_off(image, role, command, extra_mounts, timeout)
         if mutate and self.ops.dry_run:
             self.ops.log(f"DRY-RUN one-off {image} {' '.join(command)}")
@@ -2220,6 +2230,31 @@ class Deployer:
         if problems:
             raise DeployError("preflight failed, nothing changed:\n  - " + "\n  - ".join(problems))
 
+    @staticmethod
+    def migration_admission_receipt(output: str) -> str:
+        receipts = [line[len(MIGRATION_ADMISSION_PREFIX):].strip() for line in output.splitlines()
+                    if line == MIGRATION_ADMISSION_PREFIX or line.startswith(MIGRATION_ADMISSION_PREFIX + " ")]
+        if len(receipts) == 1 and (receipts[0] == "ready" or receipts[0] in MIGRATION_ADMISSION_MESSAGES):
+            return receipts[0]
+        return ""
+
+    def check_migration_admission(self, image: str, approved: list[str]) -> None:
+        command = ["-check-migration-admission", ",".join(approved)]
+        try:
+            if self._preparation is not None:
+                self._preparation.refresh_admission(image, command)
+            out = self.one_off(image, "background", command, timeout=MIGRATION_ADMISSION_TIMEOUT_SECONDS)
+        except OneOffUnconfirmed:
+            raise
+        except DeployError:
+            raise DeployError("migration admission unverified: the candidate check did not complete") from None
+        receipt = self.migration_admission_receipt(out)
+        if receipt == "ready":
+            self.log("   migration admission: ready")
+            return
+        raise DeployError("migration admission " + MIGRATION_ADMISSION_MESSAGES.get(
+            receipt, "unverified: no valid receipt from the candidate check"))
+
     def export_assets(self, image: str) -> dict[str, Any]:
         staging = os.path.join(self.cfg.work_dir, "assets-staging")
         if self._preparation is None or not self._preparation.has_export_intent():
@@ -3101,10 +3136,14 @@ class Deployer:
                     raise DeployError("a held release requires additive migrations; contract migrations are not allowed")
                 raise DeployError(f"contract migrations need --allow-contract: {contract}; nothing changed")
             self.log(f"   pending migrations: {pending or 'none'}")
+        will_migrate = bool(pending and (self._preparation is None or self._preparation.migration_will_start()))
+        if will_migrate:
+            with self.step("migration admission"):
+                self.check_migration_admission(run_image, pending)
         if self._preparation is None:
             self._mark(state, target, "migrate")
         if pending:
-            with self.step("migrate"):
+            with self.step("migrate" if will_migrate else "verify prior migration"):
                 self.one_off(run_image, "background", ["-migrate-only", ",".join(pending)], timeout=900, mutate=True)
         # A dry run only prints -migrate-only, and the binary's startup
         # check refuses a database with pending migrations, so running it
