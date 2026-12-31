@@ -170,9 +170,8 @@ func accepts(p Params, kind, fallback string) bool {
 	return slices.Contains(p.Inputs, kind)
 }
 
-func referenceLimit(value, ceiling int) int {
-	if value == 0 {
-		return 1
-	}
-	return min(value, ceiling)
+// Zero means the reviewed catalog specifies no count limit. The request
+// byte budget and each asset's validation still apply independently.
+func referenceCountAllowed(count, maximum int) bool {
+	return maximum == 0 || count <= maximum
 }

@@ -404,6 +404,74 @@ describe('complete price export', () => {
 })
 
 describe('actual-cost downloads', () => {
+  it('exports each public reference tier at full precision without duplicating holds or repricing it', () => {
+    const quotes = [
+      { unit: 'second', variant: 'video_with_audio', resolution: '720p', quality: 'high',
+        usd: '0.000000123456789012', credit: '0.000000246913578024', estimated: true },
+      { unit: 'million_tokens', variant: 'video_input', usd: '7', credit: '14' }
+    ]
+    const video = {
+      id: 'sample/clip', capability: 'video', enabled: true, available: true, verified: true,
+      max_cost: '3', estimated_max_credit: 6, units: ['video_token'],
+      reference_prices: [
+        { ...quotes[0], private_note: 'hidden' }, quotes[1],
+        { ...quotes[1], usd: 'hidden' }
+      ]
+    }
+    const response = { description: '', groups: [group({
+      models: [], user_rate_multiplier: 2, video_rate_independent: true, video_rate_multiplier: 8,
+      model_hub: { models: [video, { ...video, id: 'inactive', enabled: false }] }
+    })] }
+    const before = JSON.stringify(response)
+    const rows = records(buildPlazaCsv(buildPlazaRows(response.groups, 'all'), 'view'))
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatchObject({ row_kind: 'model_hub', estimated_max_credit: '6', reference_credit: '' })
+    expect(rows[1]).toMatchObject({
+      row_kind: 'model_hub_reference', model: video.id, capability: 'video', effective_rate: '2',
+      unit: 'second', reference_variant: 'video_with_audio', reference_resolution: '720p',
+      reference_quality: 'high', reference_estimated: 'true', reference_usd: quotes[0].usd,
+      reference_credit: quotes[0].credit, estimated_max_credit: '', per_request_paid: '', input_paid: ''
+    })
+    expect(rows[2]).toMatchObject({
+      row_kind: 'model_hub_reference', unit: 'million_tokens', reference_variant: 'video_input',
+      reference_resolution: '', reference_quality: '', reference_estimated: 'false',
+      reference_usd: '7', reference_credit: '14', estimated_max_credit: ''
+    })
+    const doc = JSON.parse(buildPlazaJson(response))
+    expect(doc.groups[0].model_hub.models[0].reference_prices).toEqual(quotes)
+    expect(doc.price_rows).toEqual(rows)
+    const md = buildPlazaMarkdown(response)
+    expect(md).toContain('参考单价')
+    expect(md).toContain('USD')
+    expect(md).toContain('CREDIT')
+    expect(md).toContain('每秒')
+    expect(md).toContain('每百万 Token')
+    expect(md).toContain(`视频（含音频） · 720p · high | 每秒 | ${quotes[0].credit} | ${quotes[0].usd} | 估算`)
+    expect(md).toContain('含参考视频 | 每百万 Token | 14 | 7 | 参考')
+    expect(md).toContain('24 帧/秒')
+    expect(md).toContain('输入和输出时长')
+    expect(JSON.stringify([md, doc, rows])).not.toMatch(/hidden|private_note|inactive/)
+    expect(JSON.stringify(response)).toBe(before)
+  })
+
+  it('keeps missing references blank and an explicit zero credit on its own row', () => {
+    const item = {
+      id: 'sample/item', capability: 'image', enabled: true, verified: true, available: true,
+      max_cost: '1', estimated_max_credit: 0
+    }
+    const groups = [group({
+      models: [], user_rate_multiplier: 0, model_hub: { models: [
+        { ...item, id: 'sample/empty', reference_prices: [] },
+        { ...item, reference_prices: [{ unit: 'image', usd: '1', credit: '0' }] }
+      ] }
+    })]
+    const rows = records(buildPlazaCsv(buildPlazaRows(groups, 'all'), 'all-groups'))
+    expect(rows.filter(r => r.row_kind === 'model_hub_reference')).toMatchObject([
+      { model: item.id, reference_usd: '1', reference_credit: '0', effective_rate: '0' }
+    ])
+    expect(rows.find(r => r.model === 'sample/empty')).toMatchObject({ reference_credit: '', reference_usd: '' })
+  })
+
   it('preserves scopes, does not invent fixed prices and excludes private or stale metadata', () => {
     const video = {
       id: 'same', capability: 'video', enabled: true, available: true, verified: true,
@@ -439,7 +507,8 @@ describe('actual-cost downloads', () => {
     expect(markdown).toContain('实际费用 × 生效倍率')
     expect(markdown).toContain('视频秒数 · 视频 Token')
     expect(markdown).toContain('POST /v1/embeddings')
-    expect(markdown).toContain('$0.00000001')
+    expect(markdown).toContain('0.00000001 额度')
+    expect(markdown).not.toContain('### 参考单价')
     expect(markdown).not.toMatch(/hidden|legacy|paused|CREDIT\/次/)
   })
 })

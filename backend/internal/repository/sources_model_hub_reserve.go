@@ -48,16 +48,20 @@ func (r *usageBillingRepository) HubReserve(ctx context.Context, t *service.HubT
 		t.UpstreamID != "" || t.PollOrigin != "" || t.Cost != "" || t.Actual != 0 || t.Result != "" {
 		return nil, false, service.ErrHubConflict
 	}
-	accountHold, err := service.HubHold(t.MaxCost, t.AccountRate)
-	if err != nil || accountHold >= 1e10 {
-		return nil, false, service.ErrHubConflict
-	}
+	// Scope any smaller per-request ceiling to this admission, never a retry.
+	draft := *t
+	t = &draft
 	account, err := admitHubAccount(ctx, tx, t)
 	if err != nil {
 		return nil, false, err
 	}
 	if err = admitHubGroup(ctx, tx, t, account); err != nil {
 		return nil, false, err
+	}
+	hold = t.Hold
+	accountHold, err := service.HubHold(t.MaxCost, t.AccountRate)
+	if err != nil || accountHold >= 1e10 {
+		return nil, false, service.ErrHubConflict
 	}
 	if err = admitHubCapacity(ctx, tx, t, accountHold); err != nil {
 		return nil, false, err
@@ -178,17 +182,36 @@ func admitHubCatalog(ctx context.Context, tx *sql.Tx, t *service.HubTask, accoun
 		return service.ErrHubConflict
 	}
 	var revision int64
-	err := tx.QueryRowContext(ctx, `SELECT revision FROM sources_model_hub_catalog
+	var offer []byte
+	err := tx.QueryRowContext(ctx, `SELECT revision,
+        CASE WHEN $7::boolean THEN (SELECT item FROM jsonb_array_elements(models) item
+            WHERE item->>'id'=$4::text AND item->>'capability'=$5::text) END
+        FROM sources_model_hub_catalog
         WHERE group_id=$1 AND revision=$2 AND binding_digest=$3 AND NOT paused
         AND synced_at<=clock_timestamp() AND synced_at>clock_timestamp()-interval '24 hours'
         AND models @> jsonb_build_array(jsonb_build_object('id',$4::text,'capability',$5::text,
             'max_cost',$6::text,'enabled',true,'verified',true,'available',true))
-        FOR SHARE SKIP LOCKED`, t.GroupID, t.CatalogRevision, t.CatalogDigest, t.Model, t.Capability, t.MaxCost).Scan(&revision)
+        FOR SHARE SKIP LOCKED`, t.GroupID, t.CatalogRevision, t.CatalogDigest, t.Model, t.Capability, t.MaxCost,
+		t.Capability == hub.Video && t.VideoSpec != nil).Scan(&revision, &offer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.ErrHubConflict
 	}
 	if err != nil {
 		return err
+	}
+
+	// Derive a tighter ceiling only from the same locked, reviewed offer.
+	// Both holds and every later receipt check use this immutable snapshot.
+	if len(offer) > 0 {
+		var model hub.Model
+		if json.Unmarshal(offer, &model) != nil || model.ID != t.Model || model.MaxCost != t.MaxCost {
+			return service.ErrHubConflict
+		}
+		t.MaxCost = hub.VideoCeiling(model, t.VideoSpec)
+		t.Hold, err = service.HubHold(t.MaxCost, t.Rate)
+		if err != nil {
+			return service.ErrHubConflict
+		}
 	}
 
 	// The selected account is already locked and its fingerprint verified.

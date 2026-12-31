@@ -2,6 +2,8 @@ package hub
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -55,6 +57,41 @@ func CommonCatalog(first, next []Model) []Model {
 	return slices.DeleteFunc(first, func(m Model) bool { return !sameOffer(m, byKey[m.key()]) })
 }
 
+func (m Model) videoReferenceOffer() bool {
+	return m.Capability == Video && videoReferenceProfile(m.discovered()) &&
+		positiveVideoRate(m.Pricing["video_tokens"]) && positiveVideoRate(m.Pricing["video_tokens_with_video_input"])
+}
+
+// Compare the exact projection made by older parsers. Discovery can now
+// describe more options for the same upstream record. Only the prior grant
+// survives, and only under an unchanged raw fingerprint and full price map.
+// Account intersection deliberately continues to use strict sameOffer.
+func sameLegacyOffer(previous, current Model) bool {
+	if previous.DiscoveredParams == nil || !previous.Available || !current.Available ||
+		!maps.Equal(previous.Pricing, current.Pricing) {
+		return false
+	}
+	digest, err := hex.DecodeString(current.Pricing["_digest"])
+	if err != nil || len(digest) != sha256.Size {
+		return false
+	}
+	p := current.discovered()
+	switch current.Capability {
+	case Image:
+		p.MaxImages = min(8, p.MaxImages) // Historical discovery only.
+	case Video:
+		if !slices.Contains(previous.DiscoveredParams.Inputs, Image) {
+			p.Inputs = slices.DeleteFunc(slices.Clone(p.Inputs), func(input string) bool { return input == Image })
+		}
+		if current.videoReferenceOffer() {
+			p.Durations = fixedDurations(p.Durations)
+		}
+	default:
+		return false
+	}
+	return sameCatalogParams(previous.discovered(), p)
+}
+
 // MergeCatalog carries a review forward only while the complete upstream
 // offer is unchanged. Keep withdrawn offers for the following review cycle
 // so an operator can see why an entry disappeared.
@@ -70,9 +107,11 @@ func MergeCatalog(stored, observed []Model, sameSource bool) []Model {
 		source := model.Params
 		model.DiscoveredParams = &source
 		model.Enabled, model.Verified, model.MaxCost = false, false, ""
-		if sameSource && sameOffer(previous, model) {
+		if sameSource && (sameOffer(previous, model) || sameLegacyOffer(previous, model)) {
 			model.Enabled, model.Verified, model.MaxCost = previous.Enabled, previous.Verified, previous.MaxCost
 			model.Params = previous.Params
+		} else if slices.Contains(source.Durations, -1) {
+			model.Params.Durations = fixedDurations(source.Durations)
 		}
 		models = append(models, model)
 	}
@@ -109,7 +148,7 @@ func ReviewCatalog(stored, edits []Model) ([]Model, error) {
 		// An unchanged unreviewed entry should not block pausing the group.
 		if edit.Verified || !sameCatalogParams(edit.Params, m.Params) {
 			p, valid := reviewParams(m.Capability, m.discovered(), edit.Params)
-			if !valid {
+			if !valid || (slices.Contains(p.Durations, -1) && !m.videoReferenceOffer()) {
 				return nil, errReview
 			}
 			m.Params = p
@@ -190,6 +229,30 @@ func catalogFormat(capability, format string) bool {
 	}
 }
 
+func fixedDurations(source []int) []int {
+	return slices.DeleteFunc(slices.Clone(source), func(n int) bool { return n == -1 })
+}
+
+// Automatic duration is opt-in and always accompanied by a fixed default.
+func reviewDurations(kind string, source []int, selected *[]int) bool {
+	auto := kind == Video && slices.Contains(source, -1)
+	if auto && len(*selected) == 0 {
+		*selected = fixedDurations(source)
+	}
+	return restrictEnum(selected, source, 121, func(n int) bool {
+		return (n > 0 && n <= 120) || (n == -1 && auto)
+	}) && (kind != Video || len(*selected) > 0 && (*selected)[0] > 0)
+}
+
+// Clearing an operator limit restores the source constraint. A missing
+// upstream maximum leaves the count open, even when a minimum is required.
+func reviewReferenceLimit(limit *int, source int) bool {
+	if *limit == 0 {
+		*limit = source
+	}
+	return *limit >= 0 && referenceCountAllowed(*limit, source)
+}
+
 func reviewParams(capability string, source, p Params) (Params, bool) {
 	maxInput := 32000
 	switch capability {
@@ -215,16 +278,16 @@ func reviewParams(capability string, source, p Params) (Params, bool) {
 	p.RequiredInputs, p.AllowSize = source.RequiredInputs, source.AllowSize
 	valid := restrictMaximum(&p.MaxInput, source.MaxInput, maxInput) &&
 		restrictMaximum(&p.MaxTokens, source.MaxTokens, 131072) &&
-		restrictMaximum(&p.MaxImages, source.MaxImages, 8) &&
-		restrictMaximum(&p.MaxVideos, source.MaxVideos, 4) &&
-		restrictMaximum(&p.MaxAudios, source.MaxAudios, 4) &&
-		p.MinImages >= source.MinImages && p.MinImages <= p.MaxImages &&
+		reviewReferenceLimit(&p.MaxImages, source.MaxImages) &&
+		reviewReferenceLimit(&p.MaxVideos, source.MaxVideos) &&
+		reviewReferenceLimit(&p.MaxAudios, source.MaxAudios) &&
+		p.MinImages >= 0 && p.MinImages >= source.MinImages && referenceCountAllowed(p.MinImages, p.MaxImages) &&
 		(p.MinSpeed == 0 && p.MaxSpeed == 0 || capability == Speech && source.MaxSpeed > 0 && p.MinSpeed >= 0.25 && p.MaxSpeed <= 4) &&
 		p.MinSpeed >= source.MinSpeed && p.MinSpeed <= p.MaxSpeed &&
 		(source.MaxSpeed == 0 || p.MaxSpeed <= source.MaxSpeed) &&
 		(!p.GenerateAudio || source.GenerateAudio) && (!p.Stream || source.Stream) &&
 		(source.AllowSize || len(source.Sizes) != 0 || len(p.Sizes) == 0) &&
-		restrictEnum(&p.Durations, source.Durations, 120, func(n int) bool { return n > 0 && n <= 120 }) &&
+		reviewDurations(capability, source.Durations, &p.Durations) &&
 		restrictEnum(&p.Frames, source.Frames, 2, func(s string) bool { return s == "first_frame" || s == "last_frame" }) &&
 		restrictEnum(&p.Inputs, source.Inputs, 4, func(s string) bool { return s == Image || s == Video || s == "audio" || s == Text }) &&
 		restrictEnum(&p.Resolutions, source.Resolutions, 64, optionName) &&
@@ -233,7 +296,7 @@ func reviewParams(capability string, source, p Params) (Params, bool) {
 		restrictEnum(&p.Sizes, source.Sizes, 128, catalogDimensions) &&
 		restrictEnum(&p.Formats, source.Formats, 32, func(s string) bool { return catalogFormat(capability, s) }) &&
 		restrictEnum(&p.Voices, source.Voices, 2048, optionName)
-	if !valid || capability == Video && len(p.Durations) == 0 || len(p.Frames) > 0 && len(source.Frames) == 0 && !slices.Contains(source.Inputs, Image) {
+	if !valid || len(p.Frames) > 0 && len(source.Frames) == 0 && !slices.Contains(source.Inputs, Image) {
 		return Params{}, false
 	}
 	if len(p.Inputs) > 0 && (capability == Transcription && !slices.Contains(p.Inputs, "audio") ||

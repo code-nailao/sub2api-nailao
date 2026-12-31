@@ -209,9 +209,13 @@ func catalogPriceKey(key string) bool {
 
 func catalogPricing(entry catalogEntry, d catalogDetail) (map[string]string, error) {
 	prices := map[string]string{}
+	opaque := false
 	for _, src := range []map[string]any{entry.Pricing, d.SKUs} {
 		for key, value := range src {
 			if !catalogPriceKey(key) {
+				// An unknown dimension could add a fee. Preserve only that
+				// fact so admission falls back to the full reviewed ceiling.
+				opaque = true
 				continue
 			}
 			number, ok := value.(string)
@@ -223,6 +227,9 @@ func catalogPricing(entry catalogEntry, d catalogDetail) (map[string]string, err
 			}
 			prices[key] = number
 		}
+	}
+	if opaque && prices["video_tokens"] != "" {
+		prices["_opaque_video_price"] = "1"
 	}
 	// Keep opaque tiers and model-specific constraints in the review
 	// fingerprint only. Marshaling decoded maps canonicalizes key order.

@@ -196,6 +196,9 @@ func (m *ModelHub) reserveSubmission(ctx context.Context, k *APIKey, sub *HubSub
 		return nil, nil, false, ErrHubUnavailable
 	}
 	base := sub.task
+	if base.Capability == hub.Video {
+		base.VideoSpec = hub.PreparedVideoSpec(sub.body)
+	}
 	if base.Capability == hub.Decisions || base.Capability == hub.Text {
 		ctx = WithTextGenerationStream(ctx, base.Stream)
 		if err := m.gateway.checkTextGenerationSelectionGroup(ctx, k.GroupID); err != nil {

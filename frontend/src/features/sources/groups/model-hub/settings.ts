@@ -23,7 +23,7 @@ const formats: Record<string, string[]> = {
 
 interface Field {
   key: string
-  kind: 'toggle' | 'list' | 'number'
+  kind: 'toggle' | 'list' | 'number' | 'referenceCount'
   options?: (string | number)[]
   min?: number
   max?: number
@@ -38,7 +38,7 @@ export function paramFields(model: HubModel): Field[] {
     qualities: model.capability === 'video' ? ['low', 'high'] : ['auto', 'low', 'medium', 'high', 'xhigh', 'max']
   }
   const numeric: Record<string, number> = {
-    max_images: 8, max_videos: 4, max_audios: 4, max_tokens: 131072,
+    max_tokens: 131072,
     max_input: model.capability === 'transcription' ? 25 * 1024 * 1024
       : ['speech', 'image', 'video'].includes(model.capability) ? 32000 : 1000000
   }
@@ -52,9 +52,12 @@ export function paramFields(model: HubModel): Field[] {
       if (known.min_speed && known.max_speed) {
         result.push({ key, kind: 'number', min: Math.max(0.25, Number(known.min_speed)), max: Math.min(4, Number(known.max_speed)) })
       }
+    } else if (['max_images', 'max_videos', 'max_audios'].includes(key)) {
+      const min = key === 'max_images' ? Math.max(1, known.min_images ?? 0, model.params?.min_images ?? 0) : 1
+      const max = typeof limit === 'number' && limit > 0 ? limit : undefined
+      result.push({ key, kind: 'referenceCount', min, max })
     } else if (key in numeric) {
-      const min = key === 'max_images' && known.min_images ? Number(known.min_images) : 1
-      result.push({ key, kind: 'number', min, max: Math.min(Number(limit) || Infinity, numeric[key]) })
+      result.push({ key, kind: 'number', min: 1, max: Math.min(Number(limit) || Infinity, numeric[key]) })
     } else if (key !== 'sizes' || known.allow_size || known.sizes?.length) {
       result.push({ key, kind: 'list', options: Array.isArray(limit) && limit.length ? limit : options[key] })
     }
@@ -66,16 +69,24 @@ export function validField(model: HubModel, field: Field) {
   const value = model.params?.[field.key]
   if (value == null) return true
   if (field.kind === 'toggle') return typeof value === 'boolean'
+  if (field.kind === 'referenceCount') {
+    return value === 0 || (typeof value === 'number' && Number.isSafeInteger(value) &&
+      value >= field.min! && (field.max == null || value <= field.max))
+  }
   if (field.kind === 'number') {
     return typeof value === 'number' && (field.key.endsWith('_speed') || Number.isInteger(value)) &&
       value >= field.min! && value <= field.max!
   }
   const allowed = new Set(field.options)
-  const limits: Record<string, number> = { durations: 120, sizes: 128, voices: 2048 }
+  const limits: Record<string, number> = { durations: 121, sizes: 128, voices: 2048 }
   return Array.isArray(value) && value.length > 0 && value.length <= (limits[field.key] ?? 64) &&
-    new Set(value).size === value.length && value.every(v => {
+    new Set(value).size === value.length && value.every((v, index) => {
       if (allowed.size && !allowed.has(v)) return false
-      if (field.key === 'durations') return Number.isInteger(v) && v > 0 && v <= 120
+      if (field.key === 'durations') {
+        // The first entry is used when a request omits duration. It must be fixed.
+        if (v === -1) return index > 0 && allowed.has(-1)
+        return Number.isInteger(v) && v > 0 && v <= 120
+      }
       if (typeof v !== 'string') return false
       if (field.key === 'sizes') {
         return /^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(v) && v.split('x').every(d => Number(d) <= 8192)

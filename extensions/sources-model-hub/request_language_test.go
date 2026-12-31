@@ -93,11 +93,43 @@ func TestHubLanguageModalities(t *testing.T) {
 	languageRequest(t, path, image, languageMessage, false)
 	languageRequest(t, path, image, `"messages":[{"role":"system","content":[`+languageImagePart+`]}]`, false)
 	double := `"messages":[{"role":"user","content":[` + languageImagePart + `]},{"role":"user","content":[` + languageImagePart + `]}]`
+	languageRequest(t, path, image, double, true)
+	image.MaxImages = 1
 	languageRequest(t, path, image, double, false)
 	image.MaxImages = 2
 	languageRequest(t, path, image, double, true)
 	image.RequiredInputs = []string{Text}
 	languageRequest(t, path, image, double, false)
+}
+
+func TestHubLanguageImageCounts(t *testing.T) {
+	many := strings.TrimSuffix(strings.Repeat(languageImagePart+",", 65), ",")
+	images := strings.TrimSuffix(strings.Repeat(languageImagePart+",", 257), ",")
+	docs := strings.TrimSuffix(strings.Repeat(`{"image":`+languageImageURL+`},`, 65), ",")
+	const questions = `],"questions":{"q":{"type":"box","instructions":"A"}}`
+	for _, tc := range []struct {
+		path, body string
+		count      int
+	}{
+		{"/chat/completions", `"messages":[{"role":"user","content":[` + many + `]}]`, 65},
+		{"/embeddings", `"input":[{"content":[` + many + `]}]`, 65},
+		{"/rerank", `"query":"A","documents":[` + docs + `]`, 65},
+		{"/decisions", `"state":[` + images + questions, 257},
+	} {
+		for _, maxImages := range []int{-1, 0, tc.count - 1, tc.count} {
+			p := Params{Inputs: []string{Text, Image}, MaxImages: maxImages}
+			languageRequest(t, tc.path, p, tc.body, maxImages == 0 || maxImages == tc.count)
+		}
+	}
+	p := Params{Inputs: []string{Text, Image}}
+	for _, n := range []int{64, 65} {
+		parts := strings.Repeat(`{"type":"text","text":"A"},`, n) + many
+		languageRequest(t, "/embeddings", p, `"input":[{"content":[`+parts+`]}]`, n == 64)
+	}
+	for _, n := range []int{256, 257} {
+		parts := strings.Repeat(`"A",`, n) + many
+		languageRequest(t, "/decisions", p, `"state":[`+parts+questions, n == 256)
+	}
 }
 
 func TestHubLanguageDecisionSchema(t *testing.T) {

@@ -45,11 +45,11 @@ func TestParseCatalogIntersectsEndpointsAndParameters(t *testing.T) {
 		}
 		switch m.Capability {
 		case Image:
-			if p.MinImages != 1 || p.MaxImages != 8 || !p.AllowSize || !slices.Equal(p.Qualities, []string{"high"}) || !slices.Equal(p.Formats, []string{"jpeg"}) || !slices.Equal(p.Resolutions, []string{"1K"}) {
+			if p.MinImages != 1 || p.MaxImages != 12 || !p.AllowSize || !slices.Equal(p.Qualities, []string{"high"}) || !slices.Equal(p.Formats, []string{"jpeg"}) || !slices.Equal(p.Resolutions, []string{"1K"}) {
 				t.Fatal("wrong image parameters")
 			}
 		case Video:
-			if !slices.Equal(p.Durations, []int{6}) || !p.GenerateAudio || !slices.Equal(p.Frames, []string{"first_frame", "last_frame"}) || slices.Contains(p.Inputs, Image) || !slices.Contains(p.RequiredInputs, Image) || m.Pricing["duration_seconds_720p"] != "3" {
+			if !slices.Equal(p.Durations, []int{6}) || !p.GenerateAudio || !slices.Equal(p.Frames, []string{"first_frame", "last_frame"}) || !slices.Contains(p.Inputs, Image) || !slices.Contains(p.RequiredInputs, Image) || m.Pricing["duration_seconds_720p"] != "3" {
 				t.Fatal("wrong video constraints")
 			}
 		case Speech:

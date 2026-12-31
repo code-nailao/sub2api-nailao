@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	hub "sources.local/modelhub"
 )
 
 type HubBinding struct {
@@ -25,6 +27,8 @@ type ModelHub struct {
 }
 type HubTask struct {
 	// Only used while verifying the grant against the database on admission.
+	VideoSpec *hub.VideoSpec `json:"-"`
+
 	CatalogRevision    int64   `json:"-"`
 	CatalogDigest      string  `json:"-"`
 	ReviewAudit        string  `json:"-"`

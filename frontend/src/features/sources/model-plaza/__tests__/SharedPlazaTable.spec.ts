@@ -680,8 +680,10 @@ describe('published actual-cost models', () => {
     expect(wrapper.text()).toContain('视频秒数 · 视频 Token')
     expect(wrapper.text()).toContain('搜索单元')
     expect(wrapper.text()).toContain('按实际费用 × 生效倍率')
-    expect(wrapper.text()).toContain('单次预估上限')
-    expect(wrapper.text()).toContain('$1')
+    expect(wrapper.text()).toContain('暂无参考单价')
+    expect(wrapper.text()).toContain('单次最高预留')
+    expect(wrapper.text()).toContain('1 额度')
+    expect(wrapper.text()).not.toContain('$1')
     expect(wrapper.text()).not.toMatch(/最低价|按次计费|官方价格|按人民币|legacy|Slow|withdrawn|paused/)
     await wrapper.get('[data-capability="rerank"]').trigger('click')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
@@ -695,6 +697,61 @@ describe('published actual-cost models', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     await wrapper.get('[data-copy-model]').trigger('click')
     expect(wrapper.emitted('copy-model')).toEqual([['same']])
+  })
+
+  it('shows per-option credits separately from USD and holds, and keeps like-for-like tiers together', async () => {
+    const rate = { unit: 'second', variant: 'video_with_audio', resolution: '480p',
+      usd: '0.123456', credit: '0.246912', estimated: true }
+    const item = { ...video, reference_prices: [
+      rate, { ...rate, variant: 'video_without_audio' }, { ...rate, variant: 'video_input' },
+      { ...rate, resolution: '720p' }, { ...rate, resolution: '1080p' },
+      { ...rate, unit: 'million_tokens', estimated: false, usd: '12', credit: '24' }
+    ] }
+    const hub = group({ user_rate_multiplier: 2, models: [], model_hub: { models: [item] } })
+    const wrapper = mount(ModelPlaza, { props: {
+      initialScope: 'all', response: { description: '', groups: [hub] }
+    } })
+    const prices = wrapper.get('[data-hub-prices]')
+    expect(prices.findAll('[role=rowheader]').map(cell => cell.text())).toEqual(
+      ['480p', '720p', '1080p'].map(r => expect.stringContaining('视频（含音频） · ' + r)))
+    expect(prices.text()).toContain('每秒')
+    expect(prices.text()).toContain('0.2469 额度')
+    expect(prices.text()).toContain('US$0.1235')
+    expect(prices.text()).toContain('24 帧/秒')
+    expect(prices.text()).toContain('输入和输出时长都可能计费')
+    expect(prices.text()).not.toContain('单次最高预留')
+    const more = prices.get('button')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(prices.text()).toContain('视频（无音频）')
+    expect(prices.text()).toContain('含参考视频')
+    expect(prices.text()).toContain('每百万 Token')
+    expect(prices.text()).toContain('24 额度')
+    await wrapper.get('[role=switch]').setValue(false)
+    expect(prices.text()).not.toContain('US$')
+    expect(prices.text()).toContain('0.2469 额度')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    await more.trigger('click')
+    expect(prices.findAll('[role=rowheader]')).toHaveLength(3)
+  })
+
+  it('keeps tiny decimals and zero credits distinct from missing or invalid quotes', () => {
+    const sample = { unit: 'second', variant: 'video_input', usd: '0.000000012345', credit: '0' }
+    const item = { ...video, reference_prices: [
+      sample, { ...sample, variant: 'unknown' }, { ...sample, unit: 'invalid' },
+      { ...sample, usd: '-1' }, { ...sample, usd: 'NaN' }, { ...sample, credit: '' },
+      { ...sample, quality: '=X' }, { ...sample, resolution: 'private' },
+    ] }
+    const hub = group({ user_rate_multiplier: 0, models: [], model_hub: { models: [item] } })
+    const wrapper = mount(ModelPlaza, { props: {
+      initialScope: 'all', response: { description: '', groups: [hub] }
+    } })
+    const prices = wrapper.get('[data-hub-prices]')
+    expect(prices.findAll('[role=rowheader]')).toHaveLength(1)
+    expect(prices.text()).toContain('输入视频')
+    expect(prices.text()).toContain('US$0.00000001235')
+    expect(prices.text()).toContain('0 额度')
+    expect(prices.text()).not.toContain('估算')
   })
 
   it('shares recommendation filtering with the anonymous portal and removes withdrawn listings', async () => {

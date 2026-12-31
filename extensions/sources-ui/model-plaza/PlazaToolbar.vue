@@ -179,7 +179,8 @@ import PlazaGroupSummary from './PlazaGroupSummary.vue'
 import PlazaPlatformIcon from './PlazaPlatformIcon.vue'
 import type { ModelPlazaGroup } from './types'
 import ModelHubIcon from './ModelHubIcon.vue'
-import { CN_SEGMENT, HUB_SEGMENT, effectiveRate } from './plazaDisplay'
+import { CN_SEGMENT, HUB_SEGMENT, effectiveRate, publishedHubModels } from './plazaDisplay'
+import { hubReferencePrices } from './hubPrices'
 import type { PlazaTranslate } from './tableMessages'
 
 const props = defineProps<{
@@ -246,9 +247,12 @@ const filteredGroups = computed(() => {
 
 const showLowest = computed(() => !filteredGroups.value.some(group => group.model_hub))
 
-const showReferenceSwitch = computed(() => props.group
-  ? !props.group.model_hub
-  : showLowest.value || filteredGroups.value.some(group => !group.model_hub))
+const showReferenceSwitch = computed(() => {
+  const groups = props.group ? [props.group] : filteredGroups.value
+  return !groups.length || groups.some(group =>
+    !group.model_hub || publishedHubModels(group).some(hub => hubReferencePrices(hub).length > 0)
+  )
+})
 
 const visibleGroups = computed(() => {
   const list = filteredGroups.value
