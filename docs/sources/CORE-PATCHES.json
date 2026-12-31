@@ -20827,10 +20827,28 @@
     },
     {
       "path": "backend/internal/repository/ops_repo.go",
-      "sha256": "a6eb1db5675bf7349adfc82a684e888d5d2c833a9c2937e5163b9ab0c505b3e4",
-      "reason": "Lock and verify native ownership in the same transaction as the manual system log deletion.",
+      "sha256": "128fa29d126a85d151414a56575062e199a225d185fbe3509b991261d359a695",
+      "reason": "Lock and verify native ownership in the same transaction as the manual system log deletion. Escape literal query text once in the shared system log list and manual cleanup filter.",
       "features": [
-        "external_log_cleanup_owner"
+        "external_log_cleanup_owner",
+        "system_log_filter_literals"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_system_log_literals_test.go",
+      "sha256": "625ef4f4a7c06d70413ef07d611ebddb881790ef6a8577c20a23f67973240e73",
+      "reason": "Check identical bound patterns for listing and cleanup, including escaped wildcards, backslashes, exact filters and blank searches.",
+      "features": [
+        "system_log_filter_literals"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_system_log_literals_integration_test.go",
+      "sha256": "590cfd818518baf8566e17bb6515131b56748419be417dcf13029ec438d9dfa6",
+      "reason": "Verify literal list and deletion scope on isolated PostgreSQL tables and observe an ownership handoff waiting for a failed deletion to roll back.",
+      "features": [
+        "external_log_cleanup_owner",
+        "system_log_filter_literals"
       ]
     },
     {
