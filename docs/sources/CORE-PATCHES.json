@@ -2178,16 +2178,16 @@
       "features": [
         "deepseek_usage_recovery"
       ],
-      "sha256": "c2a0422174cac3ff137cfa94059908916263a11c823f293abe260b4c59e48438",
-      "reason": "Interrupts the embedded concurrent build in PostgreSQL and verifies that the pending migration replaces the invalid index, preserves a valid build and restores the exact migration ledger."
+      "sha256": "05dae2a20720e8caae78e686fbef4920f0650ff9b49e0ab42683efcb48e954f2",
+      "reason": "Reproduces a build that times out waiting for old snapshots in an isolated PostgreSQL database. Verifies authorization, lock contention, definition and dependency checks, read-only detection of recorded drift, direct recording of a valid index, and recovery queue ordering before and after rebuilding."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_recovery_index_test.go",
       "features": [
         "deepseek_usage_recovery"
       ],
-      "sha256": "82806c91d0cf5b7144379e1c7268b1040e38d5edb4d4fc022faee7a24ff68f39",
-      "reason": "Checks the exact embedded journal migration filename, concurrent index creation and the migration retry path for invalid and valid indexes."
+      "sha256": "1bb744855a59a19206ab903f44ebca5ec0b68a83426b8b5ebdca13785f5890bc",
+      "reason": "Pins the reviewed embedded concurrent recovery index migration by name and checksum. Checks that redacted errors preserve startup database retry behavior."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_recovery_plan_integration_test.go",
@@ -2347,8 +2347,8 @@
         "usage_request_filter",
         "usage_message_digest"
       ],
-      "sha256": "753f0d62636957392b7b9b03f44e96d1796df7fdd08afd7cea5a8a3358d6c5b4",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file drops an invalid copy of the due-release index before a retried concurrent build. Checks the usage request prefix index before retry, before recording and on an existing ledger entry. Preserves the public schema qualifier for the retry drop. Extends only a verified deployment batch containing the pending request prefix index and scopes the session timeout to its CREATE. Reuses the invalid-index check when retrying an interrupted concurrent journal recovery index build. Validate the concurrent message index before and after building and on replay, with a scoped timeout only for the approved statement."
+      "sha256": "02ce47bf9032ffdbef8d11d60a7d137741cb782777c8c8014757033c2ea6797c",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Drops an invalid copy of the due-release index before a retried concurrent build. Verifies the usage request prefix and message digest indexes before retry, before recording and on an existing ledger entry. Scopes the extended deployment budget to a verified pending usage index and the longer statement timeout to its CREATE. Routes the immutable recovery index migration through an approved, guarded retry and verifies the existing index when its ledger entry is already recorded."
     },
     {
       "path": "backend/internal/repository/migrations_runner_prebuilt_cost_index_integration_test.go",
@@ -2470,12 +2470,13 @@
     },
     {
       "path": "backend/internal/repository/sources_serving_startup.go",
-      "sha256": "1d5eaed215b72b76e126db12a0a27263c38e9ad750f95fb5fc99101c2bbe0c9c",
+      "sha256": "8923e30513f37c01e030c37384b88dbb7219f4bbeced9a2b61efacae6a488a28",
       "features": [
         "native_process_lifecycle",
-        "usage_request_filter"
+        "usage_request_filter",
+        "deepseek_usage_recovery"
       ],
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Shares the read-only ledger check with the locked deployment connection."
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Shares the read-only ledger check with the locked deployment connection. Verifies the recorded recovery queue index during serving startup without applying DDL."
     },
     {
       "path": "backend/internal/repository/sources_serving_startup_test.go",
@@ -21056,6 +21057,14 @@
       ],
       "reason": "Load the probe schema in the scoped status fixture so transactional scheduling stops run against the required tables.",
       "sha256": "f0df8130d3f3fa8b1bd67d98ec06114189a4dd6e0a4c8fae4e8bf04657b460ff"
+    },
+    {
+      "path": "backend/internal/repository/sources_deepseek_recovery_index.go",
+      "features": [
+        "deepseek_usage_recovery"
+      ],
+      "sha256": "5e96d91b7503c90eb0913c41da30f87c9759e206a6e6421b035b674e09568011",
+      "reason": "Verifies the recovery queue index against its reviewed definition and catalog state. Limits removal of an interrupted build to the approved pending migration, using a bounded transaction with immediate lock acquisition, dependency checks and index identity verification before committing."
     },
     {
       "path": "backend/internal/repository/sources_deepseek_review_fence_integration_test.go",
