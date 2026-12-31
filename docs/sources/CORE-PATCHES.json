@@ -22846,18 +22846,20 @@
     {
       "path": "backend/internal/sourcesinflight/list.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "4782db1107165a7723a3c67b6babba7aa975b727e1674ed422a144f25b2fc771",
-      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator."
+      "sha256": "77c92f2e2ea84245f986bc94279923c8ee307a260ca0e84ce37805ef2396acf4",
+      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers. Executes the bounded read by script digest with the standard NOSCRIPT fallback and skips fetches that are already canceled."
     },
     {
       "path": "backend/internal/sourcesinflight/store.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "1c292d0930254110880dd47e07eb2d5557c548b1b206aad9df1ced1ee242260c",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading."
+      "sha256": "95cc1a6266c46a6c6cac062bc86c6b0bcadafa9d2a37bf7fcd84af86ebd11676",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",
@@ -22938,6 +22940,23 @@
       ],
       "sha256": "3d8d5c34a37645d3dc02d59da7dc1e43919aa9b2e5360c204a17feb8e63c5a08",
       "reason": "Provides synthetic client fixtures for collisions, scope filters, administrator display names, partial coverage, authorization errors and a disconnected cache."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_reads.go",
+      "features": [
+        "usage_inflight_reads"
+      ],
+      "sha256": "3026fe160d9a92739f9438278f186aadc5318bc689c82375f323c6c2b7f44c24",
+      "reason": "Coalesces overlapping reads by viewer, administrative key scope and full filter within a store. Isolates cancellation, enforces the read budget and gives callers independent results without caching completed snapshots. Bounds all running reads, retaining execution slots until blocked operations finish. Preserves cancellation and deadlines for independent reads and reports unavailable immediately for excess distinct work."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_read_test.go",
+      "features": [
+        "usage_inflight_reads",
+        "usage_inflight"
+      ],
+      "sha256": "6ab18b1fdacd425990382cb471d00625b42170e127800c519560c2e4fb703ed9",
+      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache. Check the Redis test hook type and resolve the isolated child from the current executable."
     }
   ],
   "scope": [

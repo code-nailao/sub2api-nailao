@@ -11,6 +11,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -26,6 +27,7 @@ type Snapshot struct {
 }
 
 type Filter struct {
+	viewer                    int64
 	user, key, group, account int64
 	model, exact, prefix      string
 	admin                     bool
@@ -42,7 +44,7 @@ func Parse(raw string, user int64, admin bool) (Filter, bool) {
 	if err != nil || (q.Has("request_id") && q.Has("request_prefix")) {
 		return f, false
 	}
-	f.admin = admin
+	f.viewer, f.admin = user, admin
 	if !admin {
 		f.user = user
 	}
@@ -119,93 +121,153 @@ func (f Filter) matches(r Record) bool {
 		(bareID(f.prefix) == f.prefix && strings.HasPrefix(bareID(id), f.prefix))
 }
 
+// Sample coverage, the bounded index and its payloads on the same Redis
+// clock. Never use a member outside the requested owner prefix as a key.
+// All payload and member identity checks remain mandatory in Go.
 const candidates = `
 local t = redis.call("TIME")
 local now = t[1] * 1000 + math.floor(t[2] / 1000)
 local healthy = redis.call("ZCOUNT", KEYS[2], "(" .. (now - tonumber(ARGV[3])), "+inf")
 if healthy == 0 then return {} end
 local partial = healthy ~= redis.call("ZCARD", KEYS[2]) or redis.call("EXISTS", KEYS[3]) == 1
-local ids = redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", "(" .. (now - tonumber(ARGV[1])), "LIMIT", 0, ARGV[2])
-table.insert(ids, 1, partial and "partial" or "ok")
-return ids`
+local limit = tonumber(ARGV[2])
+local ids = redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", "(" .. (now - tonumber(ARGV[1])), "LIMIT", 0, limit + 1)
+if #ids > limit then
+  partial = true
+  ids[#ids] = nil
+end
+local keys = {}
+local owner = ARGV[4]
+-- A positive decimal owner, one colon and the fixed-width live UUID.
+for i, id in ipairs(ids) do
+  if #id < 38 or #id > 56 or (#owner > 0 and string.sub(id, 1, #owner) ~= owner) then return {} end
+  keys[i] = ARGV[5] .. id
+end
+if ARGV[6] ~= "" then
+  for i, id in ipairs(ids) do keys[#ids + i] = ARGV[6] .. id end
+end
+local values = {}
+if #keys > 0 then values = redis.call("MGET", unpack(keys)) end
+return {partial and "partial" or "ok", ids, values}`
+
+var listScript = redis.NewScript(candidates)
 
 func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	out := Snapshot{AsOf: time.Now().UTC(), Items: []Record{}}
-	if s == nil || (!f.admin && f.user <= 0) {
+	if s == nil || (!f.admin && f.user <= 0) || parent.Err() != nil {
 		return out
 	}
-	s.mu.Lock()
-	unavailable := s.closed || out.AsOf.Before(s.unavailableUntil)
-	omitted := s.omitted > 0 || out.AsOf.Before(s.partialUntil)
-	s.mu.Unlock()
+	unavailable, omitted := s.coverage(out.AsOf)
 	if unavailable {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(parent, cacheTimeout)
-	defer cancel()
-	index := allIndex
+	result := s.readList(parent, f)
+	if !result.Available || parent.Err() != nil {
+		return out
+	}
+	// A concurrent writer failure, capacity gap or shutdown supersedes the
+	// state sampled when this caller joined the read.
+	unavailable, partial := s.coverage(time.Now())
+	if unavailable {
+		return out
+	}
+	result.Truncated = result.Truncated || omitted || partial
+	return result
+}
+
+func (s *Store) coverage(now time.Time) (unavailable, partial bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed || now.Before(s.unavailableUntil), s.omitted > 0 || now.Before(s.partialUntil)
+}
+
+func (s *Store) fetchList(ctx context.Context, f Filter) []any {
+	if ctx.Err() != nil {
+		return nil
+	}
+	index, owner, detailPrefix := allIndex, "", ""
 	if f.user > 0 {
 		index = userIndex(f.user)
+		owner = strconv.FormatInt(f.user, 10) + ":"
+	}
+	if f.admin {
+		detailPrefix = adminPrefix
 	}
 	if f.exact != "" {
 		index = lookupIndex(index, f.exact, false)
 	} else if f.prefix != "" {
 		index = lookupIndex(index, f.prefix, true)
 	}
-	ids, err := s.client.Eval(ctx, candidates, []string{index, writersKey, gapKey}, s.ttl.Milliseconds(), maxCandidates+1, heartbeatLease.Milliseconds()).StringSlice()
-	if err != nil || len(ids) == 0 {
+	batch, err := listScript.Run(ctx, s.client, []string{index, writersKey, gapKey},
+		s.ttl.Milliseconds(), maxCandidates, heartbeatLease.Milliseconds(), owner, rowPrefix, detailPrefix).Slice()
+	if err != nil {
+		return nil
+	}
+	return batch
+}
+
+func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
+	var out Snapshot
+	if len(batch) != 3 || ctx.Err() != nil {
 		return out
 	}
-	out.Truncated = omitted || ids[0] != "ok"
-	ids = ids[1:]
-	if len(ids) > maxCandidates {
-		out.Truncated = true
-		ids = ids[:maxCandidates]
+	status, statusOK := batch[0].(string)
+	ids, idsOK := batch[1].([]any)
+	values, valuesOK := batch[2].([]any)
+	count := len(ids)
+	if f.admin {
+		count *= 2
 	}
-	keys := make([]string, 0, len(ids))
-	for _, id := range ids {
+	if !statusOK || (status != "ok" && status != "partial") || !idsOK || !valuesOK ||
+		len(ids) > maxCandidates || len(values) != count {
+		return out
+	}
+	out.Truncated = status == "partial"
+	rows := make([]Record, 0, len(ids))
+	// Reuse decode scratch only within this batch. Reset the targets before
+	// each unmarshal so an omitted field cannot inherit a previous value.
+	var buf []byte
+	var item storedItem
+	var detail storedDetails
+	for i, raw := range values[:len(ids)] {
+		if i%batchSize == 0 && ctx.Err() != nil {
+			return Snapshot{}
+		}
+		id, _ := ids[i].(string)
 		owner, live, ok := strings.Cut(id, ":")
 		uid, err := strconv.ParseInt(owner, 10, 64)
-		if !ok || err != nil || uid <= 0 || (f.user != 0 && uid != f.user) ||
+		// Match member's canonical decimal owner without rebuilding the key.
+		if !ok || owner == "" || owner[0] < '1' || owner[0] > '9' || err != nil || uid <= 0 || (f.user != 0 && uid != f.user) ||
 			len(live) != 36 || uuid.Validate(live) != nil {
 			return out
 		}
-		keys = append(keys, rowPrefix+id)
-	}
-	if len(keys) == 0 {
-		out.Available = true
-		return out
-	}
-	if f.admin {
-		for _, id := range ids {
-			keys = append(keys, adminPrefix+id)
-		}
-	}
-	values, err := s.client.MGet(ctx, keys...).Result()
-	if err != nil || len(values) != len(keys) {
-		return out
-	}
-	rows := make([]Record, 0, len(ids))
-	for i, raw := range values[:len(ids)] {
-		if raw == nil { // finished or expired between index and value reads
+		if raw == nil { // a row lease can expire before its index
 			continue
 		}
-		var item storedItem
 		str, ok := raw.(string)
-		if !ok || len(str) > 8192 || json.Unmarshal([]byte(str), &item) != nil {
+		if !ok || len(str) > 8192 {
+			return out
+		}
+		item = storedItem{}
+		buf = append(buf[:0], str...)
+		if json.Unmarshal(buf, &item) != nil {
 			return out
 		}
 		r := Record{Item: item.Item, UserID: item.Owner}
-		if member(r) != ids[i] || r.APIKeyID <= 0 || r.Model == "" || label(r.Model) != r.Model ||
+		if r.UserID != uid || r.LiveID != live || r.APIKeyID <= 0 || r.Model == "" || label(r.Model) != r.Model ||
 			timing.SafeID(r.RequestID) != r.RequestID ||
 			r.StartedAt.IsZero() || r.UpdatedAt.IsZero() ||
 			(r.Stage != "waiting" && r.Stage != "streaming" && r.Stage != "settling") {
 			return out
 		}
 		if f.admin {
-			var detail storedDetails
 			private, ok := values[i+len(ids)].(string)
-			if !ok || len(private) > 4096 || json.Unmarshal([]byte(private), &detail) != nil ||
+			if !ok || len(private) > 4096 {
+				return out
+			}
+			detail = storedDetails{}
+			buf = append(buf[:0], private...)
+			if json.Unmarshal(buf, &detail) != nil ||
 				detail.Owner != r.UserID || detail.LiveID != r.LiveID || detail.APIKeyID != r.APIKeyID {
 				return out
 			}
@@ -227,7 +289,10 @@ func (s *Store) List(parent context.Context, f Filter) Snapshot {
 	})
 	if len(rows) > maxRows {
 		out.Truncated = true
-		rows = rows[:maxRows]
+		rows = rows[:maxRows:maxRows]
+	}
+	if ctx.Err() != nil {
+		return Snapshot{}
 	}
 	out.Available = true
 	out.Items = rows

@@ -91,6 +91,7 @@ return 1`
 
 type Store struct {
 	client           *redis.Client
+	reads            listReads
 	ttl              time.Duration
 	mu               sync.Mutex
 	active           map[*Lease]struct{}
@@ -128,7 +129,8 @@ func connect(base *redis.Client, writer bool) *Store {
 		StreamingCredentialsProvider: src.StreamingCredentialsProvider,
 		Dialer:                       src.Dialer,
 	}
-	opt.MinIdleConns, opt.PoolSize, opt.MaxActiveConns = 0, 4, 4
+	const poolLimit = 8
+	opt.MinIdleConns, opt.PoolSize, opt.MaxActiveConns = 0, poolLimit, poolLimit
 	opt.MaxRetries, opt.DialerRetries = -1, 1
 	opt.DialTimeout, opt.ReadTimeout, opt.WriteTimeout = cacheTimeout, cacheTimeout, cacheTimeout
 	opt.PoolTimeout, opt.ContextTimeoutEnabled = cacheTimeout, true
