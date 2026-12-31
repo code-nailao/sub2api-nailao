@@ -388,6 +388,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
 	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 
+	streamStatus := &anthropicCompatStream{body: resp.Body, meter: StreamUsageEvidence{Protocol: "messages"}}
 	resultWithUsage := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
 			RequestID:        requestID,
@@ -402,6 +403,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			Duration:         time.Since(startTime),
 			FirstTokenMs:     firstTokenMs,
 			ClientDisconnect: clientDisconnected,
+			streamUsage:      streamStatus.meter.snapshot(c, clientDisconnected),
 		}
 	}
 
@@ -410,10 +412,10 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 	// 永久阻塞（见 anthropic native pump 文件注释）。
 	streamInterval := anthropicNativeStreamInterval(s.cfg)
 	pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
-	streamStatus := &anthropicCompatStream{body: resp.Body}
 	defer pump.stop()
 
 	logReadErr := func(err error) {
+		streamStatus.meter.readError(err)
 		if !errors.Is(err, io.EOF) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn("openai responses via native anthropic stream: read error",
 				zap.Error(err),
@@ -422,6 +424,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		}
 	}
 	onIdle := func() (*OpenAIForwardResult, error) {
+		streamStatus.meter.EndReason = "timeout"
 		_ = resp.Body.Close()
 		logger.L().Warn("openai responses via native anthropic stream: data interval timeout",
 			zap.String("request_id", requestID),
@@ -446,6 +449,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 		}
 		if event.Type == "message_start" && event.Message != nil {
 			mergeAnthropicUsage(&usage, event.Message.Usage)
+			streamStatus.frame.pending.InitialUsage = streamStatus.frame.pending.InitialUsage || usage.hasObservedTokens()
 		}
 
 		// Keep terminal Responses usage aligned with the normalized billing
@@ -491,6 +495,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		streamStatus.frame.line(&streamStatus.meter, line)
 		if _, ok := extractOpenAISSEEventLine(line); !ok {
 			continue
 		}
@@ -504,6 +509,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 			streamStatus.readErr = rerr
 			break
 		}
+		streamStatus.frame.line(&streamStatus.meter, dataLine)
 		payload, ok := extractOpenAISSEDataLine(dataLine)
 		if !ok {
 			continue

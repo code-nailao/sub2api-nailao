@@ -5,11 +5,13 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import Pagination from '@/components/common/Pagination.vue'
 import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageView from '@/views/admin/UsageView.vue'
+import UsageLookupEmpty from '../UsageLookupEmpty.vue'
 import enCommon from '@/i18n/locales/en/common'
 import zhCommon from '@/i18n/locales/zh/common'
 
-const { list, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser, listGroups, listErrors } = vi.hoisted(() => ({
+const { list, inflight, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser, listGroups, listErrors } = vi.hoisted(() => ({
   list: vi.fn(),
+  inflight: vi.fn(),
   getStats: vi.fn(),
   getModelStats: vi.fn(),
   getSnapshotV2: vi.fn(),
@@ -21,7 +23,7 @@ const { list, getStats, getModelStats, getSnapshotV2, getUserBreakdown, getUser,
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    usage: { list, getStats },
+    usage: { list, inflight, getStats },
     dashboard: { getModelStats, getSnapshotV2 },
     users: { getById: getUser },
     groups: { list: listGroups },
@@ -30,7 +32,7 @@ vi.mock('@/api/admin', () => ({
 vi.mock('@/api/admin/dashboard', () => ({ getUserBreakdown }))
 vi.mock('@/api/admin/ops', () => ({ listErrorLogs: listErrors }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
 vi.mock('@/api/client', () => ({
   apiClient: { get: () => { throw new Error('Unexpected HTTP request in usage lookup test') } },
 }))
@@ -107,7 +109,9 @@ async function render(query = '', locale = 'en') {
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   localStorage.clear()
-  list.mockReset().mockResolvedValue(page())
+  list.mockReset().mockImplementation(async params => params.request_lookup
+    ? { ...page(), request_match_revision: 'fixture-stable' } : page())
+  inflight.mockReset().mockResolvedValue({ available: true, items: [], as_of: new Date().toISOString(), truncated: false })
   getStats.mockReset().mockResolvedValue({})
   getModelStats.mockReset().mockResolvedValue({ models: [{ model: record.model }] })
   getSnapshotV2.mockReset().mockResolvedValue({ trend: [], groups: [] })
@@ -118,10 +122,301 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe('admin usage request lookup', () => {
+  it.each([
+    ['zh', 'msg_fixture', '消息 ID（msg_…）', '旧记录可能未留存', '不代表未扣费', '完整计费请求 ID'],
+    ['en', 'resp_fixture', 'response ID (resp_…)', 'Older records', 'does not rule out a charge', 'full billing request ID'],
+  ])('explains verified coverage on focus and on a committed exact miss in %s', async (locale, id, kind, older, caution, billing) => {
+    const { view, form, input } = await render('', locale)
+    expect(view.findComponent(UsageLookupEmpty).exists()).toBe(false)
+    expect(input().attributes('title')).toContain(billing)
+    await input().trigger('focus')
+    const help = form().get('p')
+    expect(help.isVisible()).toBe(true)
+    for (const token of ['msg_…', 'resp_…', 'client:', 'local:', older]) expect(help.text()).toContain(token)
+    await input().trigger('paste', { clipboardData: { getData: () => id } })
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_lookup: id })
+    const empty = view.getComponent(UsageLookupEmpty)
+    for (const token of [kind, older, caution, billing, 'client:', 'local:']) expect(empty.text()).toContain(token)
+    expect(empty.get('a').attributes('href')).toBe('/admin/connections?request_id=' + id)
+    await input().setValue('client:another')
+    expect(empty.text()).toContain(kind)
+    expect(list).toHaveBeenCalledTimes(2)
+    await form().trigger('submit')
+    await flushPromises()
+    expect(view.getComponent(UsageLookupEmpty).text()).not.toContain(older)
+  })
+
+  it('places the focused help below the input when the space above is too small', async () => {
+    const { form, input } = await render()
+    const help = form().get('p')
+    const hidden = () => (help.element as HTMLElement).style.display === 'none'
+    Object.defineProperty(help.element, 'offsetHeight', { get: () => hidden() ? 0 : 200 })
+    vi.spyOn(form().element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 300, 70))
+    await input().trigger('focus')
+    await flushPromises()
+    expect(help.classes()).toContain('top-full')
+  })
+
+  it('fits help into a short viewport and moves it above when the keyboard opens', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 480, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', viewport)
+    const { form, input } = await render('', 'en')
+    const help = form().get('p')
+    Object.defineProperty(help.element, 'scrollHeight', { value: 270 })
+    vi.spyOn(form().element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 192, 254, 70))
+    await input().trigger('focus')
+    await flushPromises()
+    expect(help.classes()).toContain('top-full')
+    expect(help.element.style.maxHeight).toBe('210px')
+    viewport.height = 360
+    viewport.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(help.classes()).toContain('bottom-full')
+    expect(help.element.style.maxHeight).toBe('184px')
+  })
+
+  it('links a confirmed response through the billing ID and labels retained results while typing', async () => {
+    const hit = { ...record, request_id: 'client:fixture', request_match: 'response' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable' })
+    const { form, input } = await render('?request_lookup=resp_fixture', 'zh')
+    expect(form().get('a').attributes('href')).toBe('/admin/connections?request_id=client:fixture')
+    await input().setValue('resp_new')
+    await input().trigger('blur')
+    expect(form().get('[role="status"]').text()).toContain('列表和导出仍按「resp_fixture」查询')
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it('keeps diagnostics on the matching rows for a limited message search', async () => {
+    const hit = { ...record, request_id: 'local:fixture', request_match: 'message' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable', request_match_coverage: 'usage' })
+    const { form, view } = await render('?request_lookup=msg_fixture', 'zh')
+    expect(form().find('a').exists()).toBe(false)
+    expect(view.get('tbody a').attributes('href')).toBe('/admin/connections?request_id=local:fixture')
+    expect(form().text()).toContain('HTTP Responses')
+  })
+
+  it('does not fall back to a response alias when the billing ID is missing', async () => {
+    const hit = { ...record, request_id: '', request_match: 'response' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable' })
+    const { form, view } = await render('?request_lookup=resp_fixture', 'zh')
+    expect(form().find('a').exists()).toBe(false)
+    const cell = view.get('[data-field="request_id"]')
+    expect(cell.text()).toContain('命中 · 响应 ID')
+    expect(cell.find('a, button').exists()).toBe(false)
+  })
+
+  it('keeps prefix-only guidance and linked row misses separate from a message lookup', async () => {
+    const { view, form, input, router } = await render('', 'zh')
+    await input().setValue('^msg_demo')
+    expect(form().text()).toContain('前缀只查计费请求 ID')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'msg_demo' })
+    const empty = view.getComponent(UsageLookupEmpty)
+    expect(empty.text()).toContain('完整 ID 精确查找')
+    expect(empty.text()).not.toContain('旧记录')
+    expect(empty.text()).toContain('不代表未扣费')
+    await router.push({ query: { usage_log_id: '52' } })
+    await flushPromises()
+    const linked = view.getComponent(UsageLookupEmpty)
+    expect(linked.text()).toContain('连接诊断')
+    expect(linked.text()).not.toContain('msg_')
+  })
+
+  it('uses the supplied match source on each candidate and copies the full billing ID', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const items = [
+      { ...record, request_id: 'local:fixture', request_match: 'message' },
+      { ...record, id: 53, request_id: 'msg_fixture', request_match: 'billing' },
+      { ...record, id: 54, request_id: 'client:msg_fixture' },
+    ]
+    list.mockResolvedValueOnce({ ...page(items), request_match_revision: 'verified' })
+    const { view } = await render('?request_lookup=msg_fixture', 'zh')
+    const rows = view.findAll('tbody tr')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('命中 · 消息 ID')
+    expect(rows[1].text()).toContain('命中 · 计费 ID')
+    expect(rows[2].text()).not.toContain('命中')
+    await rows[0].get('button[aria-label="复制完整计费请求 ID"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('local:fixture')
+    expect(view.findComponent(UsageLookupEmpty).exists()).toBe(false)
+  })
+
+  it.each([
+    ['usage', '仅查用量记录', 'Only usage records were checked'],
+    ['usage_and_recent_diagnostics', '已查用量记录和近期诊断', 'Usage records and recent diagnostics were checked'],
+  ])('keeps even one match in the candidate list for coverage %s', async (coverage, zh, en) => {
+    const row = { ...record, request_id: 'msg_fixture', request_match: 'billing' }
+    const result = { ...page([row]), request_match_revision: 'opaque' }
+    list.mockResolvedValueOnce({ ...result, request_match_coverage: coverage })
+    const { view, form, i18n, router } = await render('?request_lookup=msg_fixture', 'zh')
+    expect(form().text()).toContain(zh)
+    expect(form().text()).toContain('可能遗漏同号请求')
+    expect(view.get('tbody').text()).toContain('命中 · 计费 ID')
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(false)
+    expect(view.getComponent({ name: 'UsageLivePanel' }).props('history')).toEqual([])
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    expect(form().text()).toContain(en)
+    expect(form().text()).toContain('Other requests may share this ID')
+    list.mockResolvedValueOnce(result)
+    await router.push({ query: { request_lookup: 'msg_legacy' } })
+    await flushPromises()
+    expect(form().text()).not.toContain(en)
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(true)
+  })
+
+  it('reports limited coverage on an empty result and rejects a change during refresh', async () => {
+    const result = { ...page(), request_match_revision: 'shared' }
+    list.mockResolvedValueOnce({ ...result, request_match_coverage: 'usage_and_recent_diagnostics' })
+      .mockResolvedValueOnce({ ...result, request_match_coverage: 'usage' })
+    const { view, form } = await render('?request_lookup=msg_fixture', 'zh')
+    expect(form().get('[role="status"]').text()).toContain('近期诊断')
+    expect(view.getComponent(UsageLookupEmpty).text()).toContain('不代表未扣费')
+    view.vm.refreshData()
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('匹配结果已变化')
+    expect(form().get('[role="status"]').text()).not.toContain('近期诊断')
+  })
+
+  it.each([
+    [{ request_match_revision: 'fixture-private', request_match_incomplete: true }, '部分来源暂不可用'],
+    [{ request_match_revision: 'verified', request_match_coverage: 'fixture-private' }, '无法确认精确查找结果是否完整'],
+    [{}, '无法确认精确查找结果是否完整'],
+    [{ request_match_revision: '  ' }, '无法确认精确查找结果是否完整'],
+  ])('preserves direct hits without inferring a unique match on a partial response %j', async (meta, warning) => {
+    list.mockResolvedValueOnce({ ...page([record]), ...meta })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    expect(view.get('[role="alert"]').text()).toContain(warning)
+    expect(view.html()).not.toContain('fixture-private')
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(false)
+    expect(view.get('tbody').text()).toContain(record.request_id)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    list.mockResolvedValueOnce({ ...page([record]), request_match_revision: 'fixture-complete' })
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.get('[data-testid="usage-record-details"]').text()).toContain(record.request_id)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+  })
+
+  it('checks the revision across list pages and keeps the warning until a fresh search', async () => {
+    list.mockResolvedValueOnce({ ...page([record], 41), request_match_revision: 'first-private' })
+      .mockResolvedValueOnce({ ...page([record], 41), request_match_revision: 'next-private' })
+      .mockResolvedValueOnce({ ...page([record]), request_match_revision: 'next-private' })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    view.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('匹配结果已变化')
+    expect(view.html()).not.toContain('next-private')
+    view.getComponent(Pagination).vm.$emit('update:page', 1)
+    await flushPromises()
+    expect(view.find('[data-testid="usage-record-details"]').exists()).toBe(false)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeDefined()
+  })
+
+  it('distinguishes unverified empty results from a confirmed miss and keeps the diagnostic link', async () => {
+    list.mockResolvedValueOnce({ ...page(), request_match_incomplete: true })
+    const { view } = await render('?request_lookup=client:fixture-A', 'zh')
+    expect(view.text()).toContain('当前可核实的记录中没有匹配项')
+    expect(view.getComponent(UsageLookupEmpty).text()).toContain('不代表未扣费')
+    expect(view.text()).not.toContain('没有匹配的用量记录')
+    expect(view.find('a[href="/admin/connections?request_id=client:fixture-A"]').exists()).toBe(true)
+  })
+
+  it('does not expose diagnostic failure details or claim an empty result on an unavailable lookup', async () => {
+    list.mockRejectedValueOnce({ status: 503, message: 'private-fixture-message' })
+    const { view } = await render('?request_lookup=fixture-A', 'zh')
+    expect(view.text()).toContain('暂时无法核实请求匹配结果')
+    expect(view.findComponent(UsageLookupEmpty).exists()).toBe(false)
+    expect(view.html()).not.toContain('private-fixture-message')
+    expect(view.find('button.btn-primary').exists()).toBe(false)
+  })
+
+  it('resumes once when moving between usage tooltips', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2001, 0, 2, 14))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-testid="usage-live"]')) this.callback([{ target, isIntersecting: true }])
+      }
+      disconnect() {}
+    })
+    list.mockResolvedValue(page([record]))
+    const { view } = await render()
+    const trigger = view.get('tbody [role="button"][tabindex="0"]')
+    expect(inflight).toHaveBeenCalledOnce()
+    for (let i = 0; i < 4; i++) {
+      await trigger.trigger('mouseenter')
+      await vi.advanceTimersByTimeAsync(50)
+      await trigger.trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(inflight).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(inflight).toHaveBeenCalledTimes(2)
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it('polls the committed scope and applies a background page without reloading charts or losing the lower bound', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2001, 0, 2, 14))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-testid="usage-live"]')) this.callback([{ target, isIntersecting: true }])
+      }
+      disconnect() {}
+    })
+    list.mockResolvedValue({ ...page([record], 21), total_is_lower_bound: true })
+    const { view, input, form, router } = await render('?user_id=4&api_key_id=3&account_id=5&group_id=6', 'zh')
+    expect(inflight.mock.lastCall?.[0]).toEqual({ user_id: 4, api_key_id: 3, account_id: 5, group_id: 6 })
+    await vi.advanceTimersByTimeAsync(500)
+    await form().get('input[value="prefix"]').setValue()
+    await input().setValue('fixture_')
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(inflight).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    await form().trigger('submit')
+    await flushPromises()
+    expect(inflight.mock.lastCall?.[0]).toEqual({ user_id: 4, api_key_id: 3, account_id: 5, group_id: 6, request_prefix: 'fixture_' })
+    list.mockResolvedValueOnce({ ...page([{ ...record, id: 7, request_id: 'fixture_next', request_match: 'client' }], 22), total_is_lower_bound: true })
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(view.text()).toContain('fixture_next')
+    expect(view.text()).toContain('命中 · 客户端 ID')
+    expect(view.getComponent(Pagination).props('totalIsLowerBound')).toBe(true)
+    expect(view.getComponent(Pagination).props('total')).toBe(22)
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_prefix: 'fixture_', page: 1, exact_total: false })
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+    expect(getStats).toHaveBeenCalledTimes(1)
+    const count = inflight.mock.calls.length
+    await view.get('[data-testid="usage-column-settings"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(inflight).toHaveBeenCalledTimes(count)
+    await view.get('[data-testid="usage-column-settings"]').trigger('click')
+    await form().get('input[value="exact"]').setValue()
+    await input().setValue('fixture_next')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ request_lookup: 'fixture_next' })
+    expect(inflight.mock.lastCall?.[0]).toEqual({ request_id: 'fixture_next' })
+    const afterExact = inflight.mock.calls.length
+    await router.push({ query: { usage_log_id: '6' } })
+    await vi.advanceTimersByTimeAsync(32000)
+    expect(view.find('[data-testid="usage-live"]').exists()).toBe(false)
+    expect(inflight).toHaveBeenCalledTimes(afterExact)
+  })
+
   it('places one control before the user, retains mixed filters on prefix pages and resets safely', async () => {
     list.mockResolvedValue(page([record], 51))
     const { view, form, input, router } = await render('?user_id=17&start_date=2001-01-01&end_date=2001-01-07')
@@ -322,7 +617,7 @@ describe('admin usage request lookup', () => {
     let finishLegacy!: (response: ReturnType<typeof page>) => void
     list.mockReturnValueOnce(new Promise(resolve => { finishBrowse = resolve }))
       .mockReturnValueOnce(new Promise(resolve => { finishLegacy = resolve }))
-      .mockResolvedValueOnce(page([record]))
+      .mockResolvedValueOnce({ ...page([record]), request_match_revision: 'fixture-linked' })
     const { view, router } = await render()
 
     await router.push({ query: { request_id: 'legacy:Test' } })
@@ -348,21 +643,40 @@ describe('admin usage request lookup', () => {
     expect(list).toHaveBeenCalledTimes(3)
   })
 
-  it('keeps the exact lookup filter when using pagination and table sorting', async () => {
-    list.mockResolvedValue(page([record], 60))
-    const { view } = await render('?request_lookup=client:Test')
+  it('starts a new exact revision only on an active sort or query change after paging', async () => {
+    const result = (revision: string) => ({ ...page([record], 60), request_match_revision: revision })
+    list.mockResolvedValue(result('initial'))
+    const { view, input, form } = await render('?request_lookup=client:Test')
     view.getComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
     expect(list.mock.calls[1][0]).toEqual({ ...list.mock.calls[0][0], page: 2 })
+    list.mockResolvedValue(result('sorted'))
     await view.get('th[aria-sort="descending"]').trigger('click')
     await flushPromises()
     expect(list.mock.calls[2][0]).toEqual({ ...list.mock.calls[0][0], sort_order: 'asc' })
     expect(getStats).not.toHaveBeenCalled()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+    view.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    list.mockResolvedValue(result('drift'))
+    view.vm.refreshData()
+    await flushPromises()
+    expect(view.get('[role="alert"]').text()).toContain('Matches changed')
+    expect(view.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    list.mockResolvedValue(result('another'))
+    await input().setValue('client:another')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ page: 1, request_lookup: 'client:another' })
+    expect(view.find('[role="alert"]').exists()).toBe(false)
   })
 
   it.each([
     ['?request_lookup', 'Enter a full request ID'],
     ['?request_lookup=ok:Test&request_lookup=other:Test', 'Enter a full request ID'],
+    ['?request_id=ok:Test&request_lookup=other:Test', 'Enter a full request ID'],
+    ['?request_id=ok:Test&request_prefix=example_', 'Enter a full request ID'],
     ['?request_lookup=test%2Ffragment', 'Enter a full request ID'],
     ['?request_id=sk-fake-test', 'Enter a full request ID'],
     ['?usage_log_id=0', 'usage log ID in this link is invalid'],

@@ -139,6 +139,7 @@ func appendUsageLogModelQueryFilter(query string, args []any, model string, sour
 }
 
 type usageLogRepository struct {
+	listLabels    usageListLabelStatements
 	userDashboard *sourcesDashboardCache
 	client        *dbent.Client
 	sql           sqlExecutor
@@ -149,6 +150,8 @@ type usageLogRepository struct {
 	bestEffortBatchOnce sync.Once
 	bestEffortBatchCh   chan usageLogBestEffortRequest
 	bestEffortRecent    *gocache.Cache
+
+	exactProbes usageProbeStatements
 }
 
 func NewUsageLogRepository(client *dbent.Client, sqlDB *sql.DB) service.UsageLogRepository {

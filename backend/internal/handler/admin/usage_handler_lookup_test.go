@@ -66,6 +66,13 @@ func TestAdminUsageListLookupRejectsInvalidValues(t *testing.T) {
 		{"invalid escape", "request_lookup=%ZZ", "Invalid query parameters"},
 		{"invalid row ID escape", "usage_log_id=%ZZ", "Invalid query parameters"},
 		{"malformed duplicate", "request_lookup=fixture&request_lookup=%", "Invalid query parameters"},
+		{"duplicate exact", "request_id=fixture&request_id=other", "Invalid query parameters"},
+		{"missing exact", "request_id=", "Invalid query parameters"},
+		{"duplicate account", "request_lookup=fixture&account_id=1&account_id=2", "Invalid query parameters"},
+		{"negative user", "request_lookup=fixture&user_id=-3", "Invalid query parameters"},
+		{"zero key", "request_lookup=fixture&api_key_id=0", "Invalid query parameters"},
+		{"conflicting model", "request_lookup=fixture&model=a&model=b", "Invalid query parameters"},
+		{"unsupported alias", "message_id=fixture", "Invalid query parameters"},
 		{"unescaped separator", "request_lookup=fixture;ignored", "Invalid query parameters"},
 	}
 	for _, tt := range tests {

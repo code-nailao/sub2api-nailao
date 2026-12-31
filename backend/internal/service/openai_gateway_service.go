@@ -252,6 +252,9 @@ type OpenAIUsage struct {
 
 // OpenAIForwardResult represents the result of forwarding
 type OpenAIForwardResult struct {
+	managedSearch *ManagedSearchEvidence
+	streamUsage   *StreamUsageEvidence
+
 	// FixedUpstreamRequestTier is the trusted tier selected by the API Key.
 	// The supplier credential fixes this tier; response default cannot lower it.
 	FixedUpstreamRequestTier string

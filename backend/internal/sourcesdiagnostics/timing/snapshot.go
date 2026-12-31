@@ -63,6 +63,8 @@ type Attempt struct {
 	Index             int    `json:"index"`
 	AccountID         int64  `json:"account_id"`
 	UpstreamRequestID string `json:"upstream_request_id"`
+	ResponseIDDigest  string `json:"response_id_digest,omitempty"`
+	MessageIDDigest   string `json:"message_id_digest,omitempty"`
 	StatusCode        int    `json:"status_code"`
 	Outcome           string `json:"outcome"`
 	ForwardStartMs    *int64 `json:"forward_start_ms"`
@@ -77,6 +79,8 @@ type Attempt struct {
 	SemanticMs        *int64 `json:"semantic_ms"`
 	FirstVisibleMs    *int64 `json:"first_visible_ms"`
 	ForwardMs         *int64 `json:"forward_ms"`
+	// Identifies the writer generation, regardless of the billing outcome.
+	UsageMessageWriter bool `json:"usage_msg_writer,omitempty"`
 }
 
 type registration struct{ enqueue func(Snapshot) }

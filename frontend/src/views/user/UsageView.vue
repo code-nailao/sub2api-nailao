@@ -102,10 +102,12 @@
           <template v-else>
             <UsageLookupBar
               :model-value="draft"
-              :clearable="Boolean(draft || applied || error)"
+              :mode="requestFilter.mode.value"
+              :clearable="Boolean(draft || applied || error || requestFilter.mode.value === 'prefix')"
               :invalid="Boolean(error || rangeInvalid)"
               :message="error ? lookupText(error) : rangeInvalid ? lookupText('prefixRange') : ''"
               @update:model-value="requestFilter.edit"
+              @update:mode="requestFilter.chooseMode"
               @search="submitSearch"
               @clear="clearSearch"
             />
@@ -185,14 +187,19 @@
                 </button>
               </div>
             </div>
-            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting || rangeInvalid || loading || !!listError" :aria-busy="exporting" class="btn btn-primary col-span-full">
+            <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting || rangeInvalid || loading || !!listError || matchBlocked" :aria-busy="exporting" class="btn btn-primary col-span-full">
               <Icon name="download" size="sm" aria-hidden="true" />
               {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
             </button>
           </div>
         </div>
-        <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 break-all text-xs text-muted">
-          {{ lookupText('filtered', { id: applied }) }}
+        <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 text-xs text-muted [overflow-wrap:anywhere]">
+          {{ lookupText('filtered', { mode: lookupText(applied.startsWith('^') ? 'prefix' : 'exact'), id: applied.replace(/^\^/, '') }) }}
+          <span v-if="exactLookup && coverage && !listError">{{ lookupText('coverage.' + coverage) }}</span>
+        </p>
+        <p v-if="activeTab === 'usage' && exactLookup && matchWarning" role="alert" class="mt-2 text-sm text-amber-700 dark:text-amber-300">
+          {{ lookupText(matchWarning) }}
+          <button type="button" class="ml-1 rounded text-primary hover:underline" :disabled="loading || exporting" @click="reloadDetails">{{ lookupText('retry') }}</button>
         </p>
       </div>
 
@@ -206,10 +213,23 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
+        <UsageLivePanel
+          v-if="!rangeInvalid"
+          v-model:paused="livePaused"
+          :params="liveParams"
+          :history="exactLookup && (matchBlocked || coverage || pagination.totalIsLowerBound || pagination.total > usageLogs.length) ? [] : usageLogs"
+          :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
+          :read="(params, options) => usageAPI.inflight(params, options)"
+          :read-page="signal => readUsagePage(liveParams, signal)"
+          @refresh="applyLivePage"
+        />
         <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
-        <div v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length" role="status" class="card p-6 text-center text-sm text-muted">
-          {{ lookupText('noPersonalMatch') }}
-        </div>
+        <UsageLookupEmpty
+          v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length"
+          :lookup="applied"
+          :blocked="matchBlocked"
+          class="card p-6"
+        />
         <UsageTable
           v-else-if="!rangeInvalid"
           :data="usageLogs"
@@ -218,6 +238,7 @@
           :server-side-sort="true"
           :show-account-billing="false"
           :show-upstream-endpoint="false"
+          @inspecting="inspecting = $event"
           :default-sort-key="sortState.sort_by"
           :default-sort-order="sortState.sort_order"
           @sort="handleSort"
@@ -228,6 +249,7 @@
           v-if="pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
+          :total-is-lower-bound="pagination.totalIsLowerBound"
           :page-size="pagination.page_size"
           @update:page="handlePageChange"
           @update:pageSize="handlePageSizeChange"
@@ -255,9 +277,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import UsageLookupEmpty from '@/features/sources/usage-lookup/UsageLookupEmpty.vue'
+import type { UsageListRow } from '@/features/sources/usage/summary'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
-import { isBroadRequestSearch } from '@/features/sources/usage-lookup/query'
+import { guardUsageExport } from '@/features/sources/usage-lookup/usageExport'
+import { UnconfirmedUsageExport, useRequestMatch } from '@/features/sources/usage-lookup/useRequestMatch'
+import { isBroadRequestSearch, usageRequestLookupId } from '@/features/sources/usage-lookup/query'
+import UsageLivePanel from '@/features/sources/usage-lookup/UsageLivePanel.vue'
+import { reconcileHistory } from '@/features/sources/usage-lookup/liveRows'
 import { validBillingRange } from '@/features/sources/billing/api'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -278,7 +306,7 @@ import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { useToolbarMenu } from '@/features/sources/console/useToolbarMenu'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
-import { formatReasoningEffort } from '@/utils/format'
+import { formatReasoningEffort, getBrowserTimeZone } from '@/utils/format'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import type {
@@ -287,6 +315,7 @@ import type {
   Group,
   GroupStat,
   ModelStat,
+  UsagePage,
   TrendDataPoint,
   UsageLog,
   UsageQueryParams,
@@ -303,7 +332,10 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 
 const usageStats = ref<UsageStatsResponse | null>(null)
-const usageLogs = ref<UsageLog[]>([])
+// Use the common usage fields for matching and live reconciliation. The
+// original label objects remain on the same rows passed to the table.
+type HistoryRow = Omit<UsageListRow, 'api_key' | 'group'>
+const usageLogs = ref<HistoryRow[]>([])
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
@@ -316,6 +348,7 @@ const chartsLoading = ref(false)
 const modelStatsLoading = ref(false)
 const endpointStatsLoading = ref(true)
 const exporting = ref(false)
+let exportController: AbortController | undefined
 const errorRows = ref<UserErrorRequest[]>([])
 const errorLoading = ref(false)
 const errorPage = ref(1)
@@ -398,6 +431,10 @@ const endDate = ref(defaultRange.end)
 const { t: lookupText } = useUsageLookupText()
 const requestFilter = useRequestFilter(startDate, endDate)
 const { draft, applied, error, rangeInvalid } = requestFilter
+const match = useRequestMatch()
+const { warning: matchWarning, coverage } = match
+const exactLookup = computed(() => !!requestFilter.params.value.request_id)
+const matchBlocked = computed(() => exactLookup.value && !match.confirmed.value)
 const listError = ref('')
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
 
@@ -422,6 +459,7 @@ const pagination = reactive({
   page: 1,
   page_size: getPersistedPageSize(),
   total: 0,
+  totalIsLowerBound: false,
 })
 const sortState = reactive<{ sort_by: string; sort_order: 'asc' | 'desc' }>({
   sort_by: 'created_at',
@@ -495,9 +533,23 @@ const buildUsageListParams = (page: number, pageSize: number): UsageQueryParams 
   sort_order: sortState.sort_order,
 })
 
+const livePaused = ref(false)
+const inspecting = ref(false)
+const liveParams = computed(() => buildUsageListParams(pagination.page, pagination.page_size))
+function readUsagePage(params: UsageQueryParams, signal: AbortSignal): Promise<UsagePage<HistoryRow>> {
+  return usageAPI.query(params, { signal, view: 'summary' })
+}
+
+function applyLivePage(page: UsagePage<HistoryRow>) {
+  if (exactLookup.value) match.observe(page)
+  usageLogs.value = reconcileHistory(usageLogs.value, page.items)
+  pagination.total = page.total
+  pagination.totalIsLowerBound = page.total_is_lower_bound === true
+}
+
 function submitSearch(value: string) {
   if (!requestFilter.submit(value)) return
-  applied.value = draft.value
+  requestFilter.commit()
   reloadDetails()
 }
 
@@ -508,8 +560,10 @@ function clearSearch() {
 }
 
 function reloadDetails() {
+  match.reset()
   pagination.page = 1
   pagination.total = 0
+  pagination.totalIsLowerBound = false
   usageLogs.value = []
   void loadLogs()
 }
@@ -525,18 +579,20 @@ const loadLogs = async () => {
   abortController = controller
   loading.value = true
   try {
-    const res = await usageAPI.query(buildUsageListParams(pagination.page, pagination.page_size), {
-      signal: controller.signal,
-    })
+    const res = await readUsagePage(buildUsageListParams(pagination.page, pagination.page_size), controller.signal)
     if (!controller.signal.aborted) {
+      if (exactLookup.value) match.observe(res)
       usageLogs.value = res.items
       pagination.total = res.total
+      pagination.totalIsLowerBound = res.total_is_lower_bound === true
     }
   } catch (error: any) {
     if (!controller.signal.aborted && error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
       usageLogs.value = []
       pagination.total = 0
-      listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad') : t('usage.failedToLoad')
+      pagination.totalIsLowerBound = false
+      listError.value = isBroadRequestSearch(error) ? lookupText('tooBroad')
+        : exactLookup.value && error?.status === 503 ? lookupText('exactUnavailable') : t('usage.failedToLoad')
       appStore.showError(listError.value)
     }
   } finally {
@@ -686,6 +742,7 @@ const handlePageSizeChange = (pageSize: number) => {
 }
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
+  if (key !== sortState.sort_by || order !== sortState.sort_order) match.reset()
   sortState.sort_by = key
   sortState.sort_order = order
   pagination.page = 1
@@ -725,43 +782,58 @@ const EXPORT_RATE_LIMIT_MAX_RETRIES = 3
 const EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS = 60
 
 // 导出逐页请求计入按用户的重查询限流；429 时按 Retry-After 等待后重试同一页。
-const queryExportPage = async (params: UsageQueryParams) => {
+const queryExportPage = async (params: UsageQueryParams, guard: ReturnType<typeof guardUsageExport>) => {
   for (let attempt = 0; ; attempt++) {
+    guard.check()
     try {
-      return await usageAPI.query(params)
+      const page = await usageAPI.query(params, { signal: guard.signal })
+      guard.check(page.items)
+      return page
     } catch (error: any) {
+      guard.check()
       if (error?.status !== 429 || attempt >= EXPORT_RATE_LIMIT_MAX_RETRIES) throw error
       const waitSeconds = Math.min(
         Math.max(error.retry_after_seconds ?? EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS, 1),
         EXPORT_RATE_LIMIT_MAX_WAIT_SECONDS
       )
       appStore.showInfo(t('usage.exportRateLimited', { seconds: waitSeconds }))
-      await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000))
+      await guard.delay(waitSeconds * 1000)
+      guard.check()
     }
   }
 }
 
 const exportToCSV = async () => {
-  if (rangeInvalid.value || listError.value || exporting.value) return
+  if (rangeInvalid.value || listError.value || exporting.value || loading.value || matchBlocked.value) return
   if (pagination.total === 0) {
     appStore.showWarning(t('usage.noDataToExport'))
     return
   }
+  const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
+  exportParams.timezone ||= getBrowserTimeZone()
+  const verify = exportParams.request_id ? match.captureExport() : undefined
+  const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
+  const controller = new AbortController()
+  const guard = guardUsageExport(controller, false)
+  exportController = controller
   exporting.value = true
-  appStore.showInfo(t('usage.preparingExport'))
   try {
+    guard.check()
+    appStore.showInfo(t('usage.preparingExport'))
     const allLogs: UsageLog[] = []
-    const exportParams = buildUsageListParams(1, EXPORT_PAGE_SIZE)
-    const totalPages = Math.ceil(pagination.total / EXPORT_PAGE_SIZE)
-    for (let page = 1; page <= totalPages; page++) {
-      const response = await queryExportPage({ ...exportParams, page })
+    for (let page = 1; ; page++) {
+      const response = await queryExportPage({ ...exportParams, page }, guard)
+      guard.check(response.items)
+      const total = verify?.(response, page, EXPORT_PAGE_SIZE)
       allLogs.push(...response.items)
+      if (total != null ? allLogs.length === total : page >= totalPages) break
     }
     if (allLogs.length === 0) {
       appStore.showWarning(t('usage.noDataToExport'))
       return
     }
     const includeRequestId = exportParams.request_id || exportParams.request_prefix
+    guard.check()
     const headers = [
       ...(includeRequestId ? ['Request ID'] : []),
       'Time',
@@ -783,7 +855,7 @@ const exportToCSV = async () => {
       'Duration (ms)',
     ]
     const rows = allLogs.map((log) => [
-      ...(includeRequestId ? [log.request_id || ''] : []),
+      ...(includeRequestId ? [usageRequestLookupId(log.request_id)] : []),
       log.created_at,
       log.api_key?.name || '',
       log.model,
@@ -806,18 +878,26 @@ const exportToCSV = async () => {
       headers.map(escapeCSVValue).join(','),
       ...rows.map((row) => row.join(',')),
     ].join('\n')
+    guard.check()
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
     const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
-    link.click()
-    window.URL.revokeObjectURL(url)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `usage_${exportParams.start_date}_to_${exportParams.end_date}.csv`
+      guard.check()
+      link.click()
+    } finally {
+      window.URL.revokeObjectURL(url)
+    }
     appStore.showSuccess(t('usage.exportSuccess'))
   } catch (error) {
-    console.error('CSV Export failed:', error)
-    appStore.showError(t('usage.exportFailed'))
+    if (guard.changed(error)) appStore.showError(lookupText('exportIdentityChanged'))
+    else if (!guard.signal.aborted) appStore.showError(error instanceof UnconfirmedUsageExport
+      ? lookupText('exportIncomplete') : t('usage.exportFailed'))
   } finally {
+    guard.dispose()
+    exportController = undefined
     exporting.value = false
   }
 }
@@ -825,6 +905,9 @@ const exportToCSV = async () => {
 const ALWAYS_VISIBLE = ['created_at']
 const DEFAULT_HIDDEN_COLUMNS = ['user_agent']
 const HIDDEN_COLUMNS_KEY = 'user-usage-hidden-columns'
+// Old hidden-column preferences predate the request ID column. Keep it opt-in.
+const REQUEST_ID_VISIBLE_KEY = 'user-usage-show-request-id'
+const showRequestId = ref(false)
 
 const allColumns = computed<Column[]>(() => [
   { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
@@ -840,23 +923,30 @@ const allColumns = computed<Column[]>(() => [
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'cache_hit_rate', label: t('usage.performanceCache'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },
+  { key: 'request_id', label: lookupText('inputLabel'), sortable: false },
   { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
 ])
 
 const hiddenColumns = reactive<Set<string>>(new Set())
-const toggleableColumns = computed(() => allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key)))
+const toggleableColumns = computed(() => allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key) && !(applied.value && col.key === 'request_id')))
+const isColumnVisible = (key: string) => key === 'request_id' ? showRequestId.value : !hiddenColumns.has(key)
 const visibleColumns = computed(() => [
   ...(applied.value ? [{ key: 'request_id', label: lookupText('inputLabel'), sortable: false }] : []),
-  ...allColumns.value.filter((col) => ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key))
+  ...allColumns.value.filter((col) => !(applied.value && col.key === 'request_id') && (ALWAYS_VISIBLE.includes(col.key) || isColumnVisible(col.key)))
 ])
-const isColumnVisible = (key: string) => !hiddenColumns.has(key)
 const toggleColumn = (key: string) => {
+  if (key === 'request_id') {
+    showRequestId.value = !showRequestId.value
+    localStorage.setItem(REQUEST_ID_VISIBLE_KEY, String(showRequestId.value))
+    return
+  }
   if (hiddenColumns.has(key)) hiddenColumns.delete(key)
   else hiddenColumns.add(key)
   localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
 }
 const loadSavedColumns = () => {
   try {
+    showRequestId.value = localStorage.getItem(REQUEST_ID_VISIBLE_KEY) === 'true'
     const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
     const values = saved ? JSON.parse(saved) as string[] : DEFAULT_HIDDEN_COLUMNS
     values.forEach((key) => hiddenColumns.add(key))
@@ -1027,6 +1117,7 @@ onUnmounted(() => {
   ++modelStatsReqSeq
   ++errorReqSeq
   abortController?.abort()
+  exportController?.abort()
 })
 
 watch(endpointDistributionSource, () => {

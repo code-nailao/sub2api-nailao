@@ -232,7 +232,9 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	stateCtx := withGrokTeamRateLimitModel(ctx, upstreamModel)
 	s.updateGrokUsageFromResponse(stateCtx, account, resp.Header, resp.StatusCode)
 
+	managedSearch := beginManagedSearch(c, patchedBody)
 	var usage *OpenAIUsage
+	var streamUsage *StreamUsageEvidence
 	var firstTokenMs *int
 	responseID := ""
 	searchCount := 0
@@ -257,6 +259,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 		forwardErr = err
 		upstreamTerminalEvent = streamResult.upstreamTerminalEvent
 		upstreamRejection = streamResult.upstreamRejection
+		streamUsage = streamResult.streamUsage
 		usage = streamResult.usage
 		firstTokenMs = streamResult.firstTokenMs
 		responseID = strings.TrimSpace(streamResult.responseID)
@@ -283,6 +286,8 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	}
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(patchedBody, originalModel)
 	result := &OpenAIForwardResult{
+		managedSearch:                 managedSearch.responseEvidence(reqStream, streamUsage),
+		streamUsage:                   streamUsage,
 		UpstreamRejection:             upstreamRejection,
 		UpstreamTerminalEvent:         upstreamTerminalEvent,
 		RequestID:                     firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id")),

@@ -256,41 +256,11 @@
     </template>
 
     <template v-else-if="columnKey === 'request_id'">
-      <div v-if="row.request_id" class="flex min-w-0 items-center gap-1.5" :class="{ 'max-w-[160px]': !showRecordDetails }">
-        <slot name="request-id" :request-id="row.request_id">
-          <span class="min-w-0 font-mono text-xs text-gray-500 dark:text-gray-400" :class="{ truncate: !showRecordDetails }" :title="row.request_id">
-            {{ row.request_id }}
-          </span>
-        </slot>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-          :class="copiedRequestId === row.request_id ? 'text-green-500 hover:text-green-500' : ''"
-          :title="copiedRequestId === row.request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-          @click="copyRequestId(row.request_id)"
-        >
-          <Icon :name="copiedRequestId === row.request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+      <UsageIdentifier :value="row.request_id" :match="row.request_match" :diagnostics="diagnostics" :wrap="showRecordDetails" />
     </template>
 
     <template v-else-if="columnKey === 'upstream_request_id'">
-      <div v-if="row.upstream_request_id" class="flex min-w-0 items-center gap-1.5" :class="{ 'max-w-[160px]': !showRecordDetails }">
-        <span class="min-w-0 font-mono text-xs text-gray-500 dark:text-gray-400" :class="{ truncate: !showRecordDetails }" :title="row.upstream_request_id">
-          {{ row.upstream_request_id }}
-        </span>
-        <button
-          type="button"
-          class="shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-          :class="copiedRequestId === row.upstream_request_id ? 'text-green-500 hover:text-green-500' : ''"
-          :title="copiedRequestId === row.upstream_request_id ? t('keys.copied') : t('keys.copyToClipboard')"
-          @click="copyUpstreamRequestId(row.upstream_request_id)"
-        >
-          <Icon :name="copiedRequestId === row.upstream_request_id ? 'check' : 'copy'" size="sm" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+      <UsageIdentifier :value="row.upstream_request_id" :wrap="showRecordDetails" upstream />
     </template>
 
     <template v-else-if="columnKey === 'user_agent'">
@@ -595,9 +565,9 @@
 <script setup lang="ts">
 import UsageGroupBadge from '@/components/admin/usage/UsageGroupBadge.vue'
 import UsageBillingSnapshotDetails from '@/components/common/UsageBillingSnapshotDetails.vue'
-import { computed, nextTick, ref, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores/app'
+import UsageIdentifier from '@/features/sources/usage-lookup/UsageIdentifier.vue'
 import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
@@ -651,13 +621,14 @@ import CacheHitRateCell from '@/features/sources/usage/CacheHitRateCell.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
-import type { AdminUsageLog } from '@/types'
+import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import type { Column } from '@/components/common/types'
 
 interface Props {
-  data: AdminUsageLog[]
+  data: AdminUsageListRow[]
   loading?: boolean
   showRecordDetails?: boolean
+  diagnostics?: boolean
   columns: Column[]
   serverSideSort?: boolean
   defaultSortKey?: string
@@ -684,10 +655,11 @@ const emit = defineEmits<{
   userClick: [userID: number, email?: string]
   sort: [key: string, order: 'asc' | 'desc']
   ipGeoBatchFailed: []
+  inspecting: [value: boolean]
 }>()
 const { t } = useI18n()
 const [DefineCell, ReuseCell] = createReusableTemplate<{
-  row: AdminUsageLog
+  row: AdminUsageListRow
   columnKey: string
   formatter?: Column['formatter']
 }>({ inheritAttrs: false })
@@ -697,12 +669,10 @@ const customCellKeys = [
   'upstream_request_id', 'user_agent', 'ip_address',
 ]
 const detailRow = computed(() => props.showRecordDetails && props.data.length === 1 ? props.data[0] : undefined)
-function getCellValue(row: AdminUsageLog, key: string, formatter?: Column['formatter']) {
-  const value = row[key as keyof AdminUsageLog]
+function getCellValue(row: AdminUsageListRow, key: string, formatter?: Column['formatter']) {
+  const value = row[key as keyof AdminUsageListRow]
   return formatter ? formatter(value, row) : value
 }
-const appStore = useAppStore()
-const copiedRequestId = ref<string | null>(null)
 const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
@@ -711,13 +681,13 @@ const showIpGeoToolbar = computed(() =>
   props.showIpGeoBatchAction && props.columns.some((col) => col.key === 'ip_address')
 )
 
-const hasReasoningEffortMapping = (row: AdminUsageLog): boolean => {
+const hasReasoningEffortMapping = (row: AdminUsageListRow): boolean => {
   const requested = row.reasoning_effort?.trim() || ''
   const forwarded = row.upstream_reasoning_effort?.trim() || ''
   return requested !== '' && forwarded !== '' && !reasoningEffortValuesEqual(requested, forwarded)
 }
 
-const sentUpstreamModel = (row: AdminUsageLog): string => row.upstream_model?.trim() || row.model?.trim() || ''
+const sentUpstreamModel = (row: AdminUsageListRow): string => row.upstream_model?.trim() || row.model?.trim() || ''
 
 const normalizeModelVariant = (model: string): string => model
   .trim()
@@ -740,7 +710,7 @@ const isGeminiThinkingTierBaseResponse = (sent: string, response: string): boole
   return base !== 'gemini' && base === normalizeAuditModelName(response)
 }
 
-const isLikelyModelVariant = (row: AdminUsageLog): boolean => {
+const isLikelyModelVariant = (row: AdminUsageListRow): boolean => {
   const sent = sentUpstreamModel(row)
   const response = row.upstream_response_model?.trim() || ''
   if (sent === '' || response === '') return false
@@ -748,7 +718,7 @@ const isLikelyModelVariant = (row: AdminUsageLog): boolean => {
     isGeminiThinkingTierBaseResponse(sent, response)
 }
 
-const modelAuditTitle = (row: AdminUsageLog): string => [
+const modelAuditTitle = (row: AdminUsageListRow): string => [
   `${t('usage.requestedModel')}: ${row.model || '-'}`,
   `${t('usage.sentUpstreamModel')}: ${sentUpstreamModel(row) || '-'}`,
   `${t('usage.upstreamResponseModel')}: ${row.upstream_response_model || '-'}`,
@@ -776,30 +746,13 @@ const handleBatchFetchIpGeo = async () => {
   }
 }
 
-const copyIdentifier = async (value: string, copiedMessage: string) => {
-  try {
-    await navigator.clipboard.writeText(value)
-    copiedRequestId.value = value
-    appStore.showSuccess(copiedMessage)
-    window.setTimeout(() => {
-      if (copiedRequestId.value === value) copiedRequestId.value = null
-    }, 2000)
-  } catch {
-    appStore.showError(t('common.copyFailed'))
-  }
-}
-
-const copyRequestId = (requestId: string) => copyIdentifier(requestId, t('admin.usage.requestIdCopied'))
-const copyUpstreamRequestId = (upstreamRequestId: string) =>
-  copyIdentifier(upstreamRequestId, t('admin.usage.upstreamRequestIdCopied'))
-
 // Tooltip state - cost
 const tooltipVisible = ref(false)
 const tooltipPosition = ref({ x: 0, y: 0 })
 const tooltipEl = ref<HTMLElement | null>(null)
-const tooltipData = ref<AdminUsageLog | null>(null)
-const isRejectionCharge = (row: AdminUsageLog | null | undefined) => isContentRejectionKind(row?.billing_snapshot?.charge_kind)
-const isMeteredTool = (row: AdminUsageLog | null | undefined) => {
+const tooltipData = ref<AdminUsageListRow | null>(null)
+const isRejectionCharge = (row: AdminUsageListRow | null | undefined) => isContentRejectionKind(row?.billing_snapshot?.charge_kind)
+const isMeteredTool = (row: AdminUsageListRow | null | undefined) => {
   const tools = row?.billing_snapshot?.deepseek_tools
   return tools?.standalone && tools.rate_multiplier != null
 }
@@ -809,9 +762,9 @@ const isRejectionTooltip = computed(() => isRejectionCharge(tooltipData.value))
 const tokenTooltipVisible = ref(false)
 const tokenTooltipPosition = ref({ x: 0, y: 0 })
 const tokenTooltipEl = ref<HTMLElement | null>(null)
-const tokenTooltipData = ref<AdminUsageLog | null>(null)
+const tokenTooltipData = ref<AdminUsageListRow | null>(null)
 
-const getRequestTypeLabel = (row: AdminUsageLog): string => {
+const getRequestTypeLabel = (row: AdminUsageListRow): string => {
   const requestType = resolveUsageRequestType(row)
   if (requestType === 'cyber') return t('usage.cyber')
   if (requestType === 'live') return t('usage.live')
@@ -821,7 +774,7 @@ const getRequestTypeLabel = (row: AdminUsageLog): string => {
   return t('usage.unknown')
 }
 
-const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
+const getRequestTypeBadgeClass = (row: AdminUsageListRow): string => {
   const requestType = resolveUsageRequestType(row)
   if (requestType === 'cyber') return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
   if (requestType === 'live') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200'
@@ -836,6 +789,18 @@ const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
 const formatUserAgent = (ua: string): string => {
   return ua
 }
+
+const inspecting = computed(() => tooltipVisible.value || tokenTooltipVisible.value || ipGeoBatchLoading.value)
+watch(inspecting, (value, _, cleanup) => {
+  if (value) {
+    emit('inspecting', true)
+    return
+  }
+  // Crossing adjacent tooltip triggers should resume live reads only once.
+  const resume = window.setTimeout(() => emit('inspecting', false), 160)
+  cleanup(() => window.clearTimeout(resume))
+})
+onBeforeUnmount(() => emit('inspecting', false))
 
 // 超过 1 分钟简化为 "Xm Ys"，免去人工换算（超过 1 小时再进位为 "Xh Ym"）
 const formatDuration = (ms: number | null | undefined): string => {
@@ -869,7 +834,7 @@ const placeTooltip = async (
 }
 
 // Cost tooltip functions
-const showTooltip = (event: Event, row: AdminUsageLog) => {
+const showTooltip = (event: Event, row: AdminUsageListRow) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tooltipData.value = row
@@ -883,7 +848,7 @@ const hideTooltip = () => {
 }
 
 // Token tooltip functions
-const showTokenTooltip = (event: MouseEvent, row: AdminUsageLog) => {
+const showTokenTooltip = (event: MouseEvent, row: AdminUsageListRow) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tokenTooltipData.value = row

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -52,15 +53,48 @@ func splitOpenAIConcatenatedJSONDocuments(payload []byte) ([][]byte, bool) {
 }
 
 type openAISSEJSONDocumentScanner struct {
-	scanner  *bufio.Scanner
-	pending  []string
-	current  string
-	buffered []string
-	inEvent  bool
+	scanner    *bufio.Scanner
+	lines      strings.Builder
+	lastHeader string
+	pending    []string
+	current    string
+	buffered   []string
+	inEvent    bool
+	// Physical splitting is separate from a rejected diagnostic alias.
+	repaired atomic.Bool
+	// A reader running ahead on another goroutine can detect ambiguous
+	// framing or synthesize blank lines when repairing concatenated data.
+	unsafeAliasBoundary atomic.Bool
 }
 
 func newOpenAISSEJSONDocumentScanner(scanner *bufio.Scanner) *openAISSEJSONDocumentScanner {
 	return &openAISSEJSONDocumentScanner{scanner: scanner}
+}
+
+// The queue, first-output stage and multi-line parser can retain strings
+// past Scan. Pack short lines into small immutable pages, never into scanner
+// storage. Reset drops a full page without overwriting outstanding views.
+func (s *openAISSEJSONDocumentScanner) ownLine(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	const pageSize = 4096
+	if len(raw) > pageSize/4 {
+		return string(raw)
+	}
+	if bytes.HasPrefix(raw, []byte("event:")) {
+		if string(raw) != s.lastHeader {
+			s.lastHeader = string(raw)
+		}
+		return s.lastHeader
+	}
+	if s.lines.Cap()-s.lines.Len() < len(raw) {
+		s.lines.Reset()
+		s.lines.Grow(pageSize)
+	}
+	start := s.lines.Len()
+	_, _ = s.lines.Write(raw) // strings.Builder always accepts the full slice.
+	return s.lines.String()[start:]
 }
 
 // Some relays use an empty data field as a heartbeat. JSON clients try to
@@ -80,7 +114,7 @@ func (s *openAISSEJSONDocumentScanner) nextLine() (string, bool) {
 	size := 0
 	sawEmpty := false
 	for s.scanner.Scan() {
-		line := s.scanner.Text()
+		line := s.ownLine(s.scanner.Bytes())
 		if !s.inEvent {
 			if line == "" && sawEmpty {
 				prefix = prefix[:0]
@@ -138,12 +172,21 @@ func (s *openAISSEJSONDocumentScanner) Scan() bool {
 		s.current = line
 		return true
 	}
-	documents, repaired := splitOpenAIConcatenatedJSONDocuments([]byte(data))
+	// Every repairable document is a typed object. A second object
+	// requires an opening brace after a closing brace, even with whitespace.
+	end := strings.IndexByte(data, '}')
+	if end < 0 || !strings.Contains(data[end+1:], "{") {
+		s.current = line
+		return true
+	}
+	documents, repaired := splitOpenAIConcatenatedJSONDocuments(streamEventBytes(data))
 	if !repaired {
 		s.current = line
 		return true
 	}
 
+	s.repaired.Store(true)
+	s.unsafeAliasBoundary.Store(true)
 	expanded := make([]string, 0, len(documents)*3)
 	for i, document := range documents {
 		if i > 0 {

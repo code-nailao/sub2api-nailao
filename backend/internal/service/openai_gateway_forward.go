@@ -1528,8 +1528,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		reqBody = nil
 
 		// Handle normal response
+		managedSearch := beginManagedSearch(c, body)
 		var terminalErr error
 		var usage *OpenAIUsage
+		var streamUsage *StreamUsageEvidence
 		var firstTokenMs *int
 		responseID := ""
 		imageCount := 0
@@ -1598,6 +1600,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				}
 				return nil, err
 			}
+			streamUsage = streamResult.streamUsage
 			usage = streamResult.usage
 			firstTokenMs = streamResult.firstTokenMs
 			responseID = strings.TrimSpace(streamResult.responseID)
@@ -1659,6 +1662,8 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		forwardResult := &OpenAIForwardResult{
+			managedSearch:                 managedSearch.responseEvidence(reqStream, streamUsage),
+			streamUsage:                   streamUsage,
 			RequestID:                     resp.Header.Get("x-request-id"),
 			UpstreamHeaders:               resp.Header,
 			ResponseID:                    responseID,

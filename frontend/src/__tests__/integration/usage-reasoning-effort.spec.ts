@@ -330,7 +330,7 @@ describe('usage reasoning effort page display', () => {
     expect(links[0].text()).toBe(adminMappedLog.request_id)
     expect(links[0].element.parentElement?.querySelector('button')).toBeTruthy()
     expect(wrapper.text()).toContain('upstream-only')
-    expect(wrapper.text()).toContain('invalid/query')
+    expect(table.html()).not.toContain('invalid/query')
     await links[0].trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ request_id: adminMappedLog.request_id })

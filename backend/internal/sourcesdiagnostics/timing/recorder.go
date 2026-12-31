@@ -24,6 +24,7 @@ type Recorder struct {
 	empty        bool
 	output       bool
 	unobserved   bool
+	result       *ResultAliases
 }
 
 func Start(ctx context.Context) (context.Context, *Recorder) {
@@ -81,6 +82,7 @@ func (r *Recorder) BeginForward(accountID int64, start time.Time, routingMs *int
 }
 
 func (r *Recorder) newAttempt(accountID int64, start time.Time) {
+	r.result = nil
 	r.attemptStart = start
 	r.transport = nil
 	r.sent, r.empty, r.output, r.unobserved = false, false, false, false
@@ -240,6 +242,7 @@ func (r *Recorder) Finish(ctx context.Context, end Final) {
 	}
 	// Transfer ownership, including the attempts backing array. Even a late
 	// observation through a context copy can no longer modify this snapshot.
+	r.attachResultAliases(&s, end)
 	r.data = Snapshot{}
 	defer func() { _ = recover() }() // A broken diagnostics sink cannot fail the gateway.
 	sink.enqueue(s)
@@ -264,4 +267,13 @@ func SafeID(id string) string {
 	return id
 }
 
-func identifier(id string) string { return strings.Clone(SafeID(id)) }
+// A peer can echo a result ID in a correlation header, including in a
+// namespaced billing key. Never reintroduce its plaintext through that path.
+func SafeCorrelationID(id string) string {
+	if SafeID(id) == "" || strings.Contains(id, "resp_") || strings.Contains(id, "msg_") {
+		return ""
+	}
+	return id
+}
+
+func identifier(id string) string { return strings.Clone(SafeCorrelationID(id)) }

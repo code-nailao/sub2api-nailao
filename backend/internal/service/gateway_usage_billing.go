@@ -1115,6 +1115,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost)
 	}
 
+	if !apiKey.IsTeamKey() {
+		observeInflightBillingID(ctx, account, usageLog, usageLog.RequestID)
+	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
@@ -1124,7 +1127,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}
 
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
-		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false),
+		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false).withStreamUsage(usageLog, result.streamUsage),
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,

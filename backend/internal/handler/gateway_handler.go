@@ -426,7 +426,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
 				return
 			}
-			setOpsSelectedAccount(c, account.ID, account.Platform)
+			setUsageAccount(c, account)
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
 			if account.IsInterceptWarmupEnabled() {
@@ -887,7 +887,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					}
 				}
 			}
-			setOpsSelectedAccount(c, account.ID, account.Platform)
+			setUsageAccount(c, account)
 
 			// [DEBUG-STICKY] 打印账号选择结果
 			reqLog.Info("sticky.account_selected",

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,7 +15,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 
 	"github.com/gin-gonic/gin"
 )
@@ -48,11 +48,12 @@ type userGroupStat struct {
 
 // UsageHandler handles usage-related requests
 type UsageHandler struct {
-	usageService   *service.UsageService
-	apiKeyService  *service.APIKeyService
-	opsService     *service.OpsService
-	settingService *service.SettingService
-	channelService *service.ChannelService
+	resolveRequestAliases usagestats.RequestAliasResolver
+	usageService          *service.UsageService
+	apiKeyService         *service.APIKeyService
+	opsService            *service.OpsService
+	settingService        *service.SettingService
+	channelService        *service.ChannelService
 }
 
 // NewUsageHandler creates a new UsageHandler
@@ -124,12 +125,24 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 			response.InternalError(c, "API key service not available")
 			return nil, false
 		}
-		apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return nil, false
+		var owned bool
+		if !requireRange && c.Query("view") == "summary" {
+			// An owner-scoped ID check needs no key material or related objects.
+			ids, err := h.apiKeyService.VerifyOwnership(c.Request.Context(), subject.UserID, []int64{id})
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			owned = len(ids) == 1 && ids[0] == id
+		} else {
+			apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			owned = apiKey.UserID == subject.UserID
 		}
-		if apiKey.UserID != subject.UserID {
+		if !owned {
 			response.Forbidden(c, "Not authorized to access this API key's usage records")
 			return nil, false
 		}
@@ -273,12 +286,16 @@ func derefTime(value *time.Time) time.Time {
 // GET /api/v1/usage
 func (h *UsageHandler) List(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || !usagestats.ValidRequestScope(query) {
+		response.BadRequest(c, "Invalid query parameters")
+		return
+	}
 	parsed, ok := h.parseUserUsageFilters(c, false)
 	if !ok {
 		return
 	}
-	query, err := url.ParseQuery(c.Request.URL.RawQuery)
-	if err != nil || !parsed.Filters.SetPersonalRequestFilter(query) {
+	if !parsed.Filters.SetPersonalRequestFilter(query) {
 		response.BadRequest(c, "Invalid request ID filter or prefix date range")
 		return
 	}
@@ -290,18 +307,33 @@ func (h *UsageHandler) List(c *gin.Context) {
 		SortOrder: c.DefaultQuery("sort_order", "desc"),
 	}
 
-	records, result, err := h.usageService.ListWithFilters(c.Request.Context(), params, parsed.Filters)
+	ctx := c.Request.Context()
+	if parsed.Filters.PersonalRequestID != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+	}
+	if query.Get("view") == "summary" {
+		parsed.Filters.ListSummary = &usagestats.UsageListSummary{Language: c.GetHeader("Accept-Language")}
+	}
+	records, result, err := h.usageService.ListWithRequestAliases(ctx, params, &parsed.Filters, h.resolveRequestAliases)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	if parsed.Filters.PersonalRequestID != "" || parsed.Filters.RequestPrefix != "" {
-		for i := range records {
-			records[i].RequestID = timing.SafeID(records[i].RequestID)
-		}
+	items := h.userUsageLogs(c, records)
+	for i := range items {
+		items[i].ApplyRequestMatch(parsed.Filters, nil)
 	}
-	response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
+	if parsed.Filters.RequestMatch != nil && parsed.Filters.RequestMatch.Incomplete && len(items) == 0 {
+		response.Error(c, http.StatusServiceUnavailable, "Request lookup unavailable")
+		return
+	}
+	response.Success(c, dto.UsageMatchPage{
+		PaginatedData:     response.NewPaginatedData(dto.PersonalUsageList(items, parsed.Filters.ListSummary), result.Total, page, pageSize),
+		RequestMatchState: parsed.Filters.RequestMatch,
+	})
 }
 
 // ListErrors handles listing the current user's failed requests (redacted).

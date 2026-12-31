@@ -45,23 +45,35 @@ func forEachOpenAISSEDataPayload(body string, fn func([]byte)) {
 }
 
 func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
-	if fn == nil || strings.TrimSpace(body) == "" {
+	if fn == nil {
 		return
 	}
+	forEachOpenAISSEFrameWithName(body, func(_, event string, data []byte, _ bool) {
+		fn(event, data)
+	})
+}
+
+// Keep the original SSE event name available to observers without changing
+// the effective event used for conversion, metering, or retry decisions.
+func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, bool)) bool {
+	if fn == nil || strings.TrimSpace(body) == "" {
+		return false
+	}
 	var parser openAICompatSSEFrameParser
-	emit := func(frame openAICompatSSEFrame, ok bool) {
+	emit := func(frame openAICompatSSEFrame, ok, dispatched bool) {
 		if !ok {
 			return
 		}
+		valid := gjson.Valid(frame.Data)
 		emitData := func(value string) {
 			value = strings.TrimSpace(value)
 			if value == "" || value == "[DONE]" {
 				return
 			}
 			data := []byte(value)
-			fn(effectiveOpenAISSEEventType(data, frame.EventType), data)
+			fn(frame.EventType, effectiveOpenAISSEEventType(data, frame.EventType), data, dispatched && valid && !frame.ambiguous)
 		}
-		if gjson.Valid(frame.Data) {
+		if valid {
 			emitData(frame.Data)
 			return
 		}
@@ -69,10 +81,22 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 			emitData(value)
 		}
 	}
-	for _, line := range strings.Split(body, "\n") {
-		emit(parser.AddLine(strings.TrimRight(line, "\r")))
+	// The last split element has no line terminator. Keep forwarding it
+	// exactly as before, but it cannot establish a blank-line boundary.
+	lines := strings.Split(body, "\n")
+	var evidence aliasSSEFrame
+	trusted := true
+	for i, line := range lines {
+		// Preserve the compatibility parser's normalization below. Evidence
+		// requires a real LF or CRLF and an unambiguous physical event.
+		trusted = trusted && evidence.accept(strings.TrimSuffix(line, "\r"))
+		frame, ok := parser.AddLine(strings.TrimRight(line, "\r"))
+		emit(frame, ok, trusted && i < len(lines)-1 && (line == "" || line == "\r"))
 	}
-	emit(parser.Finish())
+	frame, ok := parser.Finish()
+	emit(frame, ok, false)
+	// The final frame may have been empty and never reached fn.
+	return trusted && !evidence.terminal
 }
 
 func emitOpenAISSEDataPayloads(lines []string, fn func([]byte)) {

@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/server"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/redis/go-redis/v9"
 	"log"
 	"net/http"
@@ -349,7 +350,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	handlers := handler.ProvideHandlers(holdCost, db, balanceNotifyService, backupService, billingCacheService, apiKeyService, authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, upstreamRejectionHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService, modelHub)
+	store := sourcesinflight.New(redisClient)
+	handlers := handler.ProvideHandlers(holdCost, db, balanceNotifyService, backupService, billingCacheService, apiKeyService, authHandler, userHandler, mcpoAuthHandler, apiKeyHandler, usageHandler, upstreamRejectionHandler, redeemHandler, subscriptionHandler, announcementHandler, channelMonitorUserHandler, channelMonitorV2Handler, adminHandlers, gatewayHandler, openAIGatewayHandler, handlerSettingHandler, totpHandler, passkeyHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, modelPlazaHandler, asyncImageHandler, batchImageHandler, idempotencyCoordinator, idempotencyCleanupService, openAIQuotaAutoResetService, modelHub, store)
 	jwtAuthMiddleware := middleware.NewJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	optionalJWTAuthMiddleware := middleware.NewOptionalJWTAuthMiddleware(authService, userService, settingService, auditLogService)
 	adminAuthMiddleware := middleware.NewAdminAuthMiddleware(authService, userService, settingService, auditLogService)
@@ -791,6 +793,12 @@ func provideCleanup(
 		}
 
 		infraSteps := []cleanupStep{
+			{"InflightUsage", func() error {
+				if handlers != nil {
+					return handlers.Inflight.Close()
+				}
+				return nil
+			}},
 			{"Redis", func() error {
 				if rdb == nil {
 					return nil

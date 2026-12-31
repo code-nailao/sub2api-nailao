@@ -67,14 +67,14 @@ func (h *UsageHandler) List(c *gin.Context) {
 
 // ListWithDiagnostics enables scoped gateway ID resolution only on the
 // protected admin route. Other callers retain the original listing behavior.
-func (h *UsageHandler) ListWithDiagnostics(resolve func(context.Context, string) (int64, error)) gin.HandlerFunc {
+func (h *UsageHandler) ListWithDiagnostics(resolve usagestats.RequestAliasResolver) gin.HandlerFunc {
 	return func(c *gin.Context) { h.list(c, resolve) }
 }
 
-func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string) (int64, error)) {
+func (h *UsageHandler) list(c *gin.Context, resolve usagestats.RequestAliasResolver) {
 	// URL.Query silently drops malformed values, which could remove a lookup filter.
 	query, err := url.ParseQuery(c.Request.URL.RawQuery)
-	if err != nil {
+	if err != nil || !usagestats.ValidRequestScope(query) {
 		response.BadRequest(c, "Invalid query parameters")
 		return
 	}
@@ -252,42 +252,23 @@ func (h *UsageHandler) list(c *gin.Context, resolve func(context.Context, string
 		return
 	}
 
-	records, result, err := h.usageService.ListWithFilters(c.Request.Context(), params, filters)
+	ctx := c.Request.Context()
+	if query.Get("view") == "summary" {
+		filters.ListSummary = &usagestats.UsageListSummary{Admin: true}
+	}
+	records, result, err := h.usageService.ListWithRequestAliases(ctx, params, &filters, resolve)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	// An exact match in the ledger always wins. Only on a first-page miss
-	// can a retained observation supply a different, verified billing row ID.
-	if requestLookup != "" && usageLogID == 0 && requestID == "" && page == 1 && len(records) == 0 && resolve != nil {
-		id, lookupErr := resolve(c.Request.Context(), requestLookup)
-		if lookupErr != nil {
-			response.Error(c, http.StatusServiceUnavailable, "Diagnostic lookup unavailable")
-			return
-		}
-		if id > 0 {
-			filters.RequestLookup, filters.UsageLogID = "", id
-			records, result, err = h.usageService.ListWithFilters(c.Request.Context(), params, filters)
-			if err != nil {
-				response.ErrorFrom(c, err)
-				return
-			}
-		}
+	if filters.RequestMatch != nil && filters.RequestMatch.Incomplete && len(records) == 0 {
+		response.Error(c, http.StatusServiceUnavailable, "Request lookup unavailable")
+		return
 	}
-
-	if usageLogID != 0 || requestLookup != "" || filters.RequestPrefix != "" {
-		// Legacy rows can contain arbitrary header values in either ID field.
-		for i := range records {
-			records[i].RequestID = timing.SafeID(records[i].RequestID)
-			if id := records[i].UpstreamRequestID; id != nil && timing.SafeID(*id) == "" {
-				records[i].UpstreamRequestID = nil
-			}
-		}
-	}
-	data := response.NewPaginatedData(adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	data := response.NewPaginatedData(adminUsageLogResponses(c, records, filters), result.Total, page, pageSize)
 	data.TotalIsLowerBound = result.TotalIsLowerBound
-	response.Success(c, data)
+	response.Success(c, dto.UsageMatchPage{PaginatedData: data, RequestMatchState: filters.RequestMatch})
 }
 
 // Stats handles getting usage statistics with filters

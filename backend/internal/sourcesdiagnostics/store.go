@@ -21,6 +21,7 @@ const (
 type Handler struct {
 	db         *sql.DB
 	queries    chan struct{}
+	lookups    *lookupReads
 	queue      chan sample
 	unregister func()
 	cancel     context.CancelFunc
@@ -41,6 +42,7 @@ func New(db *sql.DB) *Handler {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
+	h.lookups = newLookupReads(db)
 	h.refresh(ctx)
 	h.workers.Go(func() { h.refreshLoop(ctx) })
 	if processrole.Default().Role() != processrole.Background {
@@ -62,6 +64,7 @@ func (h *Handler) Stop() {
 	}
 	h.stopOnce.Do(func() {
 		h.cancel()
+		h.lookups.close()
 		if h.unregister != nil {
 			h.unregister()
 			h.gate.Lock()
@@ -184,13 +187,14 @@ SELECT count(*) FROM incoming JOIN sources_timing_samples USING (reason,slot)`
 func sanitize(batch []sample) {
 	for i := range batch {
 		s := &batch[i]
+		s.RequestID, s.ClientRequestID = timing.SafeCorrelationID(s.RequestID), timing.SafeCorrelationID(s.ClientRequestID)
+		s.UsageRequestID, s.UpstreamRequestID = timing.SafeCorrelationID(s.UsageRequestID), timing.SafeCorrelationID(s.UpstreamRequestID)
+		s.SanitizeResultAliases()
 		s.UserID = 0
-		s.RequestID, s.ClientRequestID = timing.SafeID(s.RequestID), timing.SafeID(s.ClientRequestID)
-		s.UsageRequestID, s.UpstreamRequestID = timing.SafeID(s.UsageRequestID), timing.SafeID(s.UpstreamRequestID)
 		s.Outcome = outcome(s.Outcome)
 		for j := range s.Attempts {
 			a := &s.Attempts[j]
-			a.UpstreamRequestID = timing.SafeID(a.UpstreamRequestID)
+			a.UpstreamRequestID = timing.SafeCorrelationID(a.UpstreamRequestID)
 			a.Outcome = outcome(a.Outcome)
 		}
 	}

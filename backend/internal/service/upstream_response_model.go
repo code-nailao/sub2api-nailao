@@ -26,6 +26,8 @@ const (
 // separate from the final outbound request tier until usage recording resolves
 // the billable tier for the selected credential protocol.
 type upstreamResponseModelObserver struct {
+	managedSearch *managedSearchObserver
+
 	team     *teamRequest
 	first    string
 	terminal string
@@ -242,9 +244,7 @@ func observeOpenAISSEBody(observer *upstreamResponseModelObserver, body string) 
 	if observer == nil || strings.TrimSpace(body) == "" {
 		return
 	}
-	forEachOpenAISSEFrame(body, func(eventType string, payload []byte) {
-		observer.ObserveOpenAI(payload, eventType)
-	})
+	forEachOpenAISSEFrameWithName(body, observer.observeBufferedResponsesFrame)
 }
 
 func firstValidTrimmedGJSONString(payload []byte, paths ...string) string {

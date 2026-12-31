@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"go.uber.org/zap"
 )
 
@@ -25,6 +26,7 @@ type OpenAIRecordUsageInput struct {
 	deepSeekCheckpoint bool
 	deepSeekToolQuote  *DeepSeekToolUsage
 	Result             *OpenAIForwardResult
+	Message            *timing.UsageMessage `json:"-"`
 	APIKey             *APIKey
 	User               *User
 	Account            *Account
@@ -766,8 +768,17 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.AccountStatsCost = &procurement
 	}
 
+	// A socket handshake is shared across turns and cannot identify a turn.
+	if !apiKey.IsTeamKey() {
+		observedID := usageLog.RequestID
+		if result.OpenAIWSMode && strings.TrimSpace(result.RequestID) == "" && result.wsFallbackBillingID == "" {
+			observedID = ""
+		}
+		observeInflightBillingID(ctx, account, usageLog, observedID)
+	}
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
+		input.attachUsageMessage(usageLog)
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		logger.LegacyPrintf("service.openai_gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)
@@ -775,7 +786,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	params := &postUsageBillingParams{
-		Evidence:                       gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, tokens, tierResolution, pricingAt, input.PricingAt.IsZero(), len(result.TurnUsages) > 1 || result.DeepSeekTools != nil),
+		Evidence:                       gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, tokens, tierResolution, pricingAt, input.PricingAt.IsZero(), len(result.TurnUsages) > 1 || result.DeepSeekTools != nil).withStreamUsage(usageLog, result.streamUsage),
 		DeepSeekTools:                  result.DeepSeekTools,
 		Cost:                           cost,
 		UpstreamRejectionReservationID: result.UpstreamRejectionReservationID,
@@ -790,13 +801,18 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		Platform:                       quotaPlatform,
 		SimpleModeKeyRateLimitOnly:     simpleModeKeyRateLimitOnly,
 	}
+	if !result.OpenAIWSMode && params.Evidence.Kind == "usage" && result.managedSearch != nil {
+		search := *result.managedSearch
+		search.CompletedCalls = evidenceValue(search.CompletedCalls)
+		params.Evidence.ManagedSearch = &search
+	}
 	if result.DeepSeekTools != nil {
 		if apiKey.IsTeamKey() {
 			return ErrBillingServiceUnavailable
 		}
 		return s.recordDeepSeekUsage(ctx, input, usageLog, params)
 	}
-	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, params, s.billingDeps(), s.usageBillingRepo)
+	applied, billingErr := applyUsageBilling(ctx, requestID, usageLog, params, s.billingDeps(), s.usageBillingRepo)
 
 	if apiKey.IsTeamKey() {
 		return billingErr
@@ -815,6 +831,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		return billingErr
+	}
+	// Keep the existing duplicate/error write behavior. A losing settlement
+	// must never attach its own message to the winner's billing identity.
+	if applied && s.usageBillingRepo != nil {
+		input.attachUsageMessage(usageLog)
 	}
 	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 	if operations := s.operations.Load(); operations != nil {

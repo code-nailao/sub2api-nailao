@@ -4,8 +4,11 @@
  */
 
 import { apiClient } from './client'
+import type { UsageListRow } from '@/features/sources/usage/summary'
+import { readInflight, type InflightQuery, type InflightSnapshot } from '@/features/sources/usage-lookup/inflight'
 import type {
   UsageLog,
+  UsagePage,
   UsageQueryParams,
   UsageStatsResponse,
   PaginatedResponse,
@@ -145,18 +148,31 @@ export async function list(
   return data
 }
 
+// Keep the complete page contract (including exact match state) while
+// allowing narrower nested labels only on the explicitly requested view.
+export type UsageSummaryPage<T extends UsageListRow> = Omit<UsagePage, 'items'> & { items: T[] }
+
 /**
  * Get usage logs with advanced query parameters
  * @param params - Query parameters for filtering and pagination
  * @returns Paginated list of usage logs
  */
+export function query(
+  params: UsageQueryParams,
+  config: { signal?: AbortSignal; view: 'summary' }
+): Promise<UsageSummaryPage<UsageListRow>>
+export function query(
+  params: UsageQueryParams,
+  config?: { signal?: AbortSignal }
+): Promise<UsagePage>
 export async function query(
-  params: UsageQueryParams & { sort_by?: string; sort_order?: 'asc' | 'desc' },
-  config: { signal?: AbortSignal } = {}
-): Promise<PaginatedResponse<UsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<UsageLog>>('/usage', {
-    ...config,
-    params
+  params: UsageQueryParams,
+  config: { signal?: AbortSignal; view?: 'summary' } = {}
+): Promise<UsageSummaryPage<UsageListRow>> {
+  const { view, ...options } = config
+  const { data } = await apiClient.get<UsageSummaryPage<UsageListRow>>('/usage', {
+    ...options,
+    params: view ? { ...params, view } : params
   })
   return data
 }
@@ -380,8 +396,13 @@ export async function getMyErrorDetail(id: number): Promise<UserErrorRequestDeta
   return data
 }
 
+export function inflight(params: InflightQuery, options?: { signal?: AbortSignal }): Promise<InflightSnapshot> {
+  return readInflight(false, params, options?.signal)
+}
+
 export const usageAPI = {
   list,
+  inflight,
   query,
   getStats,
   getStatsByDateRange,

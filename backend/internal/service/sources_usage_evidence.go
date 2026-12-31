@@ -12,6 +12,9 @@ import (
 // UsageEvidence is an allowlist of facts available at local pricing time.
 // Never serialize the full log, account, headers or billing command here.
 type UsageEvidence struct {
+	ManagedSearch *ManagedSearchEvidence `json:"managed_search,omitempty"`
+	StreamUsage   *StreamUsageEvidence   `json:"stream_usage,omitempty"`
+
 	Version           int       `json:"version"`
 	Kind              string    `json:"kind"`
 	AccountID         int64     `json:"account_id"`
@@ -214,6 +217,33 @@ func (e *UsageEvidence) JSON() string {
 	if e == nil {
 		return ""
 	}
+	if e.ManagedSearch == nil && e.StreamUsage == nil {
+		return e.boundedJSON()
+	}
+	// Validate optional facts independently. Under size pressure keep the
+	// original basis first, followed by stream observations and search counts.
+	base := *e
+	if base.Kind != "usage" || (base.StreamUsage != nil && !base.StreamUsage.safeLabels()) {
+		base.StreamUsage = nil
+	}
+	if base.ManagedSearch != nil {
+		if base.Kind == "usage" && base.ManagedSearch.valid() {
+			if raw := base.boundedJSON(); raw != "" {
+				return raw
+			}
+		}
+		base.ManagedSearch = nil
+	}
+	if base.StreamUsage != nil {
+		if raw := base.boundedJSON(); raw != "" {
+			return raw
+		}
+		base.StreamUsage = nil
+	}
+	return base.boundedJSON()
+}
+
+func (e *UsageEvidence) boundedJSON() string {
 	raw, err := json.Marshal(e)
 	if err != nil || len(raw) > 4096 || bytes.Contains(raw, []byte(`\u0000`)) {
 		return ""

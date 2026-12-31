@@ -14,10 +14,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	dbusersub "github.com/Wei-Shaw/sub2api/ent/usersubscription"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/lib/pq"
 )
 
 const usageLogSelectColumns = "id, user_id, api_key_id, account_id, request_id, model, requested_model, upstream_model, upstream_response_model, upstream_model_mismatch, group_id, subscription_id, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, cache_creation_5m_tokens, cache_creation_1h_tokens, image_output_tokens, image_output_cost, image_input_tokens, image_input_cost, input_cost, output_cost, cache_creation_cost, cache_read_cost, total_cost, actual_cost, rate_multiplier, account_rate_multiplier, billing_type, request_type, stream, openai_ws_mode, duration_ms, first_token_ms, user_agent, ip_address, image_count, image_size, image_input_size, image_output_size, image_size_source, image_size_breakdown, video_count, video_resolution, video_duration_seconds, service_tier, reasoning_effort, requested_reasoning_effort, inbound_endpoint, upstream_endpoint, cache_ttl_overridden, long_context_billing_applied, channel_id, model_mapping_chain, billing_tier, billing_mode, account_stats_cost, upstream_request_id, session_id, native_compaction_v2, billing_snapshot, cache_creation_30m_tokens, cache_creation_12h_tokens, created_at"
@@ -125,14 +125,9 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		conditions = append(conditions, fmt.Sprintf("id = $%d", len(args)+1))
 		args = append(args, filters.UsageLogID)
 	}
-	if lookup := filters.RequestLookup; lookup != "" {
-		requestIDs := usageBillingIDs(lookup)
-		conditions = append(conditions, fmt.Sprintf("(request_id = ANY($%d) OR upstream_request_id = $%d)", len(args)+1, len(args)+2))
-		args = append(args, pq.Array(requestIDs), lookup)
-	}
-	if filters.PersonalRequestID != "" {
-		conditions = append(conditions, fmt.Sprintf("request_id = ANY($%d)", len(args)+1))
-		args = append(args, pq.Array(usageBillingIDs(filters.PersonalRequestID)))
+	var messageMatch string
+	if filters.RequestLookup != "" || filters.PersonalRequestID != "" {
+		conditions, args, messageMatch = appendUsageExact(ctx, conditions, args, filters)
 	}
 	if filters.RequestPrefix != "" {
 		conditions, args = appendUsagePrefix(conditions, args, filters.RequestPrefix)
@@ -164,8 +159,8 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		err  error
 	)
 	switch {
-	case filters.RequestPrefix != "" || filters.PersonalRequestID != "":
-		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params)
+	case filters.RequestPrefix != "" || filters.PersonalRequestID != "" || filters.RequestMatch != nil:
+		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params, filters, messageMatch)
 	case filters.UsageLogID != 0:
 		// The primary key matches at most one row, so page the same result we count.
 		logs, err = r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs "+whereClause, args...)
@@ -186,7 +181,16 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		return nil, nil, err
 	}
 
-	if err := r.hydrateUsageLogAssociations(ctx, logs); err != nil {
+	// Restricted administrators receive a flat allowlist, with no associations.
+	if len(logs) == 0 || adminaccess.RestrictedFromContext(ctx) != nil {
+		return logs, page, nil
+	}
+	if filters.ListSummary != nil {
+		err = r.loadUsageListSummary(ctx, logs, filters.UserID, filters.ListSummary)
+	} else {
+		err = r.hydrateUsageLogAssociations(ctx, logs)
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	return logs, page, nil
@@ -403,7 +407,14 @@ func (r *usageLogRepository) loadUsers(ctx context.Context, ids []int64) (map[in
 		return out, nil
 	}
 	// 无条件穿透软删除：ids 来自调用方已按 user_id 筛选的日志行；普通用户路径强制 UserID=本人（本人必为活跃用户），不会借此解析他人已删身份；仅 admin 路径可借此显示已删用户。
-	models, err := r.client.User.Query().Where(dbuser.IDIn(ids...)).All(mixins.SkipSoftDelete(ctx))
+	models, err := r.client.User.Query().Where(dbuser.IDIn(ids...)).
+		Select(dbuser.FieldID, dbuser.FieldEmail, dbuser.FieldUsername, dbuser.FieldRole,
+			dbuser.FieldBalance, dbuser.FieldFrozenBalance, dbuser.FieldConcurrency, dbuser.FieldStatus,
+			dbuser.FieldLastActiveAt, dbuser.FieldCreatedAt, dbuser.FieldUpdatedAt, dbuser.FieldDeletedAt,
+			dbuser.FieldBalanceNotifyEnabled, dbuser.FieldBalanceNotifyThresholdType,
+			dbuser.FieldBalanceNotifyThreshold, dbuser.FieldBalanceNotifyExtraEmails,
+			dbuser.FieldTotalRecharged, dbuser.FieldRpmLimit).
+		All(mixins.SkipSoftDelete(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -433,12 +444,14 @@ func (r *usageLogRepository) loadAccounts(ctx context.Context, ids []int64) (map
 	if len(ids) == 0 {
 		return out, nil
 	}
-	models, err := r.client.Account.Query().Where(dbaccount.IDIn(ids...)).All(ctx)
+	// Even the full usage DTO exposes only the account ID and display name.
+	models, err := r.client.Account.Query().Where(dbaccount.IDIn(ids...)).
+		Select(dbaccount.FieldID, dbaccount.FieldName).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, m := range models {
-		out[m.ID] = accountEntityToService(m)
+		out[m.ID] = &service.Account{ID: m.ID, Name: m.Name}
 	}
 	return out, nil
 }

@@ -50,7 +50,9 @@ func (s *responsesCreatedAtStamper) Stamp(payload []byte, eventType string) ([]b
 	if !strings.HasPrefix(strings.TrimSpace(eventType), "response.") {
 		return payload, false
 	}
-	response := gjson.GetBytes(payload, "response")
+	// Only the numeric timestamp survives this call. Do not copy the
+	// full response (including previously streamed output) to read it.
+	response := gjson.Get(openAIWSPayloadStringView(payload), "response")
 	if !response.IsObject() {
 		return payload, false
 	}

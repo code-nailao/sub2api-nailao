@@ -6,6 +6,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,6 +28,28 @@ func TestUsageLogRepositoryRequestLookupUsesFastPagination(t *testing.T) {
 	require.Empty(t, logs)
 	require.Zero(t, page.Total)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUsageLookupAvoidsExtraWideReadOnNarrowPages(t *testing.T) {
+	db, mock := newSQLMock(t)
+	repo := &usageLogRepository{sql: db}
+	for _, size := range []int{1, 7, 8, 20} {
+		if size < 8 {
+			mock.ExpectQuery(regexp.QuoteMeta("SELECT ARRAY(SELECT id FROM")).
+				WillReturnRows(sqlmock.NewRows([]string{"ids"}).AddRow("{}"))
+		} else {
+			mock.ExpectQuery(regexp.QuoteMeta("SELECT * FROM (SELECT " + usageLogSelectColumns + " FROM usage_logs WHERE request_id = $1 LIMIT 9) AS probe")).
+				WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		}
+		filters := UsageLogFilters{RequestLookup: "fixture", RequestMatch: &usagestats.RequestMatchState{}}
+		rows, page, err := repo.listUsageRequestMatches(t.Context(), "WHERE request_id = $1", []any{"fixture"},
+			pagination.PaginationParams{Page: 1, PageSize: size}, filters, "")
+		require.NoError(t, err)
+		require.Empty(t, rows)
+		require.Zero(t, page.Total)
+		require.NotEmpty(t, filters.RequestMatch.Revision)
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
 }
 
 func TestUsageLogRepositoryLookupIntersectsLegacyAndRowIDFilters(t *testing.T) {

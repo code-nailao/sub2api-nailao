@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/tidwall/gjson"
@@ -22,6 +23,9 @@ type toolLimitSSEBody struct {
 	pending  strings.Reader
 	started  bool
 	jsonBody bool
+	// Sticky for this attempt. Only read by evidence observers, never by
+	// the compatibility, usage or retry logic.
+	ambiguousFrame atomic.Bool
 }
 
 func newToolLimitSSEBody(source io.ReadCloser, cfg *config.Config) *toolLimitSSEBody {
@@ -95,6 +99,9 @@ func (r *toolLimitSSEBody) nextEvent() (string, error) {
 		}
 	}
 	frame, ok := parser.AddLine("")
+	if frame.ambiguous {
+		r.ambiguousFrame.Store(true)
+	}
 	if !ok {
 		if len(fields) == 0 {
 			return "", nil

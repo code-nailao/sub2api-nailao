@@ -90,9 +90,12 @@ vi.mock('@/api/admin/ops', () => ({
   listErrorLogs,
 }))
 
+const auth = reactive({ user: { id: 4, role: 'admin', status: 'active' }, token: 'fixture-session', isAuthenticated: true, isAdmin: true })
+const showExportError = vi.fn()
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
-    showError: vi.fn(),
+    showError: showExportError,
     showWarning: vi.fn(),
     showSuccess: vi.fn(),
     showInfo: vi.fn(),
@@ -100,6 +103,7 @@ vi.mock('@/stores/app', () => ({
 }))
 
 vi.mock('@/utils/format', () => ({
+  getBrowserTimeZone: () => 'UTC',
   formatReasoningEffort: (value: string | null | undefined) => value ?? '-',
 }))
 
@@ -115,7 +119,8 @@ vi.mock('vue-i18n', async () => {
 
 const replaceRoute = vi.fn()
 let currentRoute = reactive({ path: '/admin/usage', query: routeQuery, hash: '' })
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
   useRoute: () => currentRoute,
   useRouter: () => ({ replace: replaceRoute })
 }))
@@ -214,11 +219,54 @@ describe('admin UsageView route filters', () => {
     const pagination = wrapper.getComponent({ name: 'Pagination' })
     expect(pagination.props('totalIsLowerBound')).toBe(true)
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ exact_total: false }), expect.anything())
+    expect(list.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal), view: 'summary' })
 
     pagination.vm.$emit('update:page', 2)
     await flushPromises()
     expect(pagination.props('total')).toBe(37)
     expect(pagination.props('totalIsLowerBound')).toBe(false)
+  })
+
+  it('uses compact exact pages on refresh and checks their candidate revision', async () => {
+    routeQuery.request_lookup = 'fixture'
+    const row = { id: 1, request_id: 'fixture', request_match: 'client', account: { id: 2, name: 'label' } }
+    const page = { items: [row], page: 1, total: 1, request_match_revision: 'initial' }
+    list.mockResolvedValueOnce(page).mockResolvedValueOnce({ ...page, request_match_revision: 'changed' })
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      const panel = wrapper.getComponent({ name: 'UsageLivePanel' })
+      expect(panel.props('history')).toEqual([row])
+      expect(panel.props('params')).not.toHaveProperty('view')
+      expect(list.mock.lastCall?.[1].view).toBe('summary')
+      const { signal } = new AbortController()
+      const refreshed = await panel.props('readPage')(signal)
+      expect(list.mock.lastCall?.[0]).toEqual(panel.props('params'))
+      expect(list.mock.lastCall?.[0]).toMatchObject({ request_lookup: 'fixture', page: 1 })
+      expect(list.mock.lastCall?.[1]).toEqual({ signal, view: 'summary' })
+      expect(list.mock.lastCall?.[1].signal).toBe(signal)
+      panel.vm.$emit('refresh', refreshed)
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+      expect(panel.props('history')).toEqual([])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps linked record details full even with an exact request filter', async () => {
+    Object.assign(routeQuery, { usage_log_id: '42', request_lookup: 'fixture' })
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      expect(list).toHaveBeenCalledTimes(1)
+      expect(list.mock.lastCall?.[0]).toMatchObject({ usage_log_id: '42', request_lookup: 'fixture' })
+      expect(list.mock.lastCall?.[0]).not.toHaveProperty('view')
+      expect(list.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal) })
+      expect(wrapper.find('[data-testid="usage-live"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('shows the routed user while applying user_id to usage requests', async () => {
@@ -343,6 +391,7 @@ describe('admin UsageView route filters', () => {
     await flushPromises()
     expect(getById).not.toHaveBeenCalled()
     expect((wrapper.vm as any).breakdownFilters).toEqual({})
+    expect(wrapper.find('[data-testid="usage-live"]').exists()).toBe(false)
     expect(list.mock.calls[0][0].start_date).toBe(formatLocalDate(new Date(Date.now() - 86400000)))
     currentRoute.path = '/admin/users'
     currentRoute.query = {}
@@ -1035,6 +1084,14 @@ describe('admin UsageView ranking tab', () => {
 describe('admin UsageView Excel export', () => {
 	beforeEach(() => {
 		vi.useFakeTimers()
+		auth.user = { id: 4, role: 'admin', status: 'active' }
+		auth.isAdmin = true
+		auth.isAuthenticated = true
+		auth.token = 'fixture-session'
+		showExportError.mockClear()
+		const stored = JSON.stringify(auth.user)
+		vi.mocked(localStorage.getItem).mockImplementation(key =>
+			key === 'auth_user' ? stored : key === 'auth_token' ? 'fixture-session' : null)
 		list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
 		exportList.mockReset().mockResolvedValue({
 			items: [{
@@ -1071,19 +1128,75 @@ describe('admin UsageView Excel export', () => {
 		vi.useRealTimers()
 	})
 
+	it.each([
+		['complete', 2, 102, 2, true],
+		['missing row despite exact count', 1, 102, 2, false],
+		['early end after a weaker lower bound', 1, 101, 2, false],
+		['skipped page', 2, 102, 3, false],
+		['contradictory larger exact count', 3, 103, 2, false],
+	] as const)('checks a sixth-page total against the whole exact workbook: %s', async (_name, length, total, number, valid) => {
+		const previous = currentRoute
+		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'fixture' }, hash: '' })
+		const revision = { request_match_revision: 'stable' }
+		const rows = Array.from({ length: 103 }, (_, id) => ({ id: id + 1, model: 'fixture' }))
+		list.mockImplementation(async ({ page, page_size }) => {
+			const end = Math.min(102, page * page_size)
+			const more = end < 102
+			return { ...revision, page, page_size, items: rows.slice((page - 1) * page_size, end),
+				total: more ? end + 1 : end, total_is_lower_bound: more }
+		})
+		exportList.mockResolvedValueOnce({ ...revision, items: rows.slice(0, 100), page: 1, total: 101, total_is_lower_bound: true })
+			.mockResolvedValueOnce({ ...revision, items: rows.slice(100, 100 + length), page: number, total })
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			const vm = wrapper.vm as any
+			for (let page = 2; page <= 6; page++) {
+				vm.handlePageChange(page)
+				await flushPromises()
+			}
+			expect(list.mock.lastCall?.[0]).toMatchObject({ page: 6, page_size: 20 })
+			expect(vm.pagination.total).toBe(102)
+			// Returning to an earlier lookahead page must not forget the exact total.
+			if (total === 101) {
+				vm.handlePageChange(1)
+				await flushPromises()
+				expect(vm.pagination.totalIsLowerBound).toBe(true)
+			}
+			await vm.exportToExcel()
+			expect(exportList.mock.calls.map(([params]) => [params.page, params.page_size])).toEqual([[1, 100], [2, 100]])
+			expect(saveAs).toHaveBeenCalledTimes(valid ? 1 : 0)
+			if (valid) {
+				expect(sheetAddAoa.mock.calls.flatMap(call => call[1])).toHaveLength(102)
+				expect(vm.exportProgress.total).toBe(102)
+				expect(showExportError).not.toHaveBeenCalled()
+			} else {
+				expect(showExportError).toHaveBeenCalledWith('exportIncomplete')
+			}
+		} finally {
+			wrapper.unmount()
+			currentRoute = previous
+		}
+	})
+
 	it('exports every exact match when fast pagination reports only one extra row', async () => {
 		const previous = currentRoute
 		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'msg_fixture', user_id: '7' }, hash: '' })
+		const revision = { request_match_revision: 'fixture-stable', request_match_coverage: 'usage' }
+		list.mockResolvedValueOnce({ ...revision, items: [], total: 21, total_is_lower_bound: true })
 		const wrapper = mountRouteFilteredUsageView()
 		try {
 			await flushPromises()
 			const full = Array.from({ length: 100 }, () => ({ request_id: 'msg_fixture', model: 'demo' }))
-			exportList.mockResolvedValueOnce({ items: full, total: 101 })
-				.mockResolvedValueOnce({ items: full, total: 201 })
-				.mockResolvedValueOnce({ items: full.slice(0, 1), total: 201 })
+			exportList.mockResolvedValueOnce({ ...revision, items: full, total: 101, total_is_lower_bound: true })
+				.mockResolvedValueOnce({ ...revision, items: full, total: 201, total_is_lower_bound: true })
+				.mockResolvedValueOnce({ ...revision, items: full.slice(0, 1), total: 201 })
 			await (wrapper.vm as any).exportToExcel()
 			expect(exportList.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 3])
-			for (const [params] of exportList.mock.calls) {
+			for (const [params, options] of exportList.mock.calls) {
+				expect(options).not.toHaveProperty('view')
+				expect(options.signal).toBeInstanceOf(AbortSignal)
+				expect(params).not.toHaveProperty('view')
 				expect(params.request_lookup).toBe('msg_fixture')
 				expect(params).not.toHaveProperty('user_id')
 				expect(params).not.toHaveProperty('start_date')
@@ -1092,6 +1205,106 @@ describe('admin UsageView Excel export', () => {
 		} finally {
 			wrapper.unmount()
 			currentRoute = previous
+		}
+	})
+
+	it.each([
+		[{ request_match_revision: 'fixture-changed' }, 'matchChanged'],
+		[{ request_match_revision: 'fixture-stable', request_match_coverage: 'usage_and_recent_diagnostics' }, 'matchChanged'],
+		[{ request_match_revision: 'fixture-stable', request_match_incomplete: true }, 'matchIncomplete'],
+		[{ request_match_revision: 'fixture-stable', items: [], total: 100 }, 'matchIncomplete'],
+		[{}, 'matchUnverified'],
+	])('aborts an unverified exact export on a later page %j', async (meta, expected) => {
+		const previous = currentRoute
+		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'fixture' }, hash: '' })
+		const stable = { request_match_revision: 'fixture-stable' }
+		const full = Array.from({ length: 100 }, () => ({ model: 'demo' }))
+		list.mockResolvedValueOnce({ ...stable, items: full.slice(0, 20), total: 21, total_is_lower_bound: true })
+		exportList.mockResolvedValueOnce({ ...stable, items: full, total: 101, total_is_lower_bound: true })
+			.mockResolvedValueOnce({ items: [full[0]], total: 101, ...meta })
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			await (wrapper.vm as any).exportToExcel()
+			expect(exportList).toHaveBeenCalledTimes(2)
+			expect(sheetAddAoa).toHaveBeenCalledTimes(1)
+			expect(xlsxWrite).not.toHaveBeenCalled()
+			expect(saveAs).not.toHaveBeenCalled()
+			expect(showExportError).toHaveBeenCalledWith('exportIncomplete')
+			expect(wrapper.get('[role="alert"]').text()).toContain(expected)
+			expect(wrapper.html()).not.toContain('fixture-changed')
+		} finally {
+			wrapper.unmount()
+			currentRoute = previous
+		}
+	})
+
+	it.each(['role', 'storage', 'logout'])('invalidates an admin export immediately on %s change', async change => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			let finish!: (page: unknown) => void
+			exportList.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+			const downloading = (wrapper.vm as any).exportToExcel()
+			await flushPromises()
+			const signal = exportList.mock.calls[0][1].signal
+			expect(signal.aborted).toBe(false)
+			if (change === 'role') auth.isAdmin = false
+			else if (change === 'logout') auth.isAuthenticated = false
+			else window.dispatchEvent(new StorageEvent('storage', {
+				key: 'auth_user', newValue: JSON.stringify({ ...auth.user, role: 'user' }),
+			}))
+			expect(signal.aborted).toBe(true)
+			auth.isAdmin = true
+			auth.isAuthenticated = true
+			finish({ items: [{ model: 'fixture' }], total: 1 })
+			await downloading
+			expect(showExportError).toHaveBeenCalledWith('exportIdentityChanged')
+			expect(sheetAddAoa).not.toHaveBeenCalled()
+			expect(saveAs).not.toHaveBeenCalled()
+			expect((wrapper.vm as any).exporting).toBe(false)
+		} finally {
+			wrapper.unmount()
+		}
+	})
+
+	it('rechecks permissions immediately before saving the generated workbook', async () => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			xlsxWrite.mockImplementationOnce(() => {
+				auth.user.role = 'user'
+				return new Uint8Array([1])
+			})
+			await (wrapper.vm as any).exportToExcel()
+			expect(xlsxWrite).toHaveBeenCalledOnce()
+			expect(showExportError).toHaveBeenCalledWith('exportIdentityChanged')
+			expect(saveAs).not.toHaveBeenCalled()
+		} finally {
+			wrapper.unmount()
+		}
+	})
+
+	it('freezes the export sort across pages and drops unsafe historic IDs', async () => {
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			await flushPromises()
+			const vm = wrapper.vm as any
+			const row = { model: 'fixture', request_id: 'client:sk-fixture', upstream_request_id: 'invalid/header' }
+			exportList.mockImplementationOnce(async () => {
+				vm.handleSort('model', 'asc')
+				return { items: Array.from({ length: 100 }, () => row), total: 101 }
+			}).mockResolvedValueOnce({ items: [row], total: 101 })
+			await vm.exportToExcel()
+			expect(exportList).toHaveBeenCalledTimes(2)
+			for (const [params] of exportList.mock.calls) {
+				expect(params).toMatchObject({ sort_by: 'created_at', sort_order: 'desc' })
+			}
+			expect(JSON.stringify(sheetAddAoa.mock.calls)).not.toContain('sk-fixture')
+			expect(JSON.stringify(sheetAddAoa.mock.calls)).not.toContain('invalid/header')
+			expect(saveAs).toHaveBeenCalledOnce()
+		} finally {
+			wrapper.unmount()
 		}
 	})
 
