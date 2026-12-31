@@ -22854,8 +22854,8 @@
       "features": [
         "usage_lookup_read_performance"
       ],
-      "sha256": "901645a65953d6b53ff706d5339f4a5ba2fad9ecdd8aad49a4e1a4d9e60cc592",
-      "reason": "Compares prepared and direct lookup results on synthetic PostgreSQL data, including scope, sorting, paging, freshness, connection replacement and concurrent first reads. Checks automatic generic plans and buffer reads for misses."
+      "sha256": "c4db5d7d1a71074885907008b9b85564baf1b84462ff67c8719b14ef60fbf009",
+      "reason": "Compares prepared and direct lookup results on synthetic PostgreSQL data, including scope, sorting, paging, freshness, connection replacement and concurrent first reads. Checks automatic generic plans and buffer reads for misses. Seeds the full fixture in bounded batches within one transaction and verifies row counts, sample fields and time offsets."
     },
     {
       "path": "backend/internal/repository/sources_usage_probe_test.go",

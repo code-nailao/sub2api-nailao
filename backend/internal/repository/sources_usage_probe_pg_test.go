@@ -35,22 +35,7 @@ func TestUsageExactProbesPostgres(t *testing.T) {
 		_, err := db.ExecContext(ctx, q, args...)
 		require.NoError(t, err)
 	}
-	// Common IDs across keys make custom probes expensive enough for auto
-	// to consider a generic plan. Keep most IDs unique, with one heavy owner.
-	exec(`INSERT INTO users(email,password_hash) SELECT 'fixture-'||n,'' FROM generate_series(1,4001)n;
-        INSERT INTO accounts(name,platform,type) VALUES ('fixture','fixture','fixture');
-        INSERT INTO api_keys(user_id,key,name) SELECT id,'fixture-'||id,'fixture' FROM users;
-        INSERT INTO usage_logs(user_id,api_key_id,account_id,request_id,upstream_request_id,
-            message_id_digest,model,billing_snapshot,created_at)
-        SELECT uid,uid,1,
-            CASE WHEN n>20000 AND n%181=0 THEN 'client:shared'
-                 WHEN n>20000 AND n%181=1 THEN 'client:msg_shared'
-                 ELSE 'client:fixture-'||n END,
-            CASE n%120 WHEN 0 THEN 'shared' WHEN 1 THEN 'msg_shared' ELSE 'up-'||n END,
-            CASE WHEN n%4=0 THEN 'm1$'||lpad(n::text,64,'0') END,
-            'fixture',jsonb_build_object('fixture',repeat('x',1190)),now()-interval '1 second'*n
-        FROM (SELECT n,CASE WHEN n<=20000 THEN 1 ELSE n%4000+2 END uid FROM generate_series(1,135000)n) u;
-        ANALYZE usage_logs`)
+	seedUsageExactProbes(t, db)
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	repo := newUsageLogRepositoryWithSQL(client, db)
 	prepared := service.NewUsageService(repo, nil, nil, nil)
@@ -171,6 +156,76 @@ func TestUsageExactProbesPostgres(t *testing.T) {
 	for _, err := range failures {
 		require.NoError(t, err)
 	}
+}
+
+// Keep one physical connection and one transaction timestamp for the whole
+// fixture. Each batch gets its own statement budget and uses global row numbers.
+func seedUsageExactProbes(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO users(email,password_hash) SELECT 'fixture-'||n,'' FROM generate_series(1,4001)n;
+        INSERT INTO accounts(name,platform,type) VALUES ('fixture','fixture','fixture');
+        INSERT INTO api_keys(user_id,key,name) SELECT id,'fixture-'||id,'fixture' FROM users`)
+	require.NoError(t, err)
+
+	// Common IDs across keys make custom probes expensive enough for auto
+	// to consider a generic plan. Keep most IDs unique, with one heavy owner.
+	const total, batch = 135000, 5000
+	for lo := 1; lo <= total; lo += batch {
+		hi := min(lo+batch-1, total)
+		result, err := tx.ExecContext(ctx, `INSERT INTO usage_logs(user_id,api_key_id,account_id,request_id,upstream_request_id,
+            message_id_digest,model,billing_snapshot,created_at)
+        SELECT uid,uid,1,
+            CASE WHEN n>20000 AND n%181=0 THEN 'client:shared'
+                 WHEN n>20000 AND n%181=1 THEN 'client:msg_shared'
+                 ELSE 'client:fixture-'||n END,
+            CASE n%120 WHEN 0 THEN 'shared' WHEN 1 THEN 'msg_shared' ELSE 'up-'||n END,
+            CASE WHEN n%4=0 THEN 'm1$'||lpad(n::text,64,'0') END,
+            'fixture',jsonb_build_object('fixture',repeat('x',1190)),now()-interval '1 second'*n
+        FROM (SELECT n,CASE WHEN n<=20000 THEN 1 ELSE n%4000+2 END uid FROM generate_series($1::int, $2::int)n) u`, lo, hi)
+		require.NoError(t, err, "usage fixture range %d..%d", lo, hi)
+		written, err := result.RowsAffected()
+		require.NoError(t, err)
+		require.EqualValues(t, hi-lo+1, written)
+	}
+	_, err = tx.ExecContext(ctx, "ANALYZE usage_logs")
+	require.NoError(t, err)
+
+	var count int
+	require.NoError(t, tx.QueryRowContext(ctx, "SELECT count(*) FROM usage_logs").Scan(&count))
+	require.Equal(t, total, count)
+	// Check both sides of a batch boundary, the owner switch, shared IDs
+	// and the last row against the same now() used for every insert.
+	for _, sample := range []struct {
+		id, owner         int
+		request, upstream string
+	}{
+		{1, 1, "client:fixture-1", "msg_shared"},
+		{5000, 1, "client:fixture-5000", "up-5000"},
+		{5001, 1, "client:fixture-5001", "up-5001"},
+		{20000, 1, "client:fixture-20000", "up-20000"},
+		{20001, 3, "client:fixture-20001", "up-20001"},
+		{20091, 93, "client:shared", "up-20091"},
+		{20092, 94, "client:msg_shared", "up-20092"},
+		{135000, 3002, "client:fixture-135000", "shared"},
+	} {
+		var digest any
+		if sample.id%4 == 0 {
+			digest = fmt.Sprintf("m1$%064d", sample.id)
+		}
+		var matches bool
+		require.NoError(t, tx.QueryRowContext(ctx, `SELECT user_id=$2 AND api_key_id=$2 AND account_id=1
+            AND request_id=$3 AND upstream_request_id=$4 AND message_id_digest IS NOT DISTINCT FROM $5::text
+            AND model='fixture' AND billing_snapshot=jsonb_build_object('fixture',repeat('x',1190))
+            AND created_at=now()-interval '1 second'*id FROM usage_logs WHERE id=$1`,
+			sample.id, sample.owner, sample.request, sample.upstream, digest).Scan(&matches))
+		require.True(t, matches, "usage fixture row %d", sample.id)
+	}
+	require.NoError(t, tx.Commit())
 }
 
 func checkUsageProbePlan(t *testing.T, db *sql.DB, i int) {
