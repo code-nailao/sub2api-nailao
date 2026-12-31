@@ -81,9 +81,20 @@ def selector(cases):
     return "^(" + "|".join(names) + ")$" if names else "^$"
 
 
+def benchmark_results(output_parts):
+    # Go test2json may deliver a row's name and its metrics as separate
+    # output events. Join its output stream before counting complete rows.
+    results = Counter()
+    for line in "".join(output_parts).splitlines():
+        result = re.match(r"^(Benchmark\S+?)(?:-\d+)?\s+\d+\s+.*\bns/op\b", line)
+        if result and " B/op" in line and " allocs/op" in line:
+            results[result[1]] += 1
+    return results
+
+
 def run_stage(name, stage):
     test_counts = Counter()
-    benchmark_counts = Counter()
+    benchmark_output = []
     skipped = set()
     command = ["go", "test", "-mod=readonly", "-p", "1", "-timeout=5m", "-json",
                f"-count={stage.count}", "-run", selector(stage.tests)]
@@ -111,13 +122,11 @@ def run_stage(name, stage):
             output = event.get("Output", "")
             if output:
                 print(output, end="", flush=True)
-            # Go emits benchmark result rows as output events. A run event
-            # alone can mean only that the benchmark was scheduled.
-            result = re.match(r"^(Benchmark\S+?)(?:-\d+)?\s+\d+\s+.*\bns/op\b", output)
-            if result and " B/op" in output and " allocs/op" in output:
-                benchmark_counts[result[1]] += 1
+                if stage.benchmarks:
+                    benchmark_output.append(output)
         code = proc.wait()
 
+    benchmark_counts = benchmark_results(benchmark_output)
     expected_tests = Counter({case: stage.count for case in stage.tests})
     expected_benches = Counter({case: stage.count for case in stage.benchmarks})
     if code or skipped or test_counts != expected_tests or benchmark_counts != expected_benches:
