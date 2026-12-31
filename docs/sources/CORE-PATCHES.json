@@ -23457,8 +23457,16 @@
     },
     {
       "path": "backend/internal/repository/sources_usage_mixed_load_test.go",
-      "sha256": "d6deb37fdb9163ef1fc0f5b6220ea5e429dc837c7711079aae3927098424690d",
-      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns.",
+      "sha256": "6f0d1a33a1436f5fc615fe4833fa29931a6aaa7612aa22a313519c151c7ae7a6",
+      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns. Pause the disposable Redis server to verify explicit degradation, continued settlement and recovery of the same live request.",
+      "features": [
+        "usage_combined_load_validation"
+      ]
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_write_cost_test.go",
+      "sha256": "a6da93924cc99fe37f2df9fb0716760b075718f5a8f2b76205fd624d5ae7ec2a",
+      "reason": "Measure synthetic usage digest and index writes with identical input, and verify and measure an admitted diagnostic batch on disposable PostgreSQL.",
       "features": [
         "usage_combined_load_validation"
       ]

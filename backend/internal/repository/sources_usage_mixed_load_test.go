@@ -43,6 +43,7 @@ const (
 
 type mixedUsageFixture struct {
 	db                  *sql.DB
+	cache               *redis.Client
 	usage               *service.UsageService
 	resolve             usagestats.RequestAliasResolver
 	writer, reader      *sourcesinflight.Store
@@ -120,6 +121,7 @@ func newMixedUsageFixture(t *testing.T, ctx context.Context) *mixedUsageFixture 
 	cache := redis.NewClient(options)
 	t.Cleanup(func() { require.NoError(t, cache.Close()) })
 	require.NoError(t, cache.Ping(ctx).Err())
+	f.cache = cache
 	f.writer, f.reader = sourcesinflight.New(cache), sourcesinflight.NewReader(cache)
 	t.Cleanup(func() { require.NoError(t, f.writer.Close()) })
 	t.Cleanup(func() { require.NoError(t, f.reader.Close()) })
@@ -583,6 +585,46 @@ func TestSourcesUsageCombinedLoad(t *testing.T) {
 			f.verifyBilling(t, ctx, scenario.name, streams)
 		})
 	}
+	t.Run("redis-recovery", func(t *testing.T) { f.checkCacheRecovery(t, ctx) })
+}
+
+func (f *mixedUsageFixture) checkCacheRecovery(t *testing.T, ctx context.Context) {
+	t.Helper()
+	filter, ok := sourcesinflight.Parse("request_id="+mixedID(0), f.owners[0], false)
+	require.True(t, ok)
+	var live string
+	require.Eventually(t, func() bool {
+		s := f.reader.List(ctx, filter)
+		if !s.Available || s.Truncated || len(s.Items) != 1 {
+			return false
+		}
+		live = s.Items[0].LiveID
+		return live != ""
+	}, 5*time.Second, 25*time.Millisecond)
+	// Stall only the disposable Redis server. Production read, lease and
+	// settlement budgets are left in place.
+	began := time.Now()
+	require.NoError(t, f.cache.Do(ctx, "CLIENT", "PAUSE", 1500, "ALL").Err())
+	jobs := []mixedJob{
+		func() mixedSample { return f.liveRead(ctx, false, "id", 0, true) },
+		func() mixedSample { return f.historyRead(ctx, "personal", "message", 0) },
+		func() mixedSample { return f.forward(ctx, "wire-redis-recovery-0", false) },
+		func() mixedSample { return f.forward(ctx, "wire-redis-recovery-1", true) },
+	}
+	samples, _ := runMixedWave(jobs, len(jobs))
+	for _, s := range samples {
+		require.NoError(t, s.err, s.name)
+	}
+	require.True(t, samples[0].unavailable, "a paused cache must not appear to have an empty complete snapshot")
+	require.False(t, samples[1].unavailable, "the PostgreSQL history read must remain available")
+	f.verifyBilling(t, ctx, "redis-recovery", 2)
+	require.Eventually(t, func() bool {
+		s := f.reader.List(ctx, filter)
+		return s.Available && !s.Truncated && len(s.Items) == 1 && s.Items[0].LiveID == live &&
+			s.Items[0].APIKeyID == f.keys[0] && s.Items[0].AdminDetails == (sourcesinflight.AdminDetails{})
+	}, 8*time.Second, 25*time.Millisecond)
+	t.Logf("redis_unavailable_read=%s redis_snapshot_recovered_by=%s",
+		samples[0].elapsed, time.Since(began))
 }
 
 func (f *mixedUsageFixture) verifyBilling(t *testing.T, ctx context.Context, scenario string, streams int) {
