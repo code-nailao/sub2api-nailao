@@ -97,7 +97,6 @@ type reader struct {
 	truncated           bool
 	incompleteExpansion bool
 	retention           int
-	usageLookup         bool
 }
 
 type scopedIDs struct {
@@ -117,9 +116,7 @@ func (r *record) key() string { return r.source[:1] + strconv.FormatInt(r.ID, 10
 // same database clock and the same repeatable-read snapshot.
 func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit int, seed bool, nested string) (err error) {
 	fields := projection[src]
-	if r.usageLookup {
-		fields = usageIdentity[src]
-	} else if src == ops {
+	if src == ops {
 		if r.f.detail != "" {
 			fields += eventProjection
 		}
@@ -138,11 +135,6 @@ func (r *reader) scan(ctx context.Context, src, predicate string, arg any, limit
 		// single source are enough for the renderer to reject that merge.
 		args = append(args, pq.Array(lookup.billingIDs), pq.Array(lookup.keys), pq.Array(lookup.accounts))
 		accountBinding := " AND account_id=wanted.account"
-		if r.usageLookup && src != usage {
-			// Check the full billing/key identity for contradictory final
-			// accounts, even when the second observation used another alias.
-			accountBinding = ""
-		}
 		sqlText = `SELECT row_to_json(x)
 FROM unnest($4::text[], $5::bigint[], $6::bigint[]) AS wanted(billing_id, key_id, account)
 CROSS JOIN LATERAL (SELECT ` + fields + where +
