@@ -140,6 +140,7 @@ func appendUsageLogModelQueryFilter(query string, args []any, model string, sour
 
 type usageLogRepository struct {
 	listLabels    usageListLabelStatements
+	keyDashboard  apiKeyDashboardReads
 	userDashboard *sourcesDashboardCache
 	client        *dbent.Client
 	sql           sqlExecutor
