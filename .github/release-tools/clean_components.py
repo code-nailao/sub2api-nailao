@@ -24,9 +24,9 @@ REPOSITORIES = {name: IDENTITY['images'][name] for name in DEFAULT}
 VALID_SCOPES = (('main',), DEFAULT)
 
 
-def load_scope_manifest(path=MANIFEST):
-    value = json.loads(Path(path).read_text())
-    if set(value) != {'schema', 'default', 'releases'} or type(value['schema']) is not int or value['schema'] != 1:
+def parse_scope_manifest(value):
+    if (not isinstance(value, dict) or set(value) != {'schema', 'default', 'releases'}
+            or type(value['schema']) is not int or value['schema'] != 1):
         raise ValueError('invalid component-scope manifest')
     if value['default'] != list(DEFAULT) or not isinstance(value['releases'], dict):
         raise ValueError('unrelated releases must retain the default Main and Portal scope')
@@ -34,6 +34,10 @@ def load_scope_manifest(path=MANIFEST):
         if not re.fullmatch(r'\d+\.\d+\.\d+', version) or not isinstance(components, list) or tuple(components) not in VALID_SCOPES:
             raise ValueError('invalid pinned release component scope')
     return value
+
+
+def load_scope_manifest(path=MANIFEST):
+    return parse_scope_manifest(json.loads(Path(path).read_text()))
 
 
 def selected_components(version, requested='auto', *, manifest_path=MANIFEST):

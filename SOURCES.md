@@ -118,6 +118,7 @@
 | 依赖安全与协议兼容 | 已登记的 Go 工具链与安全依赖升级（含 `golang.org/x/net`、DOMPurify 的直接和传递依赖、主站 parse5 解析器修复版）、图片解码修复和上游兼容修复 | 核心清单中的 `dependency_security`、`image_decoder_security`、`upstream_compatibility` 标签 |
 | 发布预检与候选制品 | 本地在固定提交的独立快照上并行检查后端、公开树、核心登记和扩展边界，结束时复核快照。候选包先核对提交、版本和上游基线，再校验文件集合和逐文件摘要。正式复用仍校验构建来源、参数和归档摘要，发布前独立复核制品并等待主线 CI 与安全扫描通过。 | [本地预检](scripts/sources_release/PREFLIGHT.md)、[候选复用](scripts/sources_release/README.md#候选包核验与回退) |
 | 公开静态资源 | 主站按导出清单追加前端文件，独立设置新文件与目录的公开权限，保留历史文件。候选就绪及恢复暂停时核验内容和可读性，失败时保留原有接流路径。 | [发布工具](deploy/sources/deploy.py)、[资源校验](deploy/sources/README.md#公开资源权限) |
+| 主站发布版本巡检 | 指定固定版本，核对公开标签、提交内的版本和组件范围、候选状态、发布资产和镜像摘要。区分缺失、漂移与查询不可用。 | [版本巡检](scripts/sources_release/README.md#主站固定版本巡检) |
 | 切流前暂停 | Main 发布可在新 serving 就绪后暂停，旧版本继续承接正式流量和后台任务。维护者可查看暂停时长、候选就绪状态和预览新实例，复检健康后继续发布，或放弃并移除候选实例。状态和监测可识别发布进程异常退出后遗留的步骤 | [部署工具](deploy/sources/README.md)、[暂停发布](docs/sources/DEPLOY.md#暂停发布) |
 
 ## 已撤销的能力
