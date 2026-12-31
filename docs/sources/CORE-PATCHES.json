@@ -2465,16 +2465,16 @@
       "features": [
         "migration_admission"
       ],
-      "sha256": "1e1d9fc7d6a51929600dc2875646501c8e6b90243b87d52806120a1a5fb7f036",
-      "reason": "Checks the exact reviewed migration plan and observes PostgreSQL lock pressure and old snapshots before deployment writes, emitting only a fixed outcome."
+      "sha256": "67688af398360568ca4e5e25853bb3d45bfaa17efd0a5ba69e10b96388949010",
+      "reason": "Checks the exact reviewed migration plan and observes PostgreSQL lock pressure and old snapshots before deployment writes, emitting only a fixed outcome. Checks for cleanup lock conflicts when the approved recovery queue index has a live invalid remnant."
     },
     {
       "path": "backend/internal/repository/sources_migration_admission_pg_test.go",
       "features": [
         "migration_admission"
       ],
-      "sha256": "f95d8c97e788d4674ae1f57089e829ef03416335cf4ecbc84fdec7f4dd2ce1aa",
-      "reason": "Validates read-only migration admission with isolated PostgreSQL, including lock queues, old snapshots, restricted statistics, statement deadlines, and blockers that appear after a successful check."
+      "sha256": "eb5f9c47cb552c7924ec6c2c55d9c8eafdfa7916020a2c3fc4d9d41100481b2e",
+      "reason": "Validates read-only migration admission with isolated PostgreSQL, including lock queues, old snapshots, restricted statistics, statement deadlines, and blockers that appear after a successful check. Reproduces a write-ready abandoned build and verifies that fresh reader and ledger locks are distinguished from ordinary concurrent-index lock pressure."
     },
     {
       "path": "backend/internal/repository/sources_oauth_rotation_integration_test.go",

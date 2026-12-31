@@ -47,6 +47,7 @@ func checkSourcesMigrationAdmission(ctx context.Context, db *sql.DB, approved []
 	if err := tx.QueryRowContext(ctx, sourcesMigrationAdmissionSQL, migrationsAdvisoryLockID,
 		scope.transactional, scope.concurrent, scope.broadIndexCheck,
 		pq.Array(scope.createTables), pq.Array(scope.dropIndexes), longAge.Milliseconds(),
+		scope.deepSeekRecovery, "public."+deepSeekUsageRecoveryIndex,
 	).Scan(&mutexBusy, &relationBusy, &oldSnapshot, &statsHidden); err != nil {
 		return sourcesMigrationDatabaseUnverified, err
 	}
@@ -68,11 +69,12 @@ func checkSourcesMigrationAdmission(ctx context.Context, db *sql.DB, approved []
 }
 
 type sourcesMigrationLockScope struct {
-	transactional   bool
-	concurrent      bool
-	broadIndexCheck bool
-	createTables    []string
-	dropIndexes     []string
+	transactional    bool
+	concurrent       bool
+	broadIndexCheck  bool
+	deepSeekRecovery bool
+	createTables     []string
+	dropIndexes      []string
 }
 
 const admissionIdentifier = `(?:[a-z_][a-z_0-9$]*|"(?:[^"]|"")+")`
@@ -101,6 +103,7 @@ func sourcesMigrationScope(files fs.FS, approved []string) (sourcesMigrationLock
 			continue
 		}
 		scope.concurrent = true
+		scope.deepSeekRecovery = scope.deepSeekRecovery || name == deepSeekUsageRecoveryMigration
 		for _, stmt := range splitSQLStatements(body) {
 			stmt = stripSQLLineComment(stmt)
 			if stmt == "" {
@@ -141,6 +144,13 @@ WITH this_database AS (
 ), drop_targets AS (
   SELECT i.indrelid AS oid FROM unnest($6::text[]) AS names(name)
   JOIN pg_catalog.pg_index i ON i.indexrelid = pg_catalog.to_regclass(names.name)
+), recovery_index AS (
+  -- Only the approved recovery migration can need the short locked cleanup.
+  -- Its runner still verifies the definition, privileges and dependencies.
+  SELECT indexrelid, indrelid FROM pg_catalog.pg_index
+  WHERE $8::boolean AND indexrelid = pg_catalog.to_regclass($9)
+    AND indrelid = pg_catalog.to_regclass('public.deepseek_usage_journal')
+    AND NOT indisvalid AND indislive
 )
 SELECT
   EXISTS (SELECT FROM locks WHERE locktype='advisory' AND objsubid=1
@@ -158,6 +168,15 @@ SELECT
         AND (NOT l.granted OR l.mode IN ('ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
              OR (l.mode = 'RowExclusiveLock' AND (l.pid IS NULL OR s.old_transaction))))
       OR (($4::boolean OR l.relation IN (SELECT oid FROM drop_targets)) AND (l.pid IS NULL OR s.old_transaction))
+      OR EXISTS (
+        SELECT FROM recovery_index i
+        -- Cleanup takes ACCESS EXCLUSIVE on the table and drops the index;
+        -- any reader can conflict, even without a snapshot between statements.
+        WHERE l.relation IN (i.indrelid, i.indexrelid)
+           OR (l.relation = pg_catalog.to_regclass('public.schema_migrations')
+               AND l.mode IN ('RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareRowExclusiveLock',
+                              'ExclusiveLock', 'AccessExclusiveLock'))
+      )
     )
   ),
   $3::boolean AND EXISTS (SELECT FROM sessions WHERE old_snapshot),

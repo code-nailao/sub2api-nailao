@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
@@ -161,4 +162,122 @@ func TestSourcesMigrationAdmissionPostgres(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, pending)
 	})
+}
+
+func TestSourcesMigrationAdmissionDeepSeekRecoveryPostgres(t *testing.T) {
+	const qualifiedIndex = "public." + deepSeekUsageRecoveryIndex
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	db := sourcesTemporaryPostgres(t)
+	require.NoError(t, ApplyMigrations(ctx, db))
+	approved := []string{deepSeekUsageRecoveryMigration}
+	_, err := db.ExecContext(ctx, "DELETE FROM public.schema_migrations WHERE filename=$1", approved[0])
+	require.NoError(t, err)
+
+	check := func(want SourcesMigrationAdmission) {
+		t.Helper()
+		got, err := CheckSourcesMigrationAdmission(ctx, db, approved)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	readJournal := func(isolation sql.IsolationLevel) *sql.Tx {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: isolation})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tx.Rollback() })
+		_, err = tx.ExecContext(ctx, "SELECT request_id FROM public.deepseek_usage_journal LIMIT 1")
+		require.NoError(t, err)
+		return tx
+	}
+
+	// A current reader does not obstruct recording a usable index and does
+	// not require the stronger lock when the index has yet to be created.
+	reader := readJournal(sql.LevelReadCommitted)
+	check(sourcesMigrationReady)
+	require.NoError(t, reader.Rollback())
+	_, err = db.ExecContext(ctx, "DROP INDEX "+qualifiedIndex)
+	require.NoError(t, err)
+	reader = readJournal(sql.LevelReadCommitted)
+	check(sourcesMigrationReady)
+	require.NoError(t, reader.Rollback())
+
+	ddl, err := migrations.FS.ReadFile(approved[0])
+	require.NoError(t, err)
+	snapshot := readJournal(sql.LevelRepeatableRead)
+	buildCtx, stopBuild := context.WithCancel(ctx)
+	defer stopBuild()
+	done := make(chan error, 1)
+	go func() {
+		_, err := db.ExecContext(buildCtx, string(ddl))
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := db.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT FROM pg_catalog.pg_stat_progress_create_index p
+				JOIN pg_catalog.pg_index i ON i.indexrelid=p.index_relid
+				WHERE p.relid='public.deepseek_usage_journal'::regclass
+				  AND p.phase='waiting for old snapshots' AND i.indisready AND NOT i.indisvalid
+			)`).Scan(&waiting)
+		return err == nil && waiting
+	}, 5*time.Second, 20*time.Millisecond)
+	stopBuild()
+	require.Error(t, <-done)
+	require.NoError(t, snapshot.Rollback())
+
+	var invalidOID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT indexrelid::bigint FROM pg_catalog.pg_index
+		WHERE indexrelid=to_regclass($1) AND indislive AND indisready AND NOT indisvalid`, qualifiedIndex).Scan(&invalidOID))
+	check(sourcesMigrationReady)
+
+	// This later read holds AccessShareLock but no snapshot between statements.
+	// It cannot be detected by the ordinary concurrent index lock checks.
+	reader = readJournal(sql.LevelReadCommitted)
+	var pid int
+	require.NoError(t, reader.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid))
+	var readLockWithoutSnapshot bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT a.backend_xmin IS NULL
+		FROM pg_catalog.pg_stat_activity a JOIN pg_catalog.pg_locks l USING (pid)
+		WHERE a.pid=$1 AND l.relation='public.deepseek_usage_journal'::regclass
+		  AND l.mode='AccessShareLock' AND l.granted`, pid).Scan(&readLockWithoutSnapshot))
+	require.True(t, readLockWithoutSnapshot)
+	cleanup, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = cleanup.Rollback() }()
+	_, err = cleanup.ExecContext(ctx, "LOCK TABLE ONLY public.deepseek_usage_journal IN ACCESS EXCLUSIVE MODE NOWAIT")
+	var pgErr *pq.Error
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, pq.ErrorCode("55P03"), pgErr.Code)
+	require.NoError(t, cleanup.Rollback())
+	check(sourcesMigrationRelationBusy)
+	require.NoError(t, reader.Rollback())
+
+	ledgerReader, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = ledgerReader.Rollback() }()
+	_, err = ledgerReader.ExecContext(ctx, "LOCK TABLE ONLY public.schema_migrations IN ACCESS SHARE MODE")
+	require.NoError(t, err)
+	check(sourcesMigrationReady)
+	require.NoError(t, ledgerReader.Rollback())
+
+	ledgerWriter, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = ledgerWriter.Rollback() }()
+	_, err = ledgerWriter.ExecContext(ctx, "LOCK TABLE ONLY public.schema_migrations IN ROW EXCLUSIVE MODE")
+	require.NoError(t, err)
+	check(sourcesMigrationRelationBusy)
+	require.NoError(t, ledgerWriter.Rollback())
+
+	var oidAfterChecks int64
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT to_regclass($1)::oid::bigint", qualifiedIndex).Scan(&oidAfterChecks))
+	require.Equal(t, invalidOID, oidAfterChecks)
+	pending, err := ListSourcesPendingMigrations(ctx, db)
+	require.NoError(t, err)
+	require.Equal(t, approved, pending)
+	check(sourcesMigrationReady)
+	require.NoError(t, ApplySourcesDeploymentMigrations(ctx, db, approved))
+	pending, err = ListSourcesPendingMigrations(ctx, db)
+	require.NoError(t, err)
+	require.Empty(t, pending)
 }
