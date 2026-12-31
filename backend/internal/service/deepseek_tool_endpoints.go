@@ -472,7 +472,11 @@ func (s *OpenAIGatewayService) relayDeepSeekTool(ctx context.Context, w http.Res
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if req.Operation == DeepSeekToolFetch && resp.StatusCode == http.StatusNotFound {
-		return nil, readDeepSeekFetch404(upstreamCtx, resp.Body)
+		failure := readDeepSeekFetch404(upstreamCtx, resp.Body)
+		if req.OnFetch404 != nil {
+			req.OnFetch404(resp.StatusCode, failure.targetFailed())
+		}
+		return nil, failure
 	}
 	if resp.StatusCode != http.StatusOK {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, deepSeekToolErrorLimit))

@@ -98,6 +98,9 @@ type DeepSeekToolRequest struct {
 	// page maximum for OCR, what the file size allows for ASR, the request's own
 	// units otherwise.
 	MaxUnits int
+	// OnFetch404 reports only a confirmed HTTP response and the verified
+	// target classification. No URL, headers or upstream text cross this hook.
+	OnFetch404 func(status int, targetFailed bool) `json:"-"`
 }
 
 // DeepSeekToolInputError is a request the gateway refuses without calling the supplier.
