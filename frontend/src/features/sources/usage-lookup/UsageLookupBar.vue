@@ -77,25 +77,27 @@
     >{{ message }}</p>
     <p
       v-show="showHelp && !invalid"
+      ref="help"
       :id="helpId"
-      class="absolute left-0 z-40 w-[min(22rem,100%)] space-y-1 rounded-lg border border-default bg-default p-2 text-xs leading-5 text-muted shadow-md [overflow-wrap:anywhere] sm:w-[22rem]"
-      :class="message ? 'top-full mt-2' : 'bottom-full mb-2'"
+      class="absolute left-0 z-40 w-[min(22rem,100%)] space-y-1 overflow-y-auto overscroll-contain rounded-lg border border-default bg-default p-2 text-xs leading-5 text-muted shadow-md [overflow-wrap:anywhere] sm:w-[22rem]"
+      :class="below ? 'top-full mt-2' : 'bottom-full mb-2'"
+      :style="{ maxHeight: helpMaxHeight }"
     >
       <span class="block font-medium text-default">{{ lookupText(mode === 'prefix' ? 'prefixHelp' : 'billingId') }}</span>
       <span v-if="mode === 'exact'" class="block">{{ lookupText('examples') }}</span>
       <span class="block">{{ lookupText(mode === 'prefix' ? 'prefixExact' : 'historyCoverage') }}</span>
-      <span class="block">{{ lookupText(diagnosticsTo ? 'adminHelp' : 'help') }} {{ lookupText('shortcuts') }}</span>
+      <span class="block">{{ lookupText(diagnosticsLabel ? 'adminHelp' : 'help') }} {{ lookupText('shortcuts') }}</span>
     </p>
   </form>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import { useUsageLookupText } from './messages'
 
-defineProps<{
+const props = defineProps<{
   clearable: boolean
   diagnosticsTo?: RouteLocationRaw
   diagnosticsLabel?: string
@@ -106,12 +108,35 @@ const draft = defineModel<string>({ required: true })
 const mode = defineModel<'exact' | 'prefix'>('mode', { default: 'exact' })
 const modes = ['exact', 'prefix'] as const
 const emit = defineEmits<{ search: [value: string]; clear: [] }>()
-const { t: lookupText } = useUsageLookupText()
+const { t: lookupText, locale } = useUsageLookupText()
 const input = ref<HTMLInputElement>()
 const showHelp = ref(false)
 const inputId = useId()
 const messageId = useId()
 const helpId = useId()
+const help = ref<HTMLElement>()
+const below = ref(false)
+const helpMaxHeight = ref<string>()
+function placeHelp() {
+  const panel = help.value
+  if (!showHelp.value || props.invalid || !panel?.parentElement) return
+  const box = panel.parentElement.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop ?? 0
+  const above = box.top - top - 8
+  const under = top + (viewport?.height ?? window.innerHeight) - box.bottom - 8
+  const height = panel.scrollHeight + panel.offsetHeight - panel.clientHeight
+  below.value = above < height && under > above
+  helpMaxHeight.value = Math.max(0, below.value ? under : above) + 'px'
+}
+watch([showHelp, mode, () => locale?.value, () => props.invalid, () => props.message], (_, __, cleanup) => {
+  if (!showHelp.value || props.invalid) return
+  // Measure after v-show and follow the visible viewport while the keyboard is open.
+  void nextTick(placeHelp)
+  const viewport = window.visualViewport ?? window
+  viewport.addEventListener('resize', placeHelp)
+  cleanup(() => viewport.removeEventListener('resize', placeHelp))
+})
 const helpTitle = computed(() => mode.value === 'prefix'
   ? lookupText('prefixHelp') + ' ' + lookupText('prefixExact')
   : lookupText('billingId') + ' ' + lookupText('historyCoverage'))

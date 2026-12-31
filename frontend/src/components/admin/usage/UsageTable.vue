@@ -791,8 +791,16 @@ const formatUserAgent = (ua: string): string => {
 }
 
 const inspecting = computed(() => tooltipVisible.value || tokenTooltipVisible.value || ipGeoBatchLoading.value)
-watch(inspecting, value => emit('inspecting', value))
-onBeforeUnmount(() => { if (inspecting.value) emit('inspecting', false) })
+watch(inspecting, (value, _, cleanup) => {
+  if (value) {
+    emit('inspecting', true)
+    return
+  }
+  // Crossing adjacent tooltip triggers should resume live reads only once.
+  const resume = window.setTimeout(() => emit('inspecting', false), 160)
+  cleanup(() => window.clearTimeout(resume))
+})
+onBeforeUnmount(() => emit('inspecting', false))
 
 // 超过 1 分钟简化为 "Xm Ys"，免去人工换算（超过 1 小时再进位为 "Xh Ym"）
 const formatDuration = (ms: number | null | undefined): string => {

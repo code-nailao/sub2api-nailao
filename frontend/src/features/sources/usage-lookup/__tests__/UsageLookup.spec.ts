@@ -152,6 +152,65 @@ describe('admin usage request lookup', () => {
     expect(view.getComponent(UsageLookupEmpty).text()).not.toContain(older)
   })
 
+  it('places the focused help below the input when the space above is too small', async () => {
+    const { form, input } = await render()
+    const help = form().get('p')
+    const hidden = () => (help.element as HTMLElement).style.display === 'none'
+    Object.defineProperty(help.element, 'offsetHeight', { get: () => hidden() ? 0 : 200 })
+    vi.spyOn(form().element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 300, 70))
+    await input().trigger('focus')
+    await flushPromises()
+    expect(help.classes()).toContain('top-full')
+  })
+
+  it('fits help into a short viewport and moves it above when the keyboard opens', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 480, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', viewport)
+    const { form, input } = await render('', 'en')
+    const help = form().get('p')
+    Object.defineProperty(help.element, 'scrollHeight', { value: 270 })
+    vi.spyOn(form().element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 192, 254, 70))
+    await input().trigger('focus')
+    await flushPromises()
+    expect(help.classes()).toContain('top-full')
+    expect(help.element.style.maxHeight).toBe('210px')
+    viewport.height = 360
+    viewport.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(help.classes()).toContain('bottom-full')
+    expect(help.element.style.maxHeight).toBe('184px')
+  })
+
+  it('links a confirmed response through the billing ID and labels retained results while typing', async () => {
+    const hit = { ...record, request_id: 'client:fixture', request_match: 'response' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable' })
+    const { form, input } = await render('?request_lookup=resp_fixture', 'zh')
+    expect(form().get('a').attributes('href')).toBe('/admin/connections?request_id=client:fixture')
+    await input().setValue('resp_new')
+    await input().trigger('blur')
+    expect(form().get('[role="status"]').text()).toContain('列表和导出仍按「resp_fixture」查询')
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it('keeps diagnostics on the matching rows for a limited message search', async () => {
+    const hit = { ...record, request_id: 'local:fixture', request_match: 'message' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable', request_match_coverage: 'usage' })
+    const { form, view } = await render('?request_lookup=msg_fixture', 'zh')
+    expect(form().find('a').exists()).toBe(false)
+    expect(view.get('tbody a').attributes('href')).toBe('/admin/connections?request_id=local:fixture')
+    expect(form().text()).toContain('HTTP Responses')
+  })
+
+  it('does not fall back to a response alias when the billing ID is missing', async () => {
+    const hit = { ...record, request_id: '', request_match: 'response' }
+    list.mockResolvedValueOnce({ ...page([hit]), request_match_revision: 'stable' })
+    const { form, view } = await render('?request_lookup=resp_fixture', 'zh')
+    expect(form().find('a').exists()).toBe(false)
+    const cell = view.get('[data-field="request_id"]')
+    expect(cell.text()).toContain('命中 · 响应 ID')
+    expect(cell.find('a, button').exists()).toBe(false)
+  })
+
   it('keeps prefix-only guidance and linked row misses separate from a message lookup', async () => {
     const { view, form, input, router } = await render('', 'zh')
     await input().setValue('^msg_demo')
@@ -221,12 +280,12 @@ describe('admin usage request lookup', () => {
     list.mockResolvedValueOnce({ ...result, request_match_coverage: 'usage_and_recent_diagnostics' })
       .mockResolvedValueOnce({ ...result, request_match_coverage: 'usage' })
     const { view, form } = await render('?request_lookup=msg_fixture', 'zh')
-    expect(form().text()).toContain('近期诊断')
+    expect(form().get('[role="status"]').text()).toContain('近期诊断')
     expect(view.getComponent(UsageLookupEmpty).text()).toContain('不代表未扣费')
     view.vm.refreshData()
     await flushPromises()
     expect(view.get('[role="alert"]').text()).toContain('匹配结果已变化')
-    expect(form().text()).not.toContain('近期诊断')
+    expect(form().get('[role="status"]').text()).not.toContain('近期诊断')
   })
 
   it.each([
@@ -281,6 +340,32 @@ describe('admin usage request lookup', () => {
     expect(view.findComponent(UsageLookupEmpty).exists()).toBe(false)
     expect(view.html()).not.toContain('private-fixture-message')
     expect(view.find('button.btn-primary').exists()).toBe(false)
+  })
+
+  it('resumes once when moving between usage tooltips', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2001, 0, 2, 14))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-testid="usage-live"]')) this.callback([{ target, isIntersecting: true }])
+      }
+      disconnect() {}
+    })
+    list.mockResolvedValue(page([record]))
+    const { view } = await render()
+    const trigger = view.get('tbody [role="button"][tabindex="0"]')
+    expect(inflight).toHaveBeenCalledOnce()
+    for (let i = 0; i < 4; i++) {
+      await trigger.trigger('mouseenter')
+      await vi.advanceTimersByTimeAsync(50)
+      await trigger.trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(inflight).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(inflight).toHaveBeenCalledTimes(2)
+    expect(list).toHaveBeenCalledOnce()
   })
 
   it('polls the committed scope and applies a background page without reloading charts or losing the lower bound', async () => {

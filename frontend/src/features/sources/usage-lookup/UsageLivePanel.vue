@@ -31,7 +31,8 @@ const status = computed(() => {
   if (!snapshot.value) return 'reading'
   if (historyStale.value) return 'historyStale'
   if (snapshot.value.truncated) return 'partial'
-  return rows.value.length ? '' : 'liveEmpty'
+  if (rows.value.length) return ''
+  return scope.value.query.request_id || scope.value.query.request_prefix ? 'liveIdEmpty' : 'liveEmpty'
 })
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const time = (value: string) => clock.format(new Date(value))

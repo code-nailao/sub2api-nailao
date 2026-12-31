@@ -263,7 +263,7 @@ describe('live panel', () => {
     view.vm.$i18n.locale = locale
     await view.setProps({ params: { ...query, request_id: 'fixture-A' } })
     await show()
-    const empty = locale === 'zh' ? '暂无进行中的请求' : 'No requests in progress'
+    const empty = locale === 'zh' ? '实时快照中没有匹配的请求 ID' : 'No matching request ID in this snapshot'
     const limited = locale === 'zh' ? '实时请求覆盖不完整' : 'Live coverage is limited'
     expect(view.text()).toContain(limited)
     expect(view.text()).not.toContain(empty)

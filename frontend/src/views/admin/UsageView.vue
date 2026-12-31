@@ -367,6 +367,12 @@ const diagnosticsTo = computed(() => {
   const linkedId = target.params.usage_log_id && singleLookup.value ? usageLogs.value[0]?.request_id : undefined
   return usageDiagnosticsLink(usageRequestLookupId(linkedId) || target.params.request_lookup)
 })
+const toolbarDiagnosticsTo = computed(() => {
+  // Result aliases are resolved by usage lookup only. Leave ambiguous matches to their row links.
+  if (!usageLogs.value.some(row => row.request_match === 'message' || row.request_match === 'response')) return diagnosticsTo.value
+  const billing = singleLookup.value && usageRequestLookupId(usageLogs.value[0]?.request_id)
+  return billing ? usageDiagnosticsLink(billing) : undefined
+})
 const exporting = ref(false)
 const statsFailed = ref(false)
 const chartsFailed = ref(false)
@@ -637,19 +643,21 @@ const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = u
 
 const lookupMessage = computed(() => {
   const target = lookupRoute.value
-  if (lookupError.value) return lookupText(lookupError.value)
+  const appliedId = target.mode === 'lookup' ? target.params.request_lookup : undefined
+  const draftHint = appliedId && requestFilter.editing(appliedId) ? ' ' + lookupText('draftScope', { id: appliedId }) : ''
+  if (lookupError.value) return lookupText(lookupError.value) + draftHint
   if (target.mode === 'invalid') return lookupText(target.message)
   if (target.mode === 'browse') return rangeInvalid.value ? lookupText('prefixRange') : ''
   if (target.params.usage_log_id && loading.value) return lookupText('linkedLoading')
   const scope = lookupText(!target.params.usage_log_id ? 'exactScope' : singleLookup.value ? 'linkedFound' : 'linkedScope')
-  return coverage.value && !logsFailed.value ? scope + ' ' + lookupText('coverage.' + coverage.value) : scope
+  return scope + (coverage.value && !logsFailed.value ? ' ' + lookupText('coverage.' + coverage.value) : '') + draftHint
 })
 
 const lookupControl = computed(() => ({
   modelValue: lookupDraft.value,
   mode: requestFilter.mode.value,
   clearable: Boolean(lookupActive.value || lookupError.value || lookupDraft.value || applied.value || requestFilter.mode.value === 'prefix'),
-  diagnosticsTo: diagnosticsTo.value,
+  diagnosticsTo: toolbarDiagnosticsTo.value,
   diagnosticsLabel: t('nav.requestDiagnostics'),
   invalid: Boolean(lookupError.value || rangeInvalid.value || lookupRoute.value.mode === 'invalid'),
   message: lookupMessage.value,
