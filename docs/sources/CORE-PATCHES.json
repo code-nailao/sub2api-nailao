@@ -17,8 +17,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "0620a390fbabeaff92d94edd955f7517a6860fa1d06b8ea5a3c56736a21dfa96",
-      "reason": "Main release enabling persistent review and bounded retries on a compatible tool recovery baseline.",
+      "sha256": "829cfc8066d7b38efad0304fa21e7efb7471db84e39c24eb5e569ec7b1c70a95",
+      "reason": "Main release for probe metering, request identity evidence, queue reads and log cleanup controls.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
