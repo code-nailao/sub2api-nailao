@@ -65,13 +65,12 @@ func label(s string) string {
 
 type Lease struct {
 	store *Store
-	// Protected by store.mu. A slot belongs to one request or one WS turn.
+	// pub belongs to the serial writer. The remaining mutable fields use store.mu.
 	row              Record
 	tasks            int
 	ended            bool
 	settleUntil      time.Time
-	published        bool
-	publishedID      string
+	pub              publication
 	resolved         bool
 	responseConflict bool
 	workerStarted    bool
@@ -183,11 +182,17 @@ func (l *Lease) Result(first *int, input, output int) {
 	if first != nil && *first >= 0 && l.row.Stage == "streaming" && l.row.FirstTokenMS == nil {
 		l.row.FirstTokenMS = new(*first)
 	}
-	if input > 0 {
+	changed := false
+	if input > 0 && input != l.row.InputTokens {
 		l.row.InputTokens = input
+		changed = true
 	}
-	if output > 0 {
+	if output > 0 && output != l.row.OutputTokens {
 		l.row.OutputTokens = output
+		changed = true
+	}
+	if changed && l.row.Stage == "settling" {
+		s.enqueue(l)
 	}
 }
 
@@ -204,8 +209,10 @@ func (l *Lease) Settle() func() {
 		return func() {}
 	}
 	l.tasks++
-	l.row.Stage = "settling"
-	s.enqueue(l)
+	if l.row.Stage != "settling" {
+		l.row.Stage = "settling"
+		s.enqueue(l)
+	}
 	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

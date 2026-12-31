@@ -22822,10 +22822,11 @@
     {
       "path": "backend/internal/sourcesinflight/coverage.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_writes"
       ],
-      "sha256": "d821ef4b6c9c8a0af2a45c0f8d07d45875c5893342c3a0cb95d67fbd2c49f75a",
-      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications."
+      "sha256": "b797a1eac328c2c8163da912239426a5450b5db1ef05e60881486e8bf11f14fa",
+      "reason": "Publishes bounded active writer leases and marks partial collection without relying solely on failure notifications. Retires expired publisher generations during bounded heartbeat maintenance so active peers cannot keep abandoned slots alive. Limit roster expiry updates without changing individual heartbeat cutoffs."
     },
     {
       "path": "backend/internal/sourcesinflight/inflighttest/store.go",
@@ -22838,10 +22839,11 @@
     {
       "path": "backend/internal/sourcesinflight/lease.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_writes"
       ],
-      "sha256": "0c45029f3abca1f755c88e0cdce5674dbf8376cef3b7cf3f2f108709bc6be4d7",
-      "reason": "Copies bounded display labels, keeps retry and response identity per live instance and tracks settlement and capacity loss."
+      "sha256": "1283acc3aa1217582ad9692fc9361faab58254cbb49efbe78e24d5fc4ec6b5b3",
+      "reason": "Copies bounded display labels, keeps retry and response identity per live instance and tracks settlement and capacity loss. Separates writer-owned publication state from lease updates and coalesces identical settlement notifications without dropping task references."
     },
     {
       "path": "backend/internal/sourcesinflight/list.go",
@@ -22856,10 +22858,11 @@
       "path": "backend/internal/sourcesinflight/store.go",
       "features": [
         "usage_inflight",
-        "usage_inflight_reads"
+        "usage_inflight_reads",
+        "usage_inflight_writes"
       ],
-      "sha256": "95cc1a6266c46a6c6cac062bc86c6b0bcadafa9d2a37bf7fcd84af86ebd11676",
-      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client."
+      "sha256": "5ade2fdb4b24d11985bfae4b0d47121094fd7cdb1c8bbe8c4b042c3a38eedbbc",
+      "reason": "Separates personal and administrator payloads, updates scoped hashed lookup indexes, renews leases and limits background instances to reading. Keeps bounded read coordination local to each store and independent of the request lease lock. Sets the same fixed pool size and hard active connection limit for the isolated live usage client. Batches pending changes and lease refreshes in the existing writer, drains releases on shutdown and bounds recovery of unconfirmed removals. Accepts per-lease acknowledgements, reports partial coverage for isolated index failures and bounds expedited repairs. Schedule progress checks without forcing redundant refreshes of healthy caches."
     },
     {
       "path": "backend/internal/sourcesinflight/store_test.go",
@@ -22957,6 +22960,22 @@
       ],
       "sha256": "6ab18b1fdacd425990382cb471d00625b42170e127800c519560c2e4fb703ed9",
       "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache. Check the Redis test hook type and resolve the isolated child from the current executable."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "2a2c9e79e958d1db9600d96ef5b83db094debb2ebf68515906e051e1b6365000",
+      "reason": "Maintains scoped lookup memberships, paired payloads and finite leases in one bounded script. Reuses only identical newly created sets and verifies membership before whole-key removal. Contains failures of superseded alias repairs and individual Lua index operations without blocking unrelated renewals or final deletions. Renew an acknowledged identity during failed retirement of an older lookup bucket, without allowing another rename. Inspect payload and index leases separately and repair either before the next periodic check."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/write_batch_test.go",
+      "features": [
+        "usage_inflight_writes"
+      ],
+      "sha256": "d7b45760cb7b7d86fbef2b3ee1032d216fd86fc25511a82853fefbfae8b9e872",
+      "reason": "Verifies update commands, lease repair, missing keys, independent owners, ambiguous acknowledgements, concurrent releases, slot recovery and copy fallback with synthetic data. Reproduces ambiguous renames followed by wrong-type indexes, validates peer renewal past expiry, independent cleanup, warning visibility and bounded recovery. Keep the current lease visible past its original expiration when the prior index remains malformed. Verify fresh-key write counts, aging lookup scores, paired renewal and writer liveness independently of the physical key expiration."
     }
   ],
   "scope": [

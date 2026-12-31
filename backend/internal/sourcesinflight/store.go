@@ -1,10 +1,8 @@
 package sourcesinflight
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"strconv"
 	"sync"
 	"time"
@@ -66,28 +64,6 @@ func lookupKeys(userID int64, id string) []string {
 	}
 	return keys
 }
-
-// Score and expiry use Redis time, independent of clocks on draining and new
-// serving processes. Both indexes expire even if their last writer crashes.
-// Bound abandoned-member cleanup on a busy index as well.
-const publish = `
-local t = redis.call("TIME")
-local now = t[1] * 1000 + math.floor(t[2] / 1000)
-local ttl = tonumber(ARGV[2])
-redis.call("SET", KEYS[1], ARGV[3], "PX", ttl)
-redis.call("SET", KEYS[2], ARGV[4], "PX", ttl)
-for i = 3, #KEYS do
-  local stale = redis.call("ZRANGEBYSCORE", KEYS[i], "-inf", now - ttl, "LIMIT", 0, 16)
-  if #stale > 0 then redis.call("ZREM", KEYS[i], unpack(stale)) end
-  redis.call("ZADD", KEYS[i], now, ARGV[1])
-  redis.call("PEXPIRE", KEYS[i], ttl * 2)
-end
-return 1`
-
-const remove = `
-redis.call("DEL", KEYS[1], KEYS[2])
-for i = 3, #KEYS do redis.call("ZREM", KEYS[i], ARGV[1]) end
-return 1`
 
 type Store struct {
 	client           *redis.Client
@@ -159,11 +135,14 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
-	clean := len(s.active) == 0 && s.omitted == 0 && time.Now().After(s.unavailableUntil)
 	s.signal()
 	s.mu.Unlock()
 	if s.writer != "" {
 		<-s.stopped
+		s.mu.Lock()
+		clean := len(s.active) == 0 && s.omitted == 0 && time.Now().After(s.unavailableUntil)
+		s.active, s.pending = nil, nil
+		s.mu.Unlock()
 		if clean {
 			s.leave()
 		}
@@ -174,8 +153,12 @@ func (s *Store) Close() error {
 // All mutation paths run under mu and only signal a coalesced local update.
 // The single sender serializes renewals with final removal for each lease.
 func (s *Store) enqueue(l *Lease) {
-	if !s.closed {
-		s.pending[l] = struct{}{}
+	if s.closed {
+		return
+	}
+	empty := len(s.pending) == 0
+	s.pending[l] = struct{}{}
+	if empty {
 		s.signal()
 	}
 }
@@ -193,106 +176,118 @@ func (s *Store) run() {
 	defer tick.Stop()
 	beat := time.NewTicker(heartbeatEvery)
 	defer beat.Stop()
+	repair := make(map[*Lease]struct{})
 	for {
+		var renew, heartbeat bool
 		select {
 		case <-beat.C:
-			s.mu.Lock()
-			s.report = true
-			s.mu.Unlock()
+			heartbeat = true
 		case <-tick.C:
-			s.mu.Lock()
-			for l := range s.active {
-				s.pending[l] = struct{}{}
-			}
-			s.mu.Unlock()
+			renew = true
 		case <-s.wake:
 		}
 		s.mu.Lock()
-		if s.closed {
+		if s.closed && len(s.pending) == 0 {
 			s.mu.Unlock()
-			return // unflushed rows have a short hard expiry
+			return
 		}
-		batch := make([]change, 0, min(len(s.pending), batchSize))
+		if renew && !s.closed {
+			for l := range s.active {
+				// The script checks the actual remaining lease on every
+				// tick. Forced renewals are reserved for uncertain writes.
+				s.pending[l] = struct{}{}
+			}
+		}
 		now := time.Now().UTC()
-		for l := range s.pending {
-			delete(s.pending, l)
-			final := l.ended && (l.tasks == 0 || (!l.workerStarted && !now.Before(l.settleUntil)))
-			if final {
-				delete(s.active, l)
-				if !l.published {
-					continue
+		if heartbeat && !s.closed {
+			for l := range repair {
+				// After the bounded repair window only the normal renewal
+				// tick revisits a still-active row. Final deletes expire separately.
+				if now.Before(l.pub.retryUntil) {
+					s.pending[l] = struct{}{}
 				}
 			}
-			l.published = true
+		}
+
+		batch := make([]change, 0, min(len(s.pending), batchSize))
+		for l := range s.pending {
+			delete(s.pending, l)
+			pub := &l.pub
+			final := !pub.retireBy.IsZero() || l.ended && (l.tasks == 0 || (!l.workerStarted && !now.Before(l.settleUntil)))
+			if final {
+				if !pub.sent || (!pub.retireBy.IsZero() && !now.Before(pub.retireBy)) {
+					delete(s.active, l)
+					delete(repair, l)
+					continue
+				}
+				// Retrying deletion needs only the instance and hashed index
+				// names. Do not keep a finished payload or refresh its TTL.
+				if pub.retireBy.IsZero() {
+					pub.retireBy = now.Add(s.ttl)
+					pub.id = ""
+					l.row = Record{UserID: l.row.UserID, Item: Item{LiveID: l.row.LiveID}}
+				}
+			} else if s.closed {
+				continue
+			}
 			l.row.UpdatedAt = now
-			batch = append(batch, change{row: l.row, final: final, prior: l.publishedID})
-			l.publishedID = l.row.RequestID
+			batch = append(batch, change{lease: l, row: l.row, final: final})
 			if len(batch) == batchSize {
 				break
 			}
 		}
+		drained := s.closed && len(s.pending) == 0
 		if len(s.pending) != 0 {
 			s.signal()
 		}
-		report := s.report
+		report := s.report || heartbeat
 		s.report = false
 		s.mu.Unlock()
-		if len(batch) != 0 {
-			s.write(batch)
+		if len(batch) > 0 {
+			err := s.write(batch)
+			partialError := err == errIndexMaintenance
+			now = time.Now()
+			s.mu.Lock()
+			for _, ch := range batch {
+				if err != nil && (!partialError || ch.blocked || ch.failed) {
+					if ch.lease.pub.retryUntil.IsZero() {
+						ch.lease.pub.retryUntil = now.Add(s.ttl)
+					}
+					ch.lease.pub.renew = true
+					repair[ch.lease] = struct{}{}
+					continue
+				}
+				delete(repair, ch.lease)
+				if ch.final {
+					delete(s.active, ch.lease)
+					delete(s.pending, ch.lease)
+				}
+			}
+			if partialError {
+				// Healthy rows remain readable, but collection is incomplete.
+				if now.After(s.partialUntil) {
+					report = true
+				}
+				s.partialUntil = now.Add(heartbeatLease)
+			} else if err != nil {
+				// Only disposable observations are repaired. Never replay a
+				// gateway request or feed a Redis error back into settlement.
+				if now.After(s.unavailableUntil) {
+					report = true
+				}
+				s.unavailableUntil = now.Add(s.ttl)
+			}
+			drained = s.closed && ((err != nil && !partialError) || len(s.pending) == 0)
+			s.mu.Unlock()
+		}
+		if drained {
+			return
 		}
 		if report {
 			s.mu.Lock()
-			partial := s.omitted > 0 || time.Now().Before(s.partialUntil) || time.Now().Before(s.unavailableUntil)
+			partial := s.omitted > 0 || len(repair) > 0 || time.Now().Before(s.partialUntil) || time.Now().Before(s.unavailableUntil)
 			s.mu.Unlock()
 			s.heartbeat(partial)
 		}
-	}
-}
-
-type change struct {
-	row   Record
-	final bool
-	prior string
-}
-
-func (s *Store) write(batch []change) {
-	ctx, cancel := context.WithTimeout(context.Background(), cacheTimeout)
-	defer cancel()
-	pipe := s.client.Pipeline()
-	for _, ch := range batch {
-		id := member(ch.row)
-		keys := []string{rowPrefix + id, adminPrefix + id, userIndex(ch.row.UserID), allIndex}
-		if ch.final {
-			pipe.Eval(ctx, remove, append(keys, lookupKeys(ch.row.UserID, ch.prior)...), id)
-			continue
-		}
-		if ch.prior != "" && bareID(ch.prior) != bareID(ch.row.RequestID) {
-			for _, key := range lookupKeys(ch.row.UserID, ch.prior) {
-				pipe.ZRem(ctx, key, id)
-			}
-		}
-		data, err := json.Marshal(storedItem{Item: ch.row.Item, Owner: ch.row.UserID})
-		if err != nil {
-			continue
-		}
-		detail, err := json.Marshal(storedDetails{ch.row.AdminDetails, ch.row.UserID, ch.row.LiveID, ch.row.APIKeyID})
-		if err != nil {
-			continue
-		}
-		keys = append(keys, lookupKeys(ch.row.UserID, ch.row.RequestID)...)
-		pipe.Eval(ctx, publish, keys, id, s.ttl.Milliseconds(), data, detail)
-	}
-	// No retries. A missed update heals at the next heartbeat, a missed
-	// removal expires. Never feed a Redis outcome back into the request.
-	if _, err := pipe.Exec(ctx); err != nil {
-		// A read-only or partially failing cache can still serve old rows.
-		// Do not present a known incomplete local projection as an empty list.
-		s.mu.Lock()
-		if time.Now().After(s.unavailableUntil) {
-			s.report = true
-			s.signal()
-		}
-		s.unavailableUntil = time.Now().Add(s.ttl)
-		s.mu.Unlock()
 	}
 }
