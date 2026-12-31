@@ -55,9 +55,6 @@ type DeepSeekUsageRecovery struct {
 	gateway *OpenAIGatewayService
 	repo    DeepSeekUsageRecoverySource
 	updater *APIKeyService
-	// A compatibility release enforces existing holds but must not create
-	// decisions an automatic rollback target would silently ignore.
-	deferRegistration bool
 	// Only the single scan goroutine owns these positions.
 	checkpoints, placeholders *DeepSeekUsageCursor
 	mu                        sync.Mutex
@@ -68,7 +65,7 @@ type DeepSeekUsageRecovery struct {
 
 func ProvideDeepSeekUsageRecovery(gateway *OpenAIGatewayService, billing UsageBillingRepository, updater *APIKeyService) *DeepSeekUsageRecovery {
 	repo, _ := billing.(DeepSeekUsageRecoverySource)
-	w := &DeepSeekUsageRecovery{gateway: gateway, repo: repo, updater: updater, deferRegistration: true}
+	w := &DeepSeekUsageRecovery{gateway: gateway, repo: repo, updater: updater}
 	processrole.StartBackground("DeepSeekUsageRecovery", w.Start)
 	return w
 }
@@ -165,7 +162,6 @@ func (w *DeepSeekUsageRecovery) recoverPage(ctx context.Context, q DeepSeekUsage
 
 type deepSeekRecoveryProgress struct {
 	attempted, settled, review, retry, trackingFailed int
-	compatibilityPending                              int
 }
 
 // One summary per nonempty page. No raw errors, journal identities or payloads.
@@ -176,11 +172,11 @@ func (p *deepSeekRecoveryProgress) log(placeholders bool, listed int) {
 	log := logger.L().With(zap.String("component", "service.deepseek_recovery"),
 		zap.Bool("placeholders", placeholders), zap.Int("listed", listed), zap.Int("attempted", p.attempted),
 		zap.Int("settled", p.settled), zap.Int("review", p.review), zap.Int("retry", p.retry),
-		zap.Int("tracking_failed", p.trackingFailed), zap.Int("compatibility_pending", p.compatibilityPending))
+		zap.Int("tracking_failed", p.trackingFailed))
 	switch {
 	case p.trackingFailed > 0:
 		log.Error("usage recovery tracking unavailable")
-	case p.review > 0 || p.retry > 0 || p.compatibilityPending > 0:
+	case p.review > 0 || p.retry > 0:
 		log.Warn("usage recovery deferred")
 	default:
 		log.Info("usage recovery progress")
@@ -197,10 +193,6 @@ func (w *DeepSeekUsageRecovery) recoverOne(ownerCtx, pageCtx context.Context, id
 		// A lock timeout consumes the item's context. Keep the metadata
 		// write bounded by the page and cancel it on owner handoff.
 		if pageCtx.Err() != nil || errors.Is(err, context.Canceled) {
-			return
-		}
-		if w.deferRegistration {
-			progress.compatibilityPending++
 			return
 		}
 		writeCtx, stop := context.WithTimeout(pageCtx, 250*time.Millisecond)
