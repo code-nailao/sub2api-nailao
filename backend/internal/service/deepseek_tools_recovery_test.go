@@ -346,6 +346,47 @@ func TestDeepSeekUsageRecoveryEmptyTailWrapsOnce(t *testing.T) {
 	require.Nil(t, w.placeholders)
 }
 
+func TestDeepSeekUsageRecoveryProductionHandoff(t *testing.T) {
+	sourcesServiceProcessRoles(t, func(t *testing.T, role processrole.Role) {
+		synctest.Test(t, func(t *testing.T) {
+			var failed, settled, tracked atomic.Int32
+			repo := &deepSeekRecoveryStub{
+				list: func(_ context.Context, q DeepSeekUsageRecoveryQuery) ([]DeepSeekUsageCursor, error) {
+					if q.Placeholders {
+						return deepSeekRecoveryRows("empty", 2, 1), nil
+					}
+					return deepSeekRecoveryRows("fixture", 0, 2), nil
+				},
+				settle: func(_ context.Context, _ string, key int64) (*DeepSeekUsageSettlement, error) {
+					if key == 1 {
+						failed.Add(1)
+						return nil, ErrUsageBillingRequestConflict
+					}
+					settled.Add(1)
+					return &DeepSeekUsageSettlement{}, nil
+				},
+				record: func(context.Context, DeepSeekUsageCursor, error) (DeepSeekUsageDeferral, error) {
+					tracked.Add(1)
+					return DeepSeekUsageReview, nil
+				},
+			}
+			worker := ProvideDeepSeekUsageRecovery(&OpenAIGatewayService{}, repo, nil)
+			worker.Start()
+			synctest.Wait()
+			worker.Stop()
+			if role == processrole.Serving {
+				require.Zero(t, failed.Load())
+				require.Zero(t, settled.Load())
+				require.Zero(t, tracked.Load())
+				return
+			}
+			require.EqualValues(t, 1, failed.Load())
+			require.EqualValues(t, 2, settled.Load(), "healthy and empty queues both advance")
+			require.Zero(t, tracked.Load(), "a rollback target that predates review cannot enforce new holds")
+		})
+	})
+}
+
 func TestDeepSeekUsageRecoverySingleOwnerAndStop(t *testing.T) {
 	sourcesServiceProcessRoles(t, func(t *testing.T, role processrole.Role) {
 		synctest.Test(t, func(t *testing.T) {
