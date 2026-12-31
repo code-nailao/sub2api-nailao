@@ -186,6 +186,91 @@ class PreparationRecoveryTest(unittest.TestCase):
             for action in ("resume", "abort"):
                 self.assert_refuses(action, "another release holds")
 
+    def test_name_disappearance_does_not_confirm_one_off_removal(self):
+        op = self.interrupt("apply migrations", ["docker", "rm"], "cleanup", after=False)
+        info = self.ops.containers.pop(op["container"])
+        info["Name"] = "/renamed-fixture"
+        self.ops.containers["renamed-fixture"] = info
+        self.assertEqual(op["container_id"], info["Id"])
+        self.assert_refuses("resume", "exact container ID still exists")
+        self.assert_refuses("abort", "exact container ID still exists")
+        self.assertIn("renamed-fixture", self.ops.containers)
+        self.assertEqual(1, self.ops.oneoffs.count(["-migrate-only", "001_add.sql"]))
+
+    def test_resumed_serving_create_receipt_cannot_start_a_same_name_replacement(self):
+        self.interrupt("export assets", ["docker", "rm"], "cleanup")
+        create = deploy.Deployer.create
+        candidate = self.cfg.slot_view("a")
+
+        def replace(runner, target, role, **kwargs):
+            receipt = create(runner, target, role, **kwargs)
+            if role == "serving":
+                self.ops.add(candidate["containers"][role], candidate["ports"][role], running=False)
+            return receipt
+
+        self.ops.mutations.clear()
+        with mock.patch.object(deploy.Deployer, "create", new=replace):
+            code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("resumed serving identity changed", error)
+        name = candidate["containers"]["serving"]
+        replacement = self.ops.containers[name]
+        self.assertFalse(replacement["State"]["Running"])
+        self.assertFalse(any(cmd[:2] in (["docker", "start"], ["docker", "rm"])
+                             and cmd[-1] in (name, replacement["Id"]) for cmd in self.ops.mutations))
+        self.assertEqual("failed", self.state()["in_progress"]["phase"])
+
+    def test_resumed_serving_replacement_while_waiting_is_kept_for_review(self):
+        self.interrupt("export assets", ["docker", "rm"], "cleanup")
+        candidate = self.cfg.slot_view("a")
+        name = candidate["containers"]["serving"]
+        attempted = []
+
+        def replaced(runner, port, token, role, timeout, *, container, **options):
+            self.assertEqual("serving", role)
+            self.assertEqual(self.ops.containers[name]["Id"], container)
+            self.assertIn(["docker", "start", container], self.ops.mutations)
+            attempted.append(container)
+            self.ops.add(name, candidate["ports"]["serving"], running=False)
+            raise deploy.DeployError("fixture readiness failure")
+
+        self.ops.mutations.clear()
+        with mock.patch.object(deploy.Deployer, "wait_ready", new=replaced):
+            code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertTrue(attempted)
+        self.assertIn("resumed serving identity changed", error)
+        replacement = self.ops.containers[name]
+        self.assertFalse(replacement["State"]["Running"])
+        self.assertFalse(any(cmd[:2] == ["docker", "rm"] and cmd[-1] in (name, replacement["Id"])
+                             for cmd in self.ops.mutations))
+        self.assertEqual("failed", self.state()["in_progress"]["phase"])
+
+    def startup_check_is_refreshed_after_interruption(self, command, stage):
+        self.interrupt("check background", command, stage)
+        refresh = preparation.Preparation.refresh_check
+        roles = []
+
+        def fail_background(instance, image, role):
+            roles.append(role)
+            if role == "background":
+                raise deploy.DeployError("fresh background dependencies unavailable")
+            return refresh(instance, image, role)
+
+        with mock.patch.object(preparation.Preparation, "refresh_check", new=fail_background):
+            code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("fresh background dependencies unavailable", error)
+        self.assertEqual(["serving", "background"], roles)
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
+        self.assertFalse(self.ops.switched)
+
+    def test_rechecks_background_dependencies_after_exit_without_attach_receipt(self):
+        self.startup_check_is_refreshed_after_interruption(["docker", "start"], "starting")
+
+    def test_rechecks_background_dependencies_after_exit_before_cleanup_receipt(self):
+        self.startup_check_is_refreshed_after_interruption(["docker", "rm"], "cleanup")
+
     def test_refused_resumed_slot_removal_does_not_force_remove_by_name(self):
         old_slot = self.cfg.slot_view("a")
         candidate = old_slot["containers"]["serving"]

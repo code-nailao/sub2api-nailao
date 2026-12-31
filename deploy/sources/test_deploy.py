@@ -169,7 +169,10 @@ class FakeOps(deploy.Ops):
             if c:
                 c["HostConfig"]["RestartPolicy"]["Name"] = args[2].split("=", 1)[1]
         elif args[:3] == ["docker", "container", "ls"]:
-            out = "\n".join(self.containers)
+            names = self.containers
+            if args[-1] == "{{.ID}}":
+                names = [info["Id"] for info in self.containers.values() if info.get("Id")]
+            out = "\n".join(names)
         elif args[:3] == ["docker", "network", "inspect"]:
             networks = []
             for network in args[3:]:
@@ -208,7 +211,7 @@ class FakeOps(deploy.Ops):
         return subprocess.CompletedProcess(args, rc, out, "")
 
     def container_name(self, ref):
-        return next((name for name, info in self.containers.items() if info["Id"] == ref), ref)
+        return next((name for name, info in self.containers.items() if info.get("Id") == ref), ref)
 
     def settle_drain(self, c):
         if c and "draining_until" in c and self.clock >= c["draining_until"]:
@@ -216,7 +219,7 @@ class FakeOps(deploy.Ops):
             c["State"].update(Running=False, Status="exited", ExitCode=0)
 
     def inspect(self, name, *, timeout=30):
-        c = self.containers.get(name)
+        c = self.containers.get(self.container_name(name))
         self.settle_drain(c)
         return json.loads(json.dumps(c, default=str)) if c else None
 

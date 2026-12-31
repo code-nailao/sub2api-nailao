@@ -888,6 +888,7 @@ class Deployer:
         self._retiring_alias: dict[str, str] | None = None
         self._alias_candidate: dict[str, str] | None = None
         self._preparation = None
+        self._resumed_serving: dict[str, str] | None = None
 
     # helpers ---------------------------------------------------------------
     def log(self, msg: str) -> None:
@@ -1231,12 +1232,27 @@ class Deployer:
         args += self.mount_args(self.mounts_for(role, name))
         args.append(target.image_id or target.image)
         created = self.ops.run(args, mutate=True)
+        cid = created.stdout.strip()
+        endpoint = name
+        if role in SERVING_ROLES and self._resumed_serving is not None:
+            if not cid:
+                raise TargetReuseUnconfirmed(f"missing creation receipt for resumed {role}")
+            endpoint = cid
         aliases = ["--alias", name]
         if shared_alias:
             aliases += ["--alias", shared_alias]
         for network in self.cfg.networks[1:]:
-            self.ops.run(["docker", "network", "connect", *aliases, network, name], mutate=True)
-        return created.stdout.strip()
+            self.ops.run(["docker", "network", "connect", *aliases, network, endpoint], mutate=True)
+        return cid
+
+    def resumed_serving_identity(self, target: Target, role: str) -> str:
+        expected_id = self._resumed_serving[role]
+        name = target.containers[role]
+        info, _ = self.inspect_or_missing(name)
+        if (not info or info.get("Id") != expected_id or info.get("Name") != "/" + name
+                or info.get("Image") != target.image_id):
+            raise TargetReuseUnconfirmed(f"resumed {role} identity changed; inspect the retained slot")
+        return expected_id
 
     def record_alias_candidate(self, name: str, cid: str) -> None:
         """An overlap is allowed only for the exact process we just started."""
@@ -3113,6 +3129,7 @@ class Deployer:
             if recovering:
                 self.verify_assets(assets)
                 prior_targets = self._preparation.progress["target_containers"]
+                self._resumed_serving = {}
             self._preparation = None
         self._mark(state, target, "start serving")
         with self.step("start serving"):
@@ -3134,20 +3151,27 @@ class Deployer:
                         raise
                     raise TargetReuseUnconfirmed(
                         f"could not confirm creation of the resumed target {role}; inspect the retained slot") from err
+                endpoint = target.containers[role]
+                if self._resumed_serving is not None:
+                    self._resumed_serving[role] = cid
+                    endpoint = self.resumed_serving_identity(target, role)
                 if not hold_before_switch:
                     retirement_module().record_alias_start(self, target.view())
-                self.ops.run(["docker", "start", target.containers[role]], mutate=True)
+                self.ops.run(["docker", "start", endpoint], mutate=True)
                 if not hold_before_switch:
                     retirement_module().confirm_alias_start(self, target.view())
                     self.record_alias_candidate(target.containers[role], cid)
             if not self.ops.dry_run:
                 for role in SERVING_ROLES:
+                    container = (self.resumed_serving_identity(target, role) if self._resumed_serving is not None
+                                 else target.containers[role] if hold_before_switch else None)
                     self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
-                                    self.cfg.ready_timeout,
-                                    container=target.containers[role] if hold_before_switch else None,
-                                    check_health=hold_before_switch)
+                                    self.cfg.ready_timeout, container=container, check_health=hold_before_switch)
         if not self.ops.dry_run:
             self.verify_assets(assets)
+        if self._resumed_serving is not None:
+            for role in SERVING_ROLES:
+                self.resumed_serving_identity(target, role)
         if hold_before_switch:
             self.record_hold(state, target, record, {**fingerprints, **assets},
                              allow_public_health_failure, allow_running_backup)
@@ -3388,11 +3412,12 @@ class Deployer:
             self.prepare_and_continue(state, current, target, record, **options)
         except (DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             progress = state.get("in_progress") or {}
+            failure = err
             if progress and progress.get("phase") != "preparing" and isinstance(err, DeployError):
-                self._abort(state, target, err)
-            record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
+                failure = self._abort(state, target, err) or err
+            record.update(result="failed", error=str(failure), steps=self.timings, finished_at=now())
             self.record_hold_history(record)
-            raise DeployError(f"preparation resume failed: {err}. Inspect status before continuing") from err
+            raise DeployError(f"preparation resume failed: {failure}. Inspect status before continuing") from err
 
     def abort(self) -> None:
         state = load_state(self.cfg)
@@ -3700,7 +3725,15 @@ class Deployer:
         if isinstance(err, TargetReuseUnconfirmed):
             self._record_unrestored(state, err, refresh_route_issues=False)
             self.log(f"FAILED: {err}")
-            return None
+            return err
+        if self._resumed_serving and step in ("start serving", "background handoff", "switch"):
+            try:
+                for role in self._resumed_serving:
+                    self.resumed_serving_identity(target, role)
+            except TargetReuseUnconfirmed as failure:
+                self._record_unrestored(state, failure, refresh_route_issues=False)
+                self.log(f"FAILED: {failure}")
+                return failure
         if retirement_module().exposed(self, target.view()):
             retirement_module().defer(self, target.view(), "interrupted or failed release exposed this serving")
         if isinstance(err, FallbackFailed):
@@ -3748,7 +3781,8 @@ class Deployer:
                             retirement_module().defer(self, target.view(), "failed release may have received traffic")
                             self.log(f"   {name} is retained pending explicit serving retirement")
                             continue
-                        result = self.ops.run(["docker", "rm", "-f", name], mutate=True, check=False,
+                        endpoint = self._resumed_serving[role] if self._resumed_serving is not None else name
+                        result = self.ops.run(["docker", "rm", "-f", endpoint], mutate=True, check=False,
                                               timeout=self.recovery_timeout(deadline, 600))
                         if deadline is not None and result.returncode:
                             timeout = self.recovery_timeout(deadline, DOCKER_STATUS_TIMEOUT_SECONDS)

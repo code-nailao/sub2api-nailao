@@ -70,7 +70,8 @@ class Preparation:
         run = cls(runner, state, target, progress)
         run.recovering = True
         run.completed_checks = {role for role in deploy.ROLES
-                                if run.operations.get(f"check {role}", {}).get("stage") == "done"}
+                                if run.operations.get(f"check {role}", {}).get("stage") in
+                                ("starting", "cleanup", "done")}
         return run
 
     def slots(self, view: dict[str, Any], *, idle: bool) -> dict[str, Any]:
@@ -140,6 +141,15 @@ class Preparation:
     def _inspect(self, operation: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
         info, missing = self.runner.inspect_or_missing(operation["container"])
         if info is None:
+            container_id = operation.get("container_id")
+            if missing and container_id:
+                # Names may disappear without deleting their recorded ID.
+                listed = self.ops.run(["docker", "container", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"],
+                                      mutate=False, check=False, timeout=TIMEOUT)
+                if listed.returncode:
+                    return None, False
+                if container_id in listed.stdout.splitlines():
+                    raise deploy.DeployError("one-off name changed while its exact container ID still exists")
             return None, missing
         config = info.get("Config") or {}
         labels = config.get("Labels") or {}
