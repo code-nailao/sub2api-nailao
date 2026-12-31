@@ -741,7 +741,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	params := &postUsageBillingParams{
-		Evidence:                       gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, tokens, tierResolution, pricingAt, input.PricingAt.IsZero(), len(result.TurnUsages) > 1 || result.DeepSeekTools != nil),
+		Evidence:                       gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, tokens, tierResolution, pricingAt, input.PricingAt.IsZero(), len(result.TurnUsages) > 1 || result.DeepSeekTools != nil).withStreamUsage(usageLog, result.streamUsage),
 		DeepSeekTools:                  result.DeepSeekTools,
 		Cost:                           cost,
 		UpstreamRejectionReservationID: result.UpstreamRejectionReservationID,

@@ -378,6 +378,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	ctx, toolLimit := rejectedFieldRetryState.observeToolLimit(ctx)
 	var resp *http.Response
 	var usage *OpenAIUsage
+	var streamUsage *StreamUsageEvidence
 	var terminalErr error
 	var firstTokenMs *int
 	responseID := ""
@@ -556,6 +557,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			if handleErr != nil && result != nil && account.GetUpstreamRejectionProfile() != "" {
 				partial := upstreamRejectionForwardResult(resp, reqModel, actualModel, actualModel, reqStream, startTime, nil)
 				partial.UpstreamEndpoint = openAIResponsesUpstreamEndpoint
+				partial.streamUsage = result.streamUsage
 				partial.UpstreamTerminalEvent = result.upstreamTerminalEvent
 				partial.ResponseID = result.responseID
 				if result.usage != nil {
@@ -596,6 +598,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				_ = resp.Body.Close()
 				return nil, handleErr
 			}
+			streamUsage = result.streamUsage
 			upstreamTerminalEvent = result.upstreamTerminalEvent
 			usage = result.usage
 			firstTokenMs = result.firstTokenMs
@@ -689,6 +692,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	}
 
 	forwardResult := &OpenAIForwardResult{
+		streamUsage:                   streamUsage,
 		UpstreamRejection:             upstreamRejection,
 		UpstreamTerminalEvent:         upstreamTerminalEvent,
 		RequestID:                     resp.Header.Get("x-request-id"),
@@ -1425,6 +1429,7 @@ func collectOpenAIPassthroughTimeoutHeaders(h http.Header) []string {
 }
 
 type openaiStreamingResultPassthrough struct {
+	streamUsage           *StreamUsageEvidence
 	upstreamTerminalEvent string
 	upstreamRejection     *UpstreamRejectionEvidence
 	usage                 *OpenAIUsage
@@ -2493,6 +2498,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	}
 
 	usage := &OpenAIUsage{}
+	meter := StreamUsageEvidence{Protocol: "responses"}
+	var usageFrame streamUsageFrame
 	imageCounter := newOpenAIImageOutputCounter()
 	var firstTokenMs *int
 	liveOutput := sourcesinflight.From(ctx)
@@ -2632,6 +2639,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	needModelReplace := strings.TrimSpace(originalModel) != "" && strings.TrimSpace(mappedModel) != "" && strings.TrimSpace(originalModel) != strings.TrimSpace(mappedModel)
 	resultWithUsage := func() *openaiStreamingResultPassthrough {
 		return &openaiStreamingResultPassthrough{
+			streamUsage:           meter.snapshot(c, clientDisconnected),
 			upstreamTerminalEvent: rejectionObserver.CompletionEvent(),
 			usage:                 usage,
 			firstTokenMs:          firstTokenMs,
@@ -2641,12 +2649,14 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		}
 	}
 
-	for documentScanner.Scan() {
+	var syntheticLine bool
+	for documentScanner.scanUsageLine(resp.Body, &syntheticLine) {
 		line := documentScanner.Text()
 		if line == "" {
 			dispatchAliasEvent(requestTiming.ResultAliases(), documentScanner, resp.Body)
 		}
 		rejectionObserver.ObserveLine(line)
+		usageFrame.responsesLine(&meter, line, syntheticLine)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
@@ -2664,6 +2674,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			usageFrame.pending.responsesFrame(rawEventType, pendingSSEEventType, trimmedData)
 			observeAliasEvent(requestTiming.ResultAliases(), account, rawEventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
@@ -2741,7 +2752,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				// response.failed 自带上游已消耗的 usage（input token 通常已扣）；必须先解析
 				// 再打 cyber 标记，否则 mark 记到的是解析前的 0，导致流式 cyber 按 0 token 计费
 				// 而漏记真实用量。对齐 WS V2 / Chat 流式路径（均先解析 usage 再 Mark）。
-				s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+				s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 				if hit, code, msg := detectOpenAICyberPolicy(dataBytes); hit {
 					cyberHit = true
 					MarkOpsCyberPolicy(c, CyberPolicyMark{
@@ -2853,7 +2864,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			if checkResponseID && sourcesResponsesCompletion(eventType) && !sawFailedEvent {
 				fixed, idErr := streamID.completeWire(dataBytes, upstreamData)
 				if idErr != nil {
-					s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+					s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 					responseID = ""
 					stopKeepalive()
 					streamID.recordFailure(c, account, true, upstreamRequestID, resp.StatusCode)
@@ -2891,7 +2902,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				ms := int(time.Since(startTime).Milliseconds())
 				firstTokenMs = &ms
 			}
-			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+			s.parseObservedSSEUsage(dataBytes, eventType, usage, &usageFrame.pending)
 		}
 		if line == "" {
 			streamID.header = ""
@@ -2946,6 +2957,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			break
 		}
 	}
+	meter.readError(documentScanner.Err())
 	if evidence := rejectionObserver.Evidence(); evidence != nil && (documentScanner.Err() != nil || (!sawDone && !sawTerminalEvent)) {
 		return resultWithUsage(), &UpstreamRejectionError{Evidence: evidence}
 	}

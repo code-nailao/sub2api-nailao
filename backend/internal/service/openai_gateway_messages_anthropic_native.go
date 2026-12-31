@@ -370,7 +370,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	upstreamModel string,
 	reasoningEffort *string,
 	startTime time.Time,
-) (*OpenAIForwardResult, error) {
+) (streamOut *OpenAIForwardResult, streamErr error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
@@ -406,6 +406,13 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 	usage := &ClaudeUsage{}
 	var firstTokenMs *int
 	clientDisconnected := false
+	meter := StreamUsageEvidence{Protocol: "messages"}
+	var frame streamUsageFrame
+	defer func() {
+		if streamOut != nil {
+			streamOut.streamUsage = meter.snapshot(c, clientDisconnected)
+		}
+	}()
 	sawTerminalEvent := false
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -512,6 +519,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), nil
 			}
 			if ev.err != nil {
+				meter.readError(ev.err)
 				if sawTerminalEvent {
 					return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime), nil
 				}
@@ -532,6 +540,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			}
 
 			line := ev.line
+			frame.line(&meter, line)
 			if data, ok := extractAnthropicSSEDataLine(line); ok {
 				trimmed := strings.TrimSpace(data)
 				observer.ObserveAnthropic([]byte(trimmed))
@@ -542,7 +551,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
-				parseSSEUsagePassthrough(data, usage)
+				parseObservedMessagesUsage(data, usage, &frame.pending)
 				trimmedBytes := []byte(trimmed)
 				if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(trimmedBytes, "type").String()), "error") {
 					if !MarkClaudeSafeguardErrorForAccount(c, account, http.StatusOK, trimmedBytes, usage, originalModel, billingModel, upstreamModel) {
@@ -582,6 +591,7 @@ func (s *OpenAIGatewayService) handleNativeAnthropicStreamingResponse(
 			if time.Since(lastRead) < streamInterval {
 				continue
 			}
+			meter.EndReason = "timeout"
 			if clientDisconnected {
 				return s.nativeAnthropicStreamResult(c, resp, usage, firstTokenMs, clientDisconnected, originalModel, billingModel, upstreamModel, reasoningEffort, startTime),
 					fmt.Errorf("stream usage incomplete after timeout")

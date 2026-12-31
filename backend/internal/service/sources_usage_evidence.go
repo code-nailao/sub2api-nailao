@@ -12,6 +12,8 @@ import (
 // UsageEvidence is an allowlist of facts available at local pricing time.
 // Never serialize the full log, account, headers or billing command here.
 type UsageEvidence struct {
+	StreamUsage *StreamUsageEvidence `json:"stream_usage,omitempty"`
+
 	Version           int       `json:"version"`
 	Kind              string    `json:"kind"`
 	AccountID         int64     `json:"account_id"`
@@ -95,12 +97,35 @@ func evidenceID(v string) string {
 func evidenceRequestID(a *Account, h http.Header) string {
 	name := strings.ToLower(UpstreamRequestIDHeaderName(a))
 	switch name {
-	case "x-request-id", "request-id", "x-requestid", "x-trace-id", "cf-ray":
-		if values := h.Values(name); len(values) == 1 {
-			return evidenceID(values[0])
+	case "x-request-id", "request-id", "x-requestid", "x-oneapi-request-id", "x-trace-id", "cf-ray":
+	default:
+		return ""
+	}
+	// Forwarders can construct Header maps directly. Inspect every spelling
+	// so a canonical entry cannot hide a second noncanonical value.
+	id := ""
+	for key, values := range h {
+		if !strings.EqualFold(name, key) {
+			continue
+		}
+		if id != "" || len(values) != 1 {
+			return ""
+		}
+		id = evidenceID(values[0])
+		if id == "" {
+			return ""
 		}
 	}
-	return ""
+	if id == "" {
+		return ""
+	}
+	// A credential echoed by an upstream can also be a valid-looking ID.
+	for _, key := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
+		if credential := strings.TrimSpace(a.GetCredential(key)); credential != "" && strings.Contains(id, credential) {
+			return ""
+		}
+	}
+	return id
 }
 
 func usageEvidenceFromLog(log *UsageLog, kind string) *UsageEvidence {
@@ -191,6 +216,21 @@ func (e *UsageEvidence) JSON() string {
 	if e == nil {
 		return ""
 	}
+	if e.StreamUsage != nil {
+		if e.Kind == "usage" && e.StreamUsage.safeLabels() {
+			if raw := e.boundedJSON(); raw != "" {
+				return raw
+			}
+		}
+		// Optional stream facts must never displace an existing pricing basis.
+		base := *e
+		base.StreamUsage = nil
+		e = &base
+	}
+	return e.boundedJSON()
+}
+
+func (e *UsageEvidence) boundedJSON() string {
 	raw, err := json.Marshal(e)
 	if err != nil || len(raw) > 4096 || bytes.Contains(raw, []byte(`\u0000`)) {
 		return ""

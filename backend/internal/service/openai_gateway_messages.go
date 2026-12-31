@@ -1259,6 +1259,9 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	responseID := ""
 	var firstTokenMs *int
 	firstChunk := true
+	streamFacts := StreamUsageEvidence{Protocol: "responses"}
+	// A policy response can suppress further writes without losing the client.
+	suppressed := false
 	clientDisconnected := false
 	clientOutputStarted := false
 	var streamFailoverErr error
@@ -1296,6 +1299,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			UpstreamHeaders:               resp.Header,
 			ResponseID:                    responseID,
 			Usage:                         usage,
+			streamUsage:                   streamFacts.snapshot(c, clientDisconnected && !suppressed),
 			Model:                         originalModel,
 			BillingModel:                  billingModel,
 			UpstreamModel:                 upstreamModel,
@@ -1342,7 +1346,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	}
 
 	// processDataLine handles a single "data: ..." SSE line from upstream.
-	processDataLine := func(payload string, validSourceJSON bool) bool {
+	processDataLine := func(payload string, validSourceJSON bool, frame openAICompatSSEFrame, dispatched bool) bool {
 		if validSourceJSON {
 			rejectionObserver.ObserveSSEData([]byte(payload))
 		}
@@ -1366,7 +1370,8 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			return false
 		}
 		observer.ObserveOpenAI([]byte(payload), event.Type)
-		s.parseSSEUsageBytesWithType([]byte(payload), event.Type, &usage)
+		evidence := streamFacts.compatFrame(frame, event.Type, dispatched)
+		s.parseObservedSSEUsage([]byte(payload), event.Type, &usage, evidence)
 
 		eventType := strings.TrimSpace(event.Type)
 		isBareErrorEvent := eventType == "error"
@@ -1406,6 +1411,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 							clientMsg = "Request blocked by upstream cyber-security policy"
 						}
 						if emit(buildAnthropicStreamErrorSSE("invalid_request_error", clientMsg), true) == nil {
+							suppressed = true
 							c.Writer.Flush()
 						}
 						clientDisconnected = true
@@ -1535,6 +1541,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 
 	// handleScanErr logs scanner errors if meaningful.
 	handleScanErr := func(err error) {
+		streamFacts.readError(err)
 		writeInterruptionError(err)
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			logger.L().Warn("openai messages stream: read error",
@@ -1562,12 +1569,12 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		writeInterruptionError(nil)
 		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
 	}
-	processFrame := func(frame openAICompatSSEFrame) bool {
+	processFrame := func(frame openAICompatSSEFrame, dispatched bool) bool {
 		if strings.TrimSpace(frame.Data) == "" {
 			return false
 		}
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)
-		return processDataLine(payload, json.Valid([]byte(frame.Data)))
+		return processDataLine(payload, json.Valid([]byte(frame.Data)), frame, dispatched)
 	}
 
 	// ── Determine keepalive interval ──
@@ -1582,13 +1589,14 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		for scanner.Scan() {
 			line := scanner.Text()
 			if isOpenAICompatDoneSentinelLine(line) {
+				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
 			frame, ok := parser.AddLine(line)
 			if !ok {
 				continue
 			}
-			if processFrame(frame) {
+			if processFrame(frame, true) {
 				return finalizeStream()
 			}
 		}
@@ -1601,7 +1609,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if strings.TrimSpace(frame.Data) == "[DONE]" {
 				return missingTerminalErr()
 			}
-			if processFrame(frame) {
+			if processFrame(frame, false) {
 				return finalizeStream()
 			}
 		}
@@ -1668,7 +1676,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 					if strings.TrimSpace(frame.Data) == "[DONE]" {
 						return missingTerminalErr()
 					}
-					if processFrame(frame) {
+					if processFrame(frame, false) {
 						return finalizeStream()
 					}
 				}
@@ -1682,13 +1690,14 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			lastDataAt = time.Now()
 			line := ev.line
 			if isOpenAICompatDoneSentinelLine(line) {
+				streamFacts.terminal("[DONE]")
 				return missingTerminalErr()
 			}
 			frame, ok := parser.AddLine(line)
 			if !ok {
 				continue
 			}
-			if processFrame(frame) {
+			if processFrame(frame, true) {
 				return finalizeStream()
 			}
 
@@ -1697,6 +1706,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			if time.Since(lastRead) < streamInterval {
 				continue
 			}
+			streamFacts.EndReason = "timeout"
 			if clientDisconnected {
 				return resultWithUsage(), fmt.Errorf("stream usage incomplete after timeout")
 			}

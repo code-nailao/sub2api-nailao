@@ -68,11 +68,36 @@ ORDER BY recorded_at, event_id;
 | `pricing_at`、`pricing_source` | 记录本地采用的请求时刻（`request`）或缺失时的记录时刻（`record`）。固定拒绝费使用原预留创建时间（`reservation`），持久图片使用原报价记录时间（`quote`）。`usage_created_at` 来自原用量，表列 `recorded_at` 是证据写入时间。均不能代替上游实扣时间。 |
 | `kind` | `usage` 为普通用量，`aggregate` 为多轮合并，`rejection` 为已确认固定拒绝费，`image` 为持久图片最终结算。`journal` 从已校验的团队或工具回执提取本地计量，不推断缺失的定价时刻与上游请求号。 |
 | `account_id`、`parent_account_id`、`group_id`、`channel_id` | 仅保留当时可用的内部路由编号。只按已确认的身份范围定位上游凭证。 |
-| `upstream_request_id` | 普通 HTTP 只取账号指定、在允许名单内的单值请求标识头，长连接及合并计量不取。拒绝费取原拒绝凭证的请求标识，持久图片取任务标识。过长或格式异常则省略，不截断匹配。标识冲突或来源不明时保留待核。 |
+| `upstream_request_id` | 普通 HTTP 只取账号指定、在允许名单内的单值请求标识头，支持 `X-Oneapi-Request-Id`。头名忽略大小写。重复字段、回显已知账号密钥或令牌的值均省略。未配置或指定头缺失时不尝试其他头。长连接及合并计量不取。拒绝费取原拒绝凭证的请求标识，持久图片取任务标识。过长或格式异常则省略，不截断匹配。标识冲突或来源不明时保留待核。 |
 | `sent_model`、`response_model`、`billing_mode`、`service_tier`、`observed_tier`、`fixed_tier` | 分开发出模型、响应声明、本地计费方式与各类档位。普通用量的 Token 桶按网关口径拆分，通用网关在本地缓存改写前取值。图片和缓存细分桶不能重复累加。 |
 | `total_cost`、`actual_cost`、`rate_multiplier`、分项费用 | 原用量的本地计价快照，含可用的长上下文和免费档位标记。分项可能不含附加费用，不能按分项或单一倍率重建账本。余额与配额仍以原结算为准。 |
 | `account_rate_multiplier`、`account_rate_source`、`account_stats_cost`、`fixed_upstream_cost` | 账号倍率来自默认值（`default`）或账号设置（`account`，可能由同步写回）。统计成本和拒绝费预留中的固定成本只表示本地口径。显式零保留，未知来源留空。 |
 | `probe_rate_at_pricing` | 单次 Token 用量可复用已启用探测的有效快照，按本地定价时刻沿用调度器的峰谷规则。过期、尚未收到、无适用快照时省略。此值只供参考，不参与扣费。上游实扣、版本和生效区间需要独立凭证。 |
+| `stream_usage` | 单次 HTTP 流的计量阶段和结束信号。缺少整个对象表示未知。字段说明见下节。 |
+
+### 流式计量完整性
+
+普通 HTTP 文本流在已有 `kind=usage` 的计价依据中可选保存 `stream_usage`。不增加迁移或单独写入。新增标记只包含布尔值和固定分类，不保存帧、正文、原始结束原因或错误信息。分类不合法或新增字段使凭证超过 4 KiB 时，先去掉流式字段，再按原规则保存其余依据。没有结算凭证的失败不新增凭证。历史数据、非流式请求、长连接、多轮合并、恢复回执和未接入的路径省略该对象。不得根据 Token 数、HTTP 200 或下游看到的结束帧推断完整性。
+
+| 字段 | 含义 |
+| --- | --- |
+| `protocol` | 实际读取的上游协议，取 `responses`、`messages` 或 `chat`。普通流、透传及已接入的协议转换都从原解析入口采集，转换时网关自行补发的结束帧不算上游终态。 |
+| `initial_usage` | Responses 的创建或排队事件、Messages 的 `message_start`，或 Chat 首次在非末尾块中报告了可用计量。 |
+| `cumulative_usage` | Responses 的其他非终态事件报告了计量，Messages 的 `message_delta` 报告了累计输出，或 Chat 再次在非末尾块中报告了计量。初始值和累计值不可相加。 |
+| `terminal_usage` | Responses 终态携带可用计量，或 Chat 在独立用量块或结束时报告计量。仅有空对象、无用量或全零占位不算有效报告。Messages 的累计输出看上一项。 |
+| `terminal_event` | 按协议归类的固定终态标记，如 `response.completed`、`response.incomplete`、`response.failed`、`message_stop`、`finish_reason` 或 `[DONE]`。兼容转换接受带停止原因的 `message_delta`。缺失表示未确认终态。 |
+| `end_reason` | 固定分类。正常完成为 `completed`，仅结束信号为 `done`，其他情况包括 `incomplete`、`failed`、`canceled`、`eof`、`read_error`、`timeout` 和 `limit`。不保存原始原因、错误或流内容。 |
+| `downstream_aborted` | 网关观察到下游写入失败或请求取消。网关仍可能读完上游并拿到终态用量，需与上游标记分开核对。 |
+
+观察只使用上游已经读到的内容。逐行解析时，正向计量信号和完成标记等到分隔事件的空行才确认。只看到事件名、未闭合 JSON、同一帧内无法独立确认的多条数据行或 EOF 前的半帧，都不能确认成功。已组装多行事件的转换入口沿用原解析器，EOF 兜底转发的尾帧不作为完成依据。下游断开后，普通 Responses 路径可以识别已在读取缓冲区内的分隔空行，不为取证额外读取或等待上游。
+
+- Responses 同时核对 SSE 事件名、JSON 事件类型、外层与内层状态、错误和未完成详情。即使外层是 `response.completed` 或 `response.done`，显式失败、非空错误、未完成或取消也按对应的非成功类别记录。`terminal_usage` 只表示终态携带计量，失败帧同样可能有计量。
+- Messages 的 `message_stop` 需要完整、匹配的数据及帧尾空行。只有 `event:` 行、错误数据或事件名与数据冲突时，不提升为完成。兼容转换已读到的完整 `message_delta` 停止信号仍可单独保留。
+- Chat 流的显式错误优先于后续 `finish_reason` 和 `[DONE]`。仅读到结束哨兵只能说明有结束信号。各协议发生冲突时，观察逻辑保留已有的负面结论，不改写上游事件、转发结果、原计费计数或重试决定。
+
+同一条 Responses `data:` 行粘连多个 JSON 文档时，网关仍按原规则拆分并转发，原计费照常使用解析出的用量。拆分生成的事件和空行不确认上游计量阶段或成功终态。此前已核实的计量标记保留，遇到真实空行后可独立确认下一帧。客户端工具转换器会自行重建事件分隔，无法从其输出核实原始边界，因此不据此确认上游成功或末尾计量。
+
+例如，Messages 只有初始计量就断流，和收到累计输出后正常结束的短回答，可能有完全相同的输出 Token 数。Responses 收到成功终态也可能只保留此前的计量。各标记只用于核对，不改变原计量、价格、扣费、重试或恢复规则。
 
 在隔离环境运行 `TestSourcesUsageEvidence` 前缀的单元与 PostgreSQL 集成测试。核验缓存改写、时间归属、倍率来源、字段过滤、旧回执与票据、请求重试、并发与批量、冷归档、事务回滚、写入失败隔离、固定拒绝费及图片冻结与结算的区别。
 

@@ -1072,7 +1072,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	requestID := usageLog.RequestID
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
-		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false),
+		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false).withStreamUsage(usageLog, result.streamUsage),
 		Cost:                       cost,
 		User:                       user,
 		APIKey:                     apiKey,

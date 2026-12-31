@@ -740,6 +740,8 @@ type AudioUsage struct {
 }
 
 type ForwardResult struct {
+	streamUsage *StreamUsageEvidence
+
 	// Explicit Key cache TTL actually applied to the accepted upstream body.
 	anthropicCacheTTLTarget string
 	// FixedUpstreamRequestTier is the trusted tier selected by the API Key.

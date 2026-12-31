@@ -58,6 +58,8 @@ type openAISSEJSONDocumentScanner struct {
 	current  string
 	buffered []string
 	inEvent  bool
+	// Physical splitting is separate from a rejected diagnostic alias.
+	repaired atomic.Bool
 	// A reader running ahead on another goroutine can detect ambiguous
 	// framing or synthesize blank lines when repairing concatenated data.
 	unsafeAliasBoundary atomic.Bool
@@ -148,6 +150,7 @@ func (s *openAISSEJSONDocumentScanner) Scan() bool {
 		return true
 	}
 
+	s.repaired.Store(true)
 	s.unsafeAliasBoundary.Store(true)
 	expanded := make([]string, 0, len(documents)*3)
 	for i, document := range documents {
