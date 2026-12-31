@@ -2577,10 +2577,11 @@
     {
       "path": "backend/internal/repository/usage_log_repo.go",
       "features": [
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "usage_lookup_read_performance"
       ],
-      "sha256": "dd3bbf0dc6b052d38da72e04bff49d85a01f025083fd861534aa2d654abcae71",
-      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance."
+      "sha256": "ba308a2439ccbfa4f2abb3f5ff25aca1322a2c8381c9ebab0ad398b9a689feba",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
@@ -19887,6 +19888,30 @@
       "reason": "Validates personal and shared request selectors using the existing safe identifier grammar and a bounded calendar window. Rejects invalid lookup scope parameters, gates alias resolution by permissions and classifies bounded lookup errors without exposing internal details. Bound optional enrichment and seal only the authorized ordered candidate set for exports. Restrict typed message lookup to authorized exact filters and bind export revisions to the reported search coverage."
     },
     {
+      "path": "backend/internal/repository/sources_usage_probe.go",
+      "features": [
+        "usage_lookup_read_performance"
+      ],
+      "sha256": "af008304fc1c5dbb0f05b5f1648065be4332f7ccb6e80bd209c31f62c9cef107",
+      "reason": "Reuses three fixed newest-first admin probe statements per repository, excluding scoped filters, restricted access, transactions and alternate executors. Never retains lookup values or results."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_probe_pg_test.go",
+      "features": [
+        "usage_lookup_read_performance"
+      ],
+      "sha256": "901645a65953d6b53ff706d5339f4a5ba2fad9ecdd8aad49a4e1a4d9e60cc592",
+      "reason": "Compares prepared and direct lookup results on synthetic PostgreSQL data, including scope, sorting, paging, freshness, connection replacement and concurrent first reads. Checks automatic generic plans and buffer reads for misses."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_probe_test.go",
+      "features": [
+        "usage_lookup_read_performance"
+      ],
+      "sha256": "7084c7a1ee7f335fae3ec13002d5b220dcd874e62363c99f061bb1a1f77703e5",
+      "reason": "Checks per-call parameter binding, pool shutdown, cancellation during initial preparation, single execution on errors and bypasses for alternate executors, transactions and restricted administrators."
+    },
+    {
       "path": "backend/internal/repository/sources_usage_request_filter.go",
       "features": [
         "usage_request_filter",
@@ -19894,8 +19919,8 @@
         "usage_lookup_read_performance",
         "usage_message_digest"
       ],
-      "sha256": "e964c6b5ad4e7a08a2c841b878ec6847ede6ad328000c9d73196fb0efd9772c9",
-      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row. Skip the probe if the requested page cannot hold the small batch. Combine exact digest, billing and authorized upstream predicates, project only a verification flag and guard legacy aliases against a final usage decision."
+      "sha256": "655200fe111de2cc46eb488be008ccdc20d67b4ba47fa57ad6bd431928c4afb5",
+      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row. Skip the probe if the requested page cannot hold the small batch. Combine exact digest, billing and authorized upstream predicates, project only a verification flag and guard legacy aliases against a final usage decision. Shares the first-page probe SQL with the statement allowlist and keeps the original scan, overflow and revision paths."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index.go",
