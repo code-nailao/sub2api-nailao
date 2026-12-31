@@ -461,6 +461,12 @@ class Ops:
                         mutate=False, check=False, timeout=timeout)
         return proc.returncode == 0 and name not in proc.stdout.splitlines()
 
+    def container_id_present(self, container_id: str, *, timeout: float = DOCKER_STATUS_TIMEOUT_SECONDS) -> bool | None:
+        """A successful all-container listing establishes exact ID presence or absence."""
+        proc = self.run(["docker", "container", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"],
+                        mutate=False, check=False, timeout=timeout)
+        return container_id in proc.stdout.splitlines() if proc.returncode == 0 else None
+
     # http ---------------------------------------------------------------------
     def http_json(self, url: str, token: str | None = None, method: str = "GET",
                   body: dict[str, Any] | None = None, timeout: float = 5) -> tuple[int, Any]:
@@ -3784,18 +3790,22 @@ class Deployer:
                         endpoint = self._resumed_serving[role] if self._resumed_serving is not None else name
                         result = self.ops.run(["docker", "rm", "-f", endpoint], mutate=True, check=False,
                                               timeout=self.recovery_timeout(deadline, 600))
-                        if deadline is not None and result.returncode:
+                        if result.returncode:
                             timeout = self.recovery_timeout(deadline, DOCKER_STATUS_TIMEOUT_SECONDS)
-                            if not self.ops.container_missing(name, timeout=timeout):
+                            if self._resumed_serving is not None:
+                                if self.ops.container_id_present(endpoint, timeout=timeout) is not False:
+                                    raise DeployError(f"could not confirm removal of resumed {role}")
+                            elif deadline is not None and not self.ops.container_missing(name, timeout=timeout):
                                 raise DeployError(f"could not remove {name} (exit {result.returncode})")
                 except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as cleanup_err:
-                    if deadline is None and not isinstance(cleanup_err, CommandTimedOut):
+                    if (self._resumed_serving is None and deadline is None
+                            and not isinstance(cleanup_err, CommandTimedOut)):
                         raise
                     failure = FallbackFailed(f"{err}. Incomplete serving cleanup: {cleanup_err}. "
                                              "Check the target slot before clearing in_progress.")
                     self._record_unrestored(state, failure)
                     self.log(f"FAILED: {failure}")
-                    return
+                    return failure if self._resumed_serving is not None else None
             if kept:
                 failure = FallbackFailed(
                     f"{err}. The loaded route still names {', '.join(kept)}, so those containers were kept; "

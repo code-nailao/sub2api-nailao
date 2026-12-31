@@ -1,6 +1,7 @@
 """Exercise Main preparation recovery using a persistent state file and synthetic Docker."""
 
 import copy
+import subprocess
 import unittest
 from unittest import mock
 
@@ -245,6 +246,44 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.assertFalse(any(cmd[:2] == ["docker", "rm"] and cmd[-1] in (name, replacement["Id"])
                              for cmd in self.ops.mutations))
         self.assertEqual("failed", self.state()["in_progress"]["phase"])
+
+    def fail_after_resumed_serving_started(self, *, removed):
+        self.interrupt("export assets", ["docker", "rm"], "cleanup")
+        name = self.cfg.slot_view("a")["containers"]["serving"]
+        run = self.ops.run
+        failed_cleanup = []
+
+        def fail_readiness(*args, **kwargs):
+            raise deploy.DeployError("fixture readiness failure")
+
+        def failed_remove(args, **kwargs):
+            info = self.ops.containers.get(name)
+            if info and args == ["docker", "rm", "-f", info["Id"]]:
+                failed_cleanup.append(info["Id"])
+                if removed:
+                    run(args, **kwargs)
+                return subprocess.CompletedProcess(args, 1, "", "")
+            return run(args, **kwargs)
+
+        with (mock.patch.object(deploy.Deployer, "wait_ready", new=fail_readiness),
+              mock.patch.object(self.ops, "run", side_effect=failed_remove)):
+            result, error = self.cli("resume")
+        self.assertEqual(1, result)
+        self.assertIn("fixture readiness failure", error)
+        self.assertEqual(1, len(failed_cleanup))
+        self.assertEqual(test_deploy.LEGACY, self.state()["current"])
+        return name, error
+
+    def test_failed_resumed_serving_removal_preserves_failure_record(self):
+        name, error = self.fail_after_resumed_serving_started(removed=False)
+        self.assertIn("could not confirm removal of resumed serving", error)
+        self.assertTrue(self.ops.containers[name]["State"]["Running"])
+        self.assertEqual("failed", self.state()["in_progress"]["phase"])
+
+    def test_resumed_cleanup_accepts_lost_reply_only_after_exact_id_is_absent(self):
+        name, _ = self.fail_after_resumed_serving_started(removed=True)
+        self.assertNotIn(name, self.ops.containers)
+        self.assertIsNone(self.state()["in_progress"])
 
     def startup_check_is_refreshed_after_interruption(self, command, stage):
         self.interrupt("check background", command, stage)

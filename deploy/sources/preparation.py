@@ -144,11 +144,10 @@ class Preparation:
             container_id = operation.get("container_id")
             if missing and container_id:
                 # Names may disappear without deleting their recorded ID.
-                listed = self.ops.run(["docker", "container", "ls", "--all", "--no-trunc", "--format", "{{.ID}}"],
-                                      mutate=False, check=False, timeout=TIMEOUT)
-                if listed.returncode:
+                present = self.ops.container_id_present(container_id, timeout=TIMEOUT)
+                if present is None:
                     return None, False
-                if container_id in listed.stdout.splitlines():
+                if present:
                     raise deploy.DeployError("one-off name changed while its exact container ID still exists")
             return None, missing
         config = info.get("Config") or {}
