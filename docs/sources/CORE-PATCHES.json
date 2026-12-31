@@ -2117,8 +2117,8 @@
         "team_funds_recovery",
         "usage_pricing_evidence"
       ],
-      "sha256": "cb154ca0dc9cb86e0bee53b2cf9081a458e45d833abecaf6faf4362bf8d2dbb8",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks. Pages checkpoints and expired placeholders separately by database eligibility time and the full journal key. Under the existing settlement lock only an expired original placeholder with both payloads absent can close without a bill. Filters deferred revisions before paging, checks review holds at settlement, classifies evidence failures and clears tracked metadata with a successful transaction. Recheck holds before committing financial effects and retire stale deferrals only for validated terminal rows."
+      "sha256": "a3dc89d9f7b3b071af8fc2bb561f9d629519d6a3233631969e05397de5f27bee",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Associates confirmed tool usage with the personal admission in the same accounting transaction. Binds confirmed zero-charge tool receipts to the exact personal dispatch in the private journal, including retry after rollback. Persists private dispatch ownership and a consistency digest for confirmed final usage. Recovery and synchronous settlement use the same evidence, including paid and token-only requests. Projects the saved usage at journal settlement without changing the command format or recovery checks. Pages checkpoints and expired placeholders separately by database eligibility time and the full journal key. Under the existing settlement lock only an expired original placeholder with both payloads absent can close without a bill. Filters deferred revisions before paging, checks review holds at settlement, classifies evidence failures and clears tracked metadata with a successful transaction. Recheck holds before committing financial effects and retire stale deferrals only for validated terminal rows. Checks each ordered recovery candidate against review decisions before applying the page limit. Uses statement-local event key bounds and keeps the existing revision, hold, retry and recheck predicates."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_integration_test.go",
@@ -2146,13 +2146,22 @@
       "reason": "Checks the exact embedded journal migration filename, concurrent index creation and the migration retry path for invalid and valid indexes."
     },
     {
+      "path": "backend/internal/repository/deepseek_tools_recovery_plan_integration_test.go",
+      "features": [
+        "deepseek_usage_recovery",
+        "deepseek_usage_review"
+      ],
+      "sha256": "0e7feb43efac57fb43bb13b2ba3f9f1fec596fddab768290113b7e6fce629ef0",
+      "reason": "Exercises both ordered recovery queues after ANALYZE with sparse and dense review decisions under default planner settings. Checks ordered results, exact range consumption, primary-key review lookups and the absence of extra sorts on initial and continuation pages."
+    },
+    {
       "path": "backend/internal/repository/deepseek_tools_recovery_queue_integration_test.go",
       "features": [
         "deepseek_usage_recovery",
         "deepseek_usage_review"
       ],
-      "sha256": "3b1826856717e18232e846635f9b91c101ad3c351cf56984e773eb1c2e89777f",
-      "reason": "Exercises PostgreSQL queue separation during sustained arrivals, stable paging and index eligibility, missing payloads, interrupted row locks and idempotent competing settlements. Verifies a separate primary-key lookup for review state while preserving the ordered journal range scan."
+      "sha256": "a2916e29abc8c03960f653df0856e2b4b655b37d19b509e7e5f262825b27f27f",
+      "reason": "Exercises PostgreSQL queue separation during sustained arrivals, stable paging and index eligibility, missing payloads, interrupted row locks and idempotent competing settlements. Verifies a separate primary-key lookup for review state while preserving the ordered journal range scan. Supplies a rollback-only candidate suffix and fresh statistics for the existing index assertions after mixed fixture writes."
     },
     {
       "path": "backend/internal/repository/deepseek_tools_recovery_review.go",
