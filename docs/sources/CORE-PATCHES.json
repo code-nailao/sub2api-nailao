@@ -3426,10 +3426,11 @@
         "backup_bounded_disk",
         "backup_connection_credentials",
         "backup_execution_deadline",
+        "backup_export_pressure",
         "scheduled_backup_handoff"
       ],
-      "sha256": "c7e8430f1983a7f5eb14b4e758621e648f7df04080f583f9c09c457dd00d1c3b",
-      "reason": "Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Builds the full backup gzip once and uploads each part as an offset range of that file instead of writing separate temporary part files, so a backup needs only one copy of disk space. Lets admitted scheduled backup creation keep its own deadline during shutdown, while retention cleanup remains cancellable under the original shutdown grace period. Reuses a saved S3 secret for connection tests when the endpoint and access key match. An explicit endpoint can be tried with a different signing region. An implicit endpoint still requires a matching region. A bucket change is allowed when both configurations use path-style addressing. The addressing mode can change. An optional trailing slash matches at the root or in path-style addressing. A non-empty virtual-hosted path must match verbatim."
+      "sha256": "09d604c5ba63705b92106565a6b0d3a1c043ae50f715a14bb0a7e06db4c145dc",
+      "reason": "Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Builds the full backup gzip once and uploads each part as an offset range of that file instead of writing separate temporary part files, so a backup needs only one copy of disk space. Lets admitted scheduled backup creation keep its own deadline during shutdown, while retention cleanup remains cancellable under the original shutdown grace period. Reuses a saved S3 secret for connection tests when the endpoint and access key match. An explicit endpoint can be tried with a different signing region. An implicit endpoint still requires a matching region. A bucket change is allowed when both configurations use path-style addressing. The addressing mode can change. An optional trailing slash matches at the root or in path-style addressing. A non-empty virtual-hosted path must match verbatim. Records export and upload timings separately, cancels the export command on local archive failure and saves the failed backup record with a fresh bounded context."
     },
     {
       "path": "backend/internal/service/backup_service_test.go",
@@ -23493,6 +23494,38 @@
       "reason": "Exercise concurrent first preparation for both label queries, release of losing statements, cancellation and retry, and closure with the underlying connection pool.",
       "features": [
         "usage_list_summary"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper.go",
+      "sha256": "4e0de01a170b91efe464f246f358e551ad747021e1f7c0225c5185dc8f063461",
+      "reason": "Tags the current pg_dump session for read-only pressure sampling and stops sampling when the reader closes. Includes the task cancellation cause with pg_dump failure.",
+      "features": [
+        "backup_export_pressure"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_backup_dump_pressure.go",
+      "sha256": "d2e2abfc86c5cd37bbe2e75f594fbd86d234d548ccc769cd47d6067d04b388f0",
+      "reason": "Reads only aggregate snapshot age and lock wait state for the current dump and visible peer sessions. Bounds sampling independently of the migration lock and emits one warning per condition during export.",
+      "features": [
+        "backup_export_pressure"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_backup_dump_pressure_pg_test.go",
+      "sha256": "79a4c7f345e4601054661f0f8f45a5c25ecc1562af094879d46297afa50d8cbc",
+      "reason": "Exercises the warnings with a socket-only PostgreSQL cluster and a non-superuser, verifies that cancellation leaves concurrent writers intact and releases the migration lock, and restores a new dump.",
+      "features": [
+        "backup_export_pressure"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_backup_export_cancel_test.go",
+      "sha256": "d5481b7356a168819a5435838e89224aaf5d604c846338351c2904d7d32b4940",
+      "reason": "Checks scheduled and manual cancellation after partial export, including failed records, temporary archive cleanup and continued restore from the previous successful backup.",
+      "features": [
+        "backup_export_pressure"
       ]
     }
   ],

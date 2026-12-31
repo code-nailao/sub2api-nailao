@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"sort"
@@ -721,10 +722,7 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 
 	archivePath, sizeBytes, err := s.createCompressedBackupFile(ctx)
 	if err != nil {
-		record.Status = "failed"
-		record.ErrorMsg = err.Error()
-		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
+		s.recordBackupFailure(ctx, record, err)
 		return record, err
 	}
 	defer func() { _ = cleanupBackupFiles(archivePath) }()
@@ -733,10 +731,7 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		return nil, fmt.Errorf("save initial record: %w", err)
 	}
 	if err := s.uploadBackupArchive(ctx, record, objectStore, s3Cfg, archivePath); err != nil {
-		record.Status = "failed"
-		record.ErrorMsg = err.Error()
-		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
+		s.recordBackupFailure(ctx, record, err)
 		return record, err
 	}
 
@@ -851,11 +846,7 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 	_ = s.saveRecord(ctx, record)
 	archivePath, sizeBytes, err := s.createCompressedBackupFile(ctx)
 	if err != nil {
-		record.Status = "failed"
-		record.ErrorMsg = err.Error()
-		record.Progress = ""
-		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(context.Background(), record)
+		s.recordBackupFailure(context.Background(), record, err)
 		return
 	}
 	defer func() { _ = cleanupBackupFiles(archivePath) }()
@@ -865,11 +856,7 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 	record.Progress = "uploading"
 	_ = s.saveRecord(ctx, record)
 	if err := s.uploadBackupArchive(ctx, record, objectStore, s3Cfg, archivePath); err != nil {
-		record.Status = "failed"
-		record.ErrorMsg = err.Error()
-		record.Progress = ""
-		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(context.Background(), record)
+		s.recordBackupFailure(context.Background(), record, err)
 		return
 	}
 
@@ -882,13 +869,45 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 	}
 }
 
-func (s *BackupService) createCompressedBackupFile(ctx context.Context) (string, int64, error) {
-	dumpReader, err := s.dumper.Dump(ctx)
+func (s *BackupService) recordBackupFailure(ctx context.Context, record *BackupRecord, failure error) {
+	record.Status = "failed"
+	record.ErrorMsg = failure.Error()
+	record.Progress = ""
+	record.FinishedAt = time.Now().Format(time.RFC3339)
+	if ctx.Err() == nil {
+		if err := s.saveRecord(ctx, record); err == nil {
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		// A deadline or cancellation of the backup must not suppress its record.
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.saveRecord(writeCtx, record); err == nil {
+			return
+		}
+	}
+	slog.Warn("backup_failure_record_not_saved")
+}
+
+func logBackupPhase(phase string, start time.Time, err error) {
+	slog.Info("backup_phase_finished", "phase", phase, "duration_ms", time.Since(start).Milliseconds(), "success", err == nil)
+}
+
+func (s *BackupService) createCompressedBackupFile(ctx context.Context) (_ string, _ int64, err error) {
+	started := time.Now()
+	defer func() { logBackupPhase("export", started, err) }()
+
+	// Close the dump with its own cancellation scope if local archive writes fail.
+	dumpCtx, cancelDump := context.WithCancel(ctx)
+	defer cancelDump()
+	dumpReader, err := s.dumper.Dump(dumpCtx)
 	if err != nil {
 		return "", 0, fmt.Errorf("pg_dump: %w", err)
 	}
 	archive, err := os.CreateTemp("", "sub2api-backup-*.sql.gz")
 	if err != nil {
+		cancelDump()
 		_ = dumpReader.Close()
 		return "", 0, fmt.Errorf("create backup archive: %w", err)
 	}
@@ -899,11 +918,17 @@ func (s *BackupService) createCompressedBackupFile(ctx context.Context) (string,
 	if closeErr := gzWriter.Close(); copyErr == nil && closeErr != nil {
 		copyErr = closeErr
 	}
+	if copyErr != nil {
+		cancelDump()
+	}
 	if closeErr := dumpReader.Close(); copyErr == nil && closeErr != nil {
 		copyErr = closeErr
 	}
 	if closeErr := archive.Close(); copyErr == nil && closeErr != nil {
 		copyErr = closeErr
+	}
+	if copyErr == nil {
+		copyErr = ctx.Err()
 	}
 	if copyErr != nil {
 		_ = cleanupBackupFiles(archivePath)
@@ -918,7 +943,10 @@ func (s *BackupService) createCompressedBackupFile(ctx context.Context) (string,
 	return archivePath, info.Size(), nil
 }
 
-func (s *BackupService) uploadBackupArchive(ctx context.Context, record *BackupRecord, objectStore BackupObjectStore, cfg *BackupS3Config, archivePath string) error {
+func (s *BackupService) uploadBackupArchive(ctx context.Context, record *BackupRecord, objectStore BackupObjectStore, cfg *BackupS3Config, archivePath string) (err error) {
+	started := time.Now()
+	defer func() { logBackupPhase("upload", started, err) }()
+
 	info, err := os.Stat(archivePath)
 	if err != nil {
 		return fmt.Errorf("stat backup archive: %w", err)
