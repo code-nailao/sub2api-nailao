@@ -98,6 +98,7 @@ type ProbePlan struct {
 }
 
 type ProbeRun struct {
+	Usage        *ProbeUsage   `json:"usage,omitempty"`
 	ID           int64         `json:"id"`
 	AccountID    int64         `json:"account_id"`
 	BankID       int64         `json:"bank_id"`

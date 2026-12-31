@@ -59,6 +59,11 @@ const zh = {
   status: { running: '进行中', passed: '通过', incorrect: '答案不符', error: '请求失败', unknown: '结果未知' },
   manual: '手动', scheduled: '定时', draw: '抽题序号 #{n}', ttft: '首字延迟（TTFT）', duration: '总耗时',
   requestedModel: '请求模型', actualModel: '实际模型', format: '请求格式', output: '实际回答', noOutput: '无可见输出',
+  usage: {
+    hint: '上游报告的 Token 用量，输入已包含读缓存。',
+    input_tokens: '输入 Token', output_tokens: '输出', total_tokens: '总计',
+    cache_read_tokens: '读缓存', cache_write_tokens: '写缓存'
+  },
   newBank: '新建题库', copyBank: '复制为新版本', saveBank: '保存题库', deleteBank: '删除题库',
   selectBank: '使用此题库', newDraft: '新题库草稿', deleteBankTitle: '删除题库？',
   discardBank: '仅放弃当前题库的草稿，其他更改会保留。', draftOnly: '仅草稿',
@@ -138,6 +143,11 @@ const en: typeof zh = {
   status: { running: 'Running', passed: 'Passed', incorrect: 'Mismatch', error: 'Request failed', unknown: 'Unknown' },
   manual: 'Manual', scheduled: 'Scheduled', draw: 'Draw #{n}', ttft: 'First visible token (TTFT)', duration: 'Duration',
   requestedModel: 'Requested model', actualModel: 'Actual model', format: 'Request format', output: 'Actual answer', noOutput: 'No visible output',
+  usage: {
+    hint: 'Upstream token usage. Input includes cache reads.',
+    input_tokens: 'Input tokens', output_tokens: 'Output', total_tokens: 'Total',
+    cache_read_tokens: 'Cache read', cache_write_tokens: 'Cache write'
+  },
   newBank: 'New bank', copyBank: 'Copy as new version', saveBank: 'Save bank', deleteBank: 'Delete bank',
   selectBank: 'Use this bank', newDraft: 'New bank draft', deleteBankTitle: 'Delete bank?',
   discardBank: 'Only the current bank draft will be discarded. Other changes will be kept.', draftOnly: 'Draft only',

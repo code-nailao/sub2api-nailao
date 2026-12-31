@@ -18,7 +18,13 @@ COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id]),isolated_at`
 
 const probeRunColumns = `id,account_id,bank_id,model,actual_model,format,status,source,started_at,
 first_token_ms,duration_ms,error_code,bank_name,bank_version,bank_revision,category,question,output,reviewed_at,guard_action,
-COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id])`
+COALESCE(NULLIF(bank_ids,'{}'), ARRAY[bank_id]),
+(SELECT json_build_object('input_tokens',m.input_tokens,'output_tokens',m.output_tokens,
+    'total_tokens',m.total_tokens,'cache_read_tokens',m.cache_read_tokens,
+    'cache_write_tokens',m.cache_write_tokens)
+ FROM sources_account_probe_usage m
+ WHERE m.run_id=sources_account_probe_runs.id AND m.account_id=sources_account_probe_runs.account_id
+   AND m.started_at=sources_account_probe_runs.started_at)`
 
 type probeReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -44,15 +50,21 @@ func readProbePlan(ctx context.Context, r probeReader, id int64, lock bool) (*Pr
 
 func scanProbeRun(row interface{ Scan(...any) error }) (*ProbeRun, error) {
 	var r ProbeRun
-	var raw []byte
+	var raw, metering []byte
 	err := row.Scan(&r.ID, &r.AccountID, &r.BankID, &r.Model, &r.ActualModel, &r.Format, &r.Status, &r.Source, &r.StartedAt,
 		&r.FirstTokenMS, &r.DurationMS, &r.ErrorCode, &r.BankName, &r.BankVersion, &r.BankRevision, &r.Category, &raw,
-		&r.Output, &r.ReviewedAt, &r.GuardAction, pq.Array(&r.BankIDs))
+		&r.Output, &r.ReviewedAt, &r.GuardAction, pq.Array(&r.BankIDs), &metering)
 	if err != nil {
 		return nil, err
 	}
 	if err = json.Unmarshal(raw, &r.Question); err != nil {
 		return nil, err
+	}
+	if len(metering) > 0 {
+		var usage ProbeUsage
+		if json.Unmarshal(metering, &usage) == nil && usage.valid() {
+			r.Usage = &usage
+		}
 	}
 	r.DrawNo = r.ID
 	return &r, nil

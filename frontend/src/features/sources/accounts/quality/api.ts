@@ -64,6 +64,14 @@ export interface ProbeRun {
   category: string
   question: ProbeQuestion
   output: string
+  usage?: {
+    // The upstream input count already includes cache reads.
+    input_tokens: number
+    output_tokens: number
+    total_tokens: number
+    cache_read_tokens?: number
+    cache_write_tokens?: number
+  }
 }
 
 export interface ProbeDefaults {
