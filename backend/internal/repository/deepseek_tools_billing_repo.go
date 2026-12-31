@@ -310,6 +310,11 @@ func deepSeekUsageRecoveryPageSQL(q service.DeepSeekUsageRecoveryQuery) (string,
 	}
 	// PostgreSQL LEAST ignores NULL, so the first page sets the cutoff and
 	// no continuation can include a deadline beyond the database clock.
+	//
+	// Keep review eligibility local to each candidate so the ordered scan
+	// can stop at a full page instead of sorting a bulk anti-join. Compute
+	// the digest once. The two key bounds share the statement snapshot:
+	// an empty table or an out-of-range key cannot have a matching hold.
 	query := `SELECT request_id, api_key_id, revision, due_at, LEAST($3::timestamptz, NOW())
 		FROM (
 			SELECT request_id, api_key_id, revision,
@@ -318,10 +323,19 @@ func deepSeekUsageRecoveryPageSQL(q service.DeepSeekUsageRecoveryQuery) (string,
 					THEN 'placeholder' ELSE 'checkpoint' END AS kind
 			FROM deepseek_usage_journal WHERE state <> 'settled'
 		) AS j
-		WHERE kind=$1 AND due_at <= LEAST($3::timestamptz, NOW())
-		AND NOT EXISTS (SELECT 1 FROM sources_deepseek_usage_review r
-			WHERE r.event_id=` + deepSeekReviewEvent + ` AND r.revision=j.revision
-			  AND NOT r.recheck_requested AND (r.retry_at IS NULL OR r.retry_at>NOW()))`
+		CROSS JOIN LATERAL (SELECT ` + deepSeekReviewEvent + ` AS id LIMIT 1) AS event
+		CROSS JOIN LATERAL (
+			SELECT 1 WHERE CASE WHEN event.id BETWEEN
+				(SELECT event_id FROM sources_deepseek_usage_review ORDER BY event_id LIMIT 1)
+				AND (SELECT event_id FROM sources_deepseek_usage_review ORDER BY event_id DESC LIMIT 1)
+			THEN NOT EXISTS (
+				SELECT 1 FROM sources_deepseek_usage_review r
+				WHERE r.event_id=event.id AND r.revision=j.revision
+				  AND NOT r.recheck_requested AND (r.retry_at IS NULL OR r.retry_at>NOW())
+			) ELSE TRUE END
+			LIMIT 1
+		) AS eligible
+		WHERE kind=$1 AND due_at <= LEAST($3::timestamptz, NOW())`
 	args := []any{kind, q.Limit, nil}
 	if after := q.After; after != nil {
 		query += ` AND (due_at, request_id, api_key_id) > ($4, $5, $6)`

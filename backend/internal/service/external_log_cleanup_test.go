@@ -96,3 +96,49 @@ func TestExternalLogCleanupOpsExecutesOnlyUnmanagedTargets(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestManualSystemLogCleanupRequiresExplicitNativeOwner(t *testing.T) {
+	ctx := context.Background()
+	filter := &OpsSystemLogCleanupFilter{RequestID: "fixture"}
+	var deletes, audits int
+	var repositoryErr error
+	repo := &opsRepoMock{
+		DeleteSystemLogsFn: func(context.Context, *OpsSystemLogCleanupFilter) (int64, error) {
+			deletes++
+			return 0, repositoryErr
+		},
+		InsertSystemLogCleanupAuditFn: func(context.Context, *OpsSystemLogCleanupAudit) error { audits++; return nil },
+	}
+	settings := newRuntimeSettingRepoStub()
+	svc := &OpsService{opsRepo: repo}
+	_, err := svc.CleanupSystemLogs(ctx, filter, 1)
+	require.ErrorIs(t, err, ErrCleanupOwnershipUnavailable)
+	svc.settingRepo = settings
+	for _, v := range []string{"true", "unknown", "", "TRUE"} {
+		settings.values[SettingKeyExternalLogCleanupEnabled] = v
+		_, err = svc.CleanupSystemLogs(ctx, filter, 1)
+		if v == "true" {
+			require.ErrorIs(t, err, ErrExternalLogCleanupManaged)
+		} else {
+			require.ErrorIs(t, err, ErrCleanupOwnershipUnavailable)
+		}
+	}
+	settings.getValueFn = func(string) (string, error) { return "false", errors.New("offline") }
+	_, err = svc.CleanupSystemLogs(ctx, filter, 1)
+	require.ErrorIs(t, err, ErrCleanupOwnershipUnavailable)
+	require.Zero(t, deletes)
+	require.Zero(t, audits)
+	settings.getValueFn = nil
+	settings.values[SettingKeyExternalLogCleanupEnabled] = "false"
+	for _, repoErr := range []error{ErrExternalLogCleanupManaged, ErrCleanupOwnershipUnavailable} {
+		repositoryErr = repoErr
+		_, err = svc.CleanupSystemLogs(ctx, filter, 1)
+		require.ErrorIs(t, err, repoErr)
+	}
+	require.Zero(t, audits)
+	repositoryErr = nil
+	_, err = svc.CleanupSystemLogs(ctx, filter, 1)
+	require.NoError(t, err)
+	require.Equal(t, 3, deletes)
+	require.Equal(t, 1, audits)
+}

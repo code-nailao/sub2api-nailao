@@ -22,6 +22,8 @@ type probeTextStream struct {
 	started     time.Time
 	chat        bool
 	stopped     bool
+	usage       *ProbeUsage
+	usageSeen   bool
 	id          string
 	first       *int64
 	text        strings.Builder
@@ -181,7 +183,18 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 		if !s.acceptID(v.Get("id")) {
 			return false, s.invalid("response_id_conflict")
 		}
-		return false, s.consumeChat(v)
+		code := s.consumeChat(v)
+		// Some providers include usage on the stop chunk, others send a
+		// separate empty-choice chunk. A second summary is ambiguous.
+		if usage := v.Get("usage"); code == "" && s.stopped && usage.Type != gjson.Null {
+			if s.usageSeen {
+				s.usage = nil
+			} else {
+				s.usageSeen = true
+				s.usage = parseProbeUsage(usage, true)
+			}
+		}
+		return false, code
 	}
 	if handled, valid := s.controlEvent(kind, v); !valid {
 		return false, s.invalid("unexpected_payload")
@@ -193,6 +206,11 @@ func (s *probeTextStream) consume(frame openAICompatSSEFrame) (bool, string) {
 	}
 	if !s.checkMessageBoundary(kind, v) {
 		return false, s.conflict("message_boundary")
+	}
+	// Both the indexed and single-part decoders can consume the terminal
+	// event. Only its response object can supply the final usage.
+	if (kind == "response.completed" || kind == "response.done") && v.Get("usage").Type == gjson.Null {
+		s.usage = parseProbeUsage(v.Get("response.usage"), false)
 	}
 	if handled, done, code := s.scopedContent(kind, v); handled {
 		return done, code

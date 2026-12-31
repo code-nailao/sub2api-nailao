@@ -853,12 +853,31 @@ func (r *opsRepository) DeleteSystemLogs(ctx context.Context, filter *service.Op
 		return 0, fmt.Errorf("cleanup requires at least one filter condition")
 	}
 
-	query := "DELETE FROM ops_system_logs l " + where
-	res, err := r.db.ExecContext(ctx, query, args...)
+	// Serialize the delete with changes of owner. A handoff already in
+	// progress must fail closed rather than queue a stale manual request.
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	defer func() { _ = tx.Rollback() }()
+	var raw string
+	err = tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = $1 FOR SHARE NOWAIT", service.SettingKeyExternalLogCleanupEnabled).Scan(&raw)
+	if err := service.RequireNativeLogCleanup(raw, err); err != nil {
+		return 0, err
+	}
+	query := "DELETE FROM ops_system_logs l " + where
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (r *opsRepository) InsertSystemLogCleanupAudit(ctx context.Context, input *service.OpsSystemLogCleanupAudit) error {
@@ -1132,7 +1151,7 @@ func buildOpsSystemLogsWhere(filter *service.OpsSystemLogFilter) (string, []any,
 			hasConstraint = true
 		}
 		if v := strings.TrimSpace(filter.Query); v != "" {
-			like := "%" + v + "%"
+			like := "%" + escapeLikePattern(v) + "%"
 			args = append(args, like)
 			n := itoa(len(args))
 			clauses = append(clauses, "(l.message ILIKE $"+n+" OR COALESCE(l.request_id,'') ILIKE $"+n+" OR COALESCE(l.client_request_id,'') ILIKE $"+n+" OR COALESCE(l.extra::text,'') ILIKE $"+n+")")

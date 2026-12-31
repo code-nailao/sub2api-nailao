@@ -33,7 +33,8 @@ func probeBatchPostgres(t *testing.T) *sql.DB {
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
 		"020_add_temp_unschedulable.sql", "030_add_account_expires_at.sql",
 		"052_add_group_sort_order.sql", "306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql",
-		"308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql"} {
+		"308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
+		"323_sources_account_probe_usage.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(raw))

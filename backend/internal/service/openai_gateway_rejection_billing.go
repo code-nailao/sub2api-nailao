@@ -421,9 +421,8 @@ func rejectionBillingEvidence(account *Account, result *OpenAIForwardResult, ori
 		out.UpstreamRequestID = storableUpstreamRequestID(*upstreamID)
 	}
 	if !result.OpenAIWSMode {
-		// Read from the result alone, so the attempt and the usage task build
-		// byte-identical evidence for the same rejection.
-		trace := upstreamRejectionTraceFromHeaders(nil, result.UpstreamHeaders)
+		// Apply the same credential guard as the transport observation.
+		trace := upstreamRejectionTraceFromHeaders(account, result.UpstreamHeaders)
 		out.XClientRequestID, out.XRequestID, out.CFRay = trace.XClientRequestID, trace.XRequestID, trace.CFRay
 	}
 	return out

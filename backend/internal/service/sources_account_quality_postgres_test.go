@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -35,12 +36,17 @@ type qualityPGFixture struct {
 	answer       string
 	status       int
 	cutStream    bool
+	usage        string
+	requestID    string
 	transportErr error
 	onFirst      func(*http.Request)
 }
 
 func (f *qualityPGFixture) GetByID(ctx context.Context, id int64) (*Account, error) {
 	a := &Account{Credentials: map[string]any{"api_key": "placeholder", "base_url": "https://fixture.invalid/v1"}}
+	if f.requestID != "" {
+		a.Extra = map[string]any{AccountExtraUpstreamRequestIDHeader: "X-Oneapi-Request-Id"}
+	}
 	err := f.db.QueryRowContext(ctx, `SELECT id, platform, type, status, schedulable, updated_at, rate_limit_reset_at, overload_until, temp_unschedulable_until FROM accounts
 		WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&a.ID, &a.Platform, &a.Type, &a.Status, &a.Schedulable, &a.UpdatedAt, &a.RateLimitResetAt, &a.OverloadUntil, &a.TempUnschedulableUntil)
 	return a, err
@@ -76,8 +82,12 @@ func (f *qualityPGFixture) DoWithTLS(req *http.Request, _ string, _ int64, _ int
 		return &http.Response{StatusCode: f.status, Body: http.NoBody}, nil
 	}
 	wire := fmt.Sprintf("data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", f.answer) +
-		"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(wire))}, nil
+		"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"" + f.usage + "}}\n\n"
+	header := http.Header{}
+	if f.requestID != "" {
+		header.Set("X-Oneapi-Request-Id", f.requestID)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(wire))}, nil
 }
 
 func (f *qualityPGFixture) service() *AccountQualityService {
@@ -111,7 +121,8 @@ func TestAccountQualityPostgres(t *testing.T) {
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql",
 		"020_add_temp_unschedulable.sql", "030_add_account_expires_at.sql",
 		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
-		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql"} {
+		"306_sources_account_probes.sql", "307_sources_account_probe_receipts.sql", "308_sources_account_probe_pools.sql", "309_sources_account_probe_defaults.sql", "310_sources_account_quality_visibility.sql",
+		"323_sources_account_probe_usage.sql", "323_sources_account_probe_usage.sql"} {
 		raw, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(raw))
@@ -124,7 +135,7 @@ func TestAccountQualityPostgres(t *testing.T) {
 	fresh := func(t *testing.T) *qualityPGFixture {
 		t.Helper()
 		ctx := t.Context()
-		_, err := db.ExecContext(ctx, `TRUNCATE sources_account_probe_defaults, sources_account_probe_receipts, sources_account_probe_runs, sources_account_probe_plans, sources_probe_banks;
+		_, err := db.ExecContext(ctx, `TRUNCATE sources_account_probe_defaults, sources_account_probe_receipts, sources_account_probe_runs, sources_account_probe_usage, sources_account_probe_plans, sources_probe_banks;
 			UPDATE accounts SET schedulable=true`)
 		require.NoError(t, err)
 		f := &qualityPGFixture{db: db, answer: "fixture-output"}
@@ -139,6 +150,179 @@ func TestAccountQualityPostgres(t *testing.T) {
 		require.NoError(t, err)
 		return f
 	}
+
+	t.Run("probe meter is final, idempotent and independent of history rotation", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		f.usage = `,"usage":{"input_tokens":9,"output_tokens":4,"total_tokens":13,"input_tokens_details":{"cached_tokens":3}}`
+		r := f.run(t, 1)
+		require.Equal(t, "incorrect", r.Status)
+		require.NotNil(t, r.Usage)
+		require.Equal(t, int64(3), *r.Usage.CacheReadTokens)
+		require.Nil(t, r.Usage.CacheWriteTokens)
+		require.Equal(t, r.Usage, f.details(t, 1).History[0].Usage)
+		require.Equal(t, r.Usage, f.run(t, 1).Usage)
+		require.EqualValues(t, 1, f.calls.Load())
+		require.Equal(t, 1, f.details(t, 1).Plan.WrongStreak)
+		f.usage = `,"usage":{"input_tokens":7,"output_tokens":1,"total_tokens":9}`
+		f.answer = f.bank.Questions[0].Answer
+		next := f.run(t, 2)
+		require.Equal(t, "passed", next.Status)
+		require.Nil(t, next.Usage)
+		require.Nil(t, f.details(t, 1).History[0].Usage)
+		f.usage = ""
+		for i := 3; i <= accountProbeHistorySize+1; i++ {
+			require.Nil(t, f.run(t, i).Usage)
+		}
+		var rolled bool
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM sources_account_probe_runs WHERE id=$1)", r.ID).Scan(&rolled))
+		require.True(t, rolled)
+		var total, reads, writes int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT total_tokens,cache_read_tokens,COALESCE(cache_write_tokens,-1)
+			FROM sources_account_probe_usage WHERE run_id=$1 AND account_id=$2`, r.ID, r.AccountID).Scan(&total, &reads, &writes))
+		require.Equal(t, []int{13, 3, -1}, []int{total, reads, writes})
+		for _, name := range []string{"sources_account_probe_usage", "usage_logs"} {
+			var count int
+			require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM "+name).Scan(&count))
+			if name == "usage_logs" {
+				require.Zero(t, count)
+			} else {
+				require.Equal(t, 1, count)
+			}
+		}
+	})
+
+	t.Run("probe meter drops contradictory prediction counts without changing the answer", func(t *testing.T) {
+		f := fresh(t)
+		f.usage = `,"usage":{"input_tokens":2,"output_tokens":2,"total_tokens":4,` +
+			`"output_tokens_details":{"accepted_prediction_tokens":2,"rejected_prediction_tokens":1}}`
+		f.answer = f.bank.Questions[0].Answer
+		r := f.run(t, 1)
+		require.Equal(t, "passed", r.Status)
+		require.Nil(t, r.Usage)
+		require.Nil(t, f.details(t, 1).History[0].Usage)
+		require.EqualValues(t, 1, f.calls.Load())
+	})
+
+	t.Run("private receipt digest is optional and never enters the probe response", func(t *testing.T) {
+		f := fresh(t)
+		f.usage = `,"usage":{"input_tokens":9,"output_tokens":4,"total_tokens":13}`
+		for i, value := range []string{"", "fixture.receipt:one", "invalid,duplicate"} {
+			f.requestID = value
+			run := f.run(t, i+1)
+			require.NotNil(t, run.Usage)
+			var digest []byte
+			require.NoError(t, db.QueryRowContext(t.Context(),
+				"SELECT upstream_request_digest FROM sources_account_probe_usage WHERE run_id=$1", run.ID).Scan(&digest))
+			if i == 1 {
+				want := sha256.Sum256([]byte(value))
+				require.Equal(t, want[:], digest)
+				history, err := json.Marshal(f.details(t, 1))
+				require.NoError(t, err)
+				require.NotContains(t, string(history), value)
+				require.NotContains(t, string(history), "upstream_request_digest")
+			} else {
+				require.Nil(t, digest)
+			}
+			require.Equal(t, run.Usage, f.run(t, i+1).Usage)
+			require.Equal(t, int32(i+1), f.calls.Load())
+		}
+	})
+
+	t.Run("optional usage failure cannot change the grade or cause another send", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		_, err := db.ExecContext(ctx, "ALTER TABLE sources_account_probe_usage ADD CONSTRAINT reject_fixture CHECK(false)")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.ExecContext(context.Background(), "ALTER TABLE sources_account_probe_usage DROP CONSTRAINT reject_fixture")
+			require.NoError(t, err)
+		})
+		f.usage = `,"usage":{"input_tokens":2,"output_tokens":2,"total_tokens":4}`
+		f.answer = f.bank.Questions[0].Answer
+		r := f.run(t, 1)
+		require.Equal(t, "passed", r.Status)
+		require.Nil(t, r.Usage)
+		require.Equal(t, r.ID, f.run(t, 1).ID)
+		require.EqualValues(t, 1, f.calls.Load())
+		details := f.details(t, 1)
+		require.True(t, details.Plan.Enabled)
+		require.Equal(t, 1, details.Plan.CorrectStreak)
+		require.Nil(t, details.History[0].Usage)
+	})
+
+	t.Run("optional usage lock cannot roll back the grade or isolation", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		require.Equal(t, "incorrect", f.run(t, 1).Status)
+		f.usage = `,"usage":{"input_tokens":2,"output_tokens":2,"total_tokens":4}`
+
+		// SHARE permits the history read but blocks the optional INSERT.
+		blocker, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = blocker.Rollback() }()
+		_, err = blocker.ExecContext(ctx, "LOCK TABLE sources_account_probe_usage IN SHARE MODE")
+		require.NoError(t, err)
+
+		start := time.Now()
+		r := f.run(t, 2)
+		require.Less(t, time.Since(start), 3*time.Second)
+		require.Equal(t, "incorrect", r.Status)
+		require.Equal(t, "isolated", r.GuardAction)
+		require.Nil(t, r.Usage)
+		details := f.details(t, 1)
+		require.Len(t, details.History, 2)
+		require.Equal(t, *r, details.History[0])
+		require.True(t, details.Plan.Enabled)
+		require.True(t, details.Plan.Isolated)
+		require.Equal(t, 2, details.Plan.WrongStreak)
+		require.Equal(t, *r, *f.run(t, 2))
+		require.EqualValues(t, 2, f.calls.Load())
+	})
+
+	t.Run("optional usage restores transaction timeouts on success and statement timeout", func(t *testing.T) {
+		ctx, f := t.Context(), fresh(t)
+		first, second := f.run(t, 1), f.run(t, 2)
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		// Check the settings during the INSERT as well as after it returns.
+		_, err = tx.ExecContext(ctx, `SET LOCAL lock_timeout='1234ms'; SET LOCAL statement_timeout='3456ms';
+			ALTER TABLE sources_account_probe_usage ADD CONSTRAINT fixture_meter_budget
+			CHECK (current_setting('lock_timeout')='150ms' AND current_setting('statement_timeout')='500ms')`)
+		require.NoError(t, err)
+		checkTimeouts := func() {
+			t.Helper()
+			var lock, statement string
+			require.NoError(t, tx.QueryRowContext(ctx, `SELECT current_setting('lock_timeout'),
+				current_setting('statement_timeout')`).Scan(&lock, &statement))
+			require.Equal(t, "1234ms", lock)
+			require.Equal(t, "3456ms", statement)
+		}
+		first.Usage = &ProbeUsage{InputTokens: 2, OutputTokens: 1, TotalTokens: 3}
+		require.NoError(t, saveProbeUsage(ctx, tx, first, nil))
+		require.NotNil(t, first.Usage)
+		checkTimeouts()
+
+		// The mandatory work may already have used most of its deadline.
+		short, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+		defer cancel()
+		second.Usage = first.Usage
+		require.NoError(t, saveProbeUsage(short, tx, second, nil))
+		require.Nil(t, second.Usage)
+		checkTimeouts()
+
+		// Slow execution without lock contention needs a separate statement budget.
+		_, err = tx.ExecContext(ctx, `CREATE FUNCTION pg_temp.slow_probe_meter() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$;
+			CREATE TRIGGER slow_probe_meter BEFORE INSERT ON sources_account_probe_usage
+			FOR EACH ROW EXECUTE FUNCTION pg_temp.slow_probe_meter()`)
+		require.NoError(t, err)
+		second.Usage = first.Usage
+		require.NoError(t, saveProbeUsage(ctx, tx, second, nil))
+		require.Nil(t, second.Usage)
+		checkTimeouts()
+		var onlyRun int64
+		require.NoError(t, tx.QueryRowContext(ctx, "SELECT (SELECT run_id FROM sources_account_probe_usage)").Scan(&onlyRun))
+		require.Equal(t, first.ID, onlyRun)
+	})
 
 	t.Run("concurrent bank edits, deletion protection and immutable history", func(t *testing.T) {
 		ctx, f := t.Context(), fresh(t)
