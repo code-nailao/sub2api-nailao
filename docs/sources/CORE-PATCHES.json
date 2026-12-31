@@ -19191,10 +19191,59 @@
     {
       "path": "backend/internal/service/account_test_service_openai_test.go",
       "features": [
-        "upstream_0232_probes"
+        "upstream_0232_probes",
+        "parallel_gin_test_mode"
       ],
-      "reason": "Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors.",
-      "sha256": "362245430ad2e5d979d4cf46425130dabf28cbf5247491eebe342d711cfbb008"
+      "reason": "Requires visible output and checks explicit unsuccessful Responses and Chat endings in ordinary connection tests. Preserves the separate capability checks. Treats explicit top-level failure or incomplete state and Chat text errors as unsuccessful even after visible output. Preserves null errors. Uses the suite Gin mode when the shared test context is created by parallel probe tests.",
+      "sha256": "ab34d64309fd3d8a2828abdd8a5fce8aee8f51b4ab2f11eca6af2b237942e6b5"
+    },
+    {
+      "path": "backend/internal/service/account_test_service_gemini_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Uses the suite Gin mode in the parallel image streaming test.",
+      "sha256": "3f95042a4b12bb4e09069552e5d5aee736fcf9835d614c55d7db720242b0234a"
+    },
+    {
+      "path": "backend/internal/service/gateway_forward_as_chat_completions_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Uses the suite Gin mode when testing converted Chat streams in parallel.",
+      "sha256": "5c96e2d2e5f5480275acecbd33e8986ad3c80f9630685408cc9d56209c1c51fd"
+    },
+    {
+      "path": "backend/internal/service/gateway_forward_as_responses_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Uses the suite Gin mode when testing converted Responses streams in parallel.",
+      "sha256": "33cae350f69056c2af9e28ec31d43a4a4e2e6d1a1b03a2eaf6094341914732f6"
+    },
+    {
+      "path": "backend/internal/service/openai_compat_model_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Uses the suite Gin mode in parallel compatibility tests, including tool-history recovery and previous response references.",
+      "sha256": "340e3009952440425e1b2d00c42eef2ffcfd1eff2de9d8dfa3659cea8e23c24b"
+    },
+    {
+      "path": "backend/internal/service/openai_fast_service_tier_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Uses the suite Gin mode in the subtests of the parallel tier observation test.",
+      "sha256": "bc5471763aa6c4aad4b93ec45f05194e1d55a29a3efac2da8388346b8ed434a2"
+    },
+    {
+      "path": "backend/internal/service/sources_gin_test_mode_test.go",
+      "features": [
+        "parallel_gin_test_mode"
+      ],
+      "reason": "Initializes process-wide Gin test mode before the service test suite runs.",
+      "sha256": "8a5ecfd048a337084184e8a0b14f47320e340081c0b2402abe11c3152e86d5ac"
     },
     {
       "path": "backend/internal/service/billing_service_test.go",
