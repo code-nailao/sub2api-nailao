@@ -23,22 +23,10 @@ const formats: Record<string, string[]> = {
 
 interface Field {
   key: string
-  kind: 'toggle' | 'list' | 'number'
+  kind: 'toggle' | 'list' | 'number' | 'referenceCount'
   options?: (string | number)[]
   min?: number
   max?: number
-}
-
-// Only the original discovery snapshot can authorize higher reference counts.
-function supportsExtendedReferences(model: HubModel) {
-  const source = model.discovered_params
-  return model.capability === 'video' &&
-    ['text', 'image', 'video', 'audio'].every(kind => source?.inputs?.includes(kind)) &&
-    ['first_frame', 'last_frame'].every(frame => source?.frames?.includes(frame)) &&
-    ['video_tokens', 'video_tokens_with_video_input'].every(key => {
-      const value = model.pricing?.[key]
-      return typeof value === 'string' && /^\d{1,16}(?:\.\d{1,32})?$/.test(value) && /[1-9]/.test(value)
-    })
 }
 
 export function paramFields(model: HubModel): Field[] {
@@ -49,9 +37,8 @@ export function paramFields(model: HubModel): Field[] {
     formats: formats[model.capability],
     qualities: model.capability === 'video' ? ['low', 'high'] : ['auto', 'low', 'medium', 'high', 'xhigh', 'max']
   }
-  const extended = supportsExtendedReferences(model)
   const numeric: Record<string, number> = {
-    max_images: extended ? 30 : 8, max_videos: extended ? 10 : 4, max_audios: extended ? 10 : 4, max_tokens: 131072,
+    max_tokens: 131072,
     max_input: model.capability === 'transcription' ? 25 * 1024 * 1024
       : ['speech', 'image', 'video'].includes(model.capability) ? 32000 : 1000000
   }
@@ -65,9 +52,12 @@ export function paramFields(model: HubModel): Field[] {
       if (known.min_speed && known.max_speed) {
         result.push({ key, kind: 'number', min: Math.max(0.25, Number(known.min_speed)), max: Math.min(4, Number(known.max_speed)) })
       }
+    } else if (['max_images', 'max_videos', 'max_audios'].includes(key)) {
+      const min = key === 'max_images' ? Math.max(1, known.min_images ?? 0, model.params?.min_images ?? 0) : 1
+      const max = typeof limit === 'number' && limit > 0 ? limit : undefined
+      result.push({ key, kind: 'referenceCount', min, max })
     } else if (key in numeric) {
-      const min = key === 'max_images' && known.min_images ? Number(known.min_images) : 1
-      result.push({ key, kind: 'number', min, max: Math.min(Number(limit) || Infinity, numeric[key]) })
+      result.push({ key, kind: 'number', min: 1, max: Math.min(Number(limit) || Infinity, numeric[key]) })
     } else if (key !== 'sizes' || known.allow_size || known.sizes?.length) {
       result.push({ key, kind: 'list', options: Array.isArray(limit) && limit.length ? limit : options[key] })
     }
@@ -79,6 +69,10 @@ export function validField(model: HubModel, field: Field) {
   const value = model.params?.[field.key]
   if (value == null) return true
   if (field.kind === 'toggle') return typeof value === 'boolean'
+  if (field.kind === 'referenceCount') {
+    return value === 0 || (typeof value === 'number' && Number.isSafeInteger(value) &&
+      value >= field.min! && (field.max == null || value <= field.max))
+  }
   if (field.kind === 'number') {
     return typeof value === 'number' && (field.key.endsWith('_speed') || Number.isInteger(value)) &&
       value >= field.min! && value <= field.max!

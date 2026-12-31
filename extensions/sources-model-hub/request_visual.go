@@ -45,7 +45,7 @@ func prepareVisual(path string, obj map[string]any, model Model) bool {
 			return false
 		}
 	} else if refs, supplied := obj["input_references"]; supplied {
-		if !validReferences(refs, p, video, referenceBoundsFor(tokenVideo), counts) {
+		if !validReferences(refs, p, video, counts) {
 			return false
 		}
 	}
@@ -129,7 +129,7 @@ func prepareImage(path string, obj map[string]any, p Params) bool {
 	// to the canonical references that direct API callers submit.
 	if v, present := obj["image_urls"]; present {
 		urls, _ := v.([]any)
-		if obj["input_references"] != nil || len(urls) == 0 || len(urls) > 8 {
+		if obj["input_references"] != nil || len(urls) == 0 || !referenceCountAllowed(len(urls), p.MaxImages) {
 			return false
 		}
 		refs := make([]any, len(urls))
@@ -165,9 +165,9 @@ func validPartURL(part map[string]any, kind string) bool {
 	return part["type"] == field && allowed(source, "url") && mediaURL(source["url"], kind)
 }
 
-func validReferences(v any, p Params, video bool, bounds referenceBounds, counts map[string]int) bool {
+func validReferences(v any, p Params, video bool, counts map[string]int) bool {
 	refs, _ := v.([]any)
-	if len(refs) == 0 || len(refs) > bounds.images+bounds.videos+bounds.audios {
+	if len(refs) == 0 {
 		return false
 	}
 	for _, raw := range refs {
@@ -176,16 +176,16 @@ func validReferences(v any, p Params, video bool, bounds referenceBounds, counts
 		var maximum int
 		switch part["type"] {
 		case "image_url":
-			kind, maximum = Image, referenceLimit(p.MaxImages, bounds.images)
+			kind, maximum = Image, p.MaxImages
 		case "audio_url":
-			kind, maximum = audioInput, referenceLimit(p.MaxAudios, bounds.audios)
+			kind, maximum = audioInput, p.MaxAudios
 		case "video_url":
-			kind, maximum = Video, referenceLimit(p.MaxVideos, bounds.videos)
+			kind, maximum = Video, p.MaxVideos
 		default:
 			return false
 		}
 		counts[kind]++
-		if (!video && kind != Image) || !slices.Contains(p.Inputs, kind) || counts[kind] > maximum ||
+		if (!video && kind != Image) || !slices.Contains(p.Inputs, kind) || !referenceCountAllowed(counts[kind], maximum) ||
 			!allowed(part, "type", kind+"_url") || !validPartURL(part, kind) {
 			return false
 		}

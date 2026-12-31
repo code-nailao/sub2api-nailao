@@ -54,7 +54,7 @@ func TestCatalogReviewFollowsExactlyOneOffer(t *testing.T) {
 
 func TestCatalogReviewRejectsInvalidChanges(t *testing.T) {
 	video := Model{ID: "sample/dual", Capability: Video, Available: true,
-		Params: Params{Inputs: []string{Text, Video}, RequiredInputs: []string{Video}, Durations: []int{2, 5}, MaxInput: 64}}
+		Params: Params{Inputs: []string{Text, Video}, RequiredInputs: []string{Video}, Durations: []int{2, 5}, MaxInput: 64, MaxVideos: 4}}
 	text := Model{ID: video.ID, Capability: Text, Available: true}
 	stored := MergeCatalog(nil, []Model{video, text}, false)
 	for _, bad := range [][]Model{{}, {video, video}, {text, text}, {{ID: "sample/new", Capability: Text}, video}} {

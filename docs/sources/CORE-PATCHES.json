@@ -22314,8 +22314,8 @@
       "features": [
         "sources_model_hub"
       ],
-      "reason": "Test catalog synchronization, selection, pricing confirmation, revision conflicts and uncertain saves. Exercise optional automatic duration and extended reference approvals.",
-      "sha256": "a4d062b122e0a6b8509cbb9e10b0643b6aac53c32dc66284e347c3b8ceaa72e8"
+      "reason": "Test catalog synchronization, selection, pricing confirmation, revision conflicts and uncertain saves. Exercise optional automatic duration and extended reference approvals. Support clearing reference counts and honoring the source constraints without additional local caps.",
+      "sha256": "018fb9e1e42b593cabf67a42e5bc98e1c764a4c2a965a4a48cd9fac74a6d497a"
     },
     {
       "path": "frontend/src/features/sources/groups/model-hub/ModelHubDialog.vue",
@@ -22330,8 +22330,8 @@
       "features": [
         "sources_model_hub"
       ],
-      "reason": "Render discovered parameter choices and require renewed price confirmation after edits. Label automatic duration and preserve a fixed default.",
-      "sha256": "94d56a59cd5ef4fda0bc7df4c44effd614ac31e179477dadaf03523fd34d2e85"
+      "reason": "Render discovered parameter choices and require renewed price confirmation after edits. Label automatic duration and preserve a fixed default. Support clearing reference counts and honoring the source constraints without additional local caps.",
+      "sha256": "40c7b6978d7154f3facc14da906b84000f54d6df6a0ceda7ab82d77dc8ed8a2f"
     },
     {
       "path": "frontend/src/features/sources/groups/model-hub/ModelHubReview.spec.ts",
@@ -22362,8 +22362,8 @@
       "features": [
         "sources_model_hub"
       ],
-      "reason": "Validate decimal ceilings and capability-specific limits against the discovered model parameters. Validate discovered automatic duration and the larger multimodal reference limits for eligible offers only.",
-      "sha256": "007d5348ee473d0b278dd2daf3ecc2bef37e8ae4ec68233d2918bfc91a860b8e"
+      "reason": "Validate decimal ceilings and capability-specific limits against the discovered model parameters. Validate discovered automatic duration and the larger multimodal reference limits for eligible offers only. Support clearing reference counts and honoring the source constraints without additional local caps.",
+      "sha256": "d6410314d6f23bacc083e816d069f598da6eff1a82c9754f218dc4d7bb40618b"
     },
     {
       "path": "frontend/src/features/sources/keys/guide/ModelHubGuide.vue",

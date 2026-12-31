@@ -62,12 +62,13 @@ func (m Model) videoReferenceOffer() bool {
 		positiveVideoRate(m.Pricing["video_tokens"]) && positiveVideoRate(m.Pricing["video_tokens_with_video_input"])
 }
 
-// A previous parser omitted the general image input and optional automatic
-// duration from this profile. Keep exactly the old selection when the raw
-// offer is byte-for-byte identical. Never use this for account intersection.
-func sameLegacyVideoOffer(previous, current Model) bool {
+// Compare the exact projection made by older parsers. Discovery can now
+// describe more options for the same upstream record. Only the prior grant
+// survives, and only under an unchanged raw fingerprint and full price map.
+// Account intersection deliberately continues to use strict sameOffer.
+func sameLegacyOffer(previous, current Model) bool {
 	if previous.DiscoveredParams == nil || !previous.Available || !current.Available ||
-		!current.videoReferenceOffer() || !maps.Equal(previous.Pricing, current.Pricing) {
+		!maps.Equal(previous.Pricing, current.Pricing) {
 		return false
 	}
 	digest, err := hex.DecodeString(current.Pricing["_digest"])
@@ -75,10 +76,19 @@ func sameLegacyVideoOffer(previous, current Model) bool {
 		return false
 	}
 	p := current.discovered()
-	if !slices.Contains(previous.DiscoveredParams.Inputs, Image) {
-		p.Inputs = slices.DeleteFunc(slices.Clone(p.Inputs), func(input string) bool { return input == Image })
+	switch current.Capability {
+	case Image:
+		p.MaxImages = min(8, p.MaxImages) // Historical discovery only.
+	case Video:
+		if !slices.Contains(previous.DiscoveredParams.Inputs, Image) {
+			p.Inputs = slices.DeleteFunc(slices.Clone(p.Inputs), func(input string) bool { return input == Image })
+		}
+		if current.videoReferenceOffer() {
+			p.Durations = fixedDurations(p.Durations)
+		}
+	default:
+		return false
 	}
-	p.Durations = fixedDurations(p.Durations)
 	return sameCatalogParams(previous.discovered(), p)
 }
 
@@ -97,7 +107,7 @@ func MergeCatalog(stored, observed []Model, sameSource bool) []Model {
 		source := model.Params
 		model.DiscoveredParams = &source
 		model.Enabled, model.Verified, model.MaxCost = false, false, ""
-		if sameSource && (sameOffer(previous, model) || sameLegacyVideoOffer(previous, model)) {
+		if sameSource && (sameOffer(previous, model) || sameLegacyOffer(previous, model)) {
 			model.Enabled, model.Verified, model.MaxCost = previous.Enabled, previous.Verified, previous.MaxCost
 			model.Params = previous.Params
 		} else if slices.Contains(source.Durations, -1) {
@@ -137,9 +147,8 @@ func ReviewCatalog(stored, edits []Model) ([]Model, error) {
 		delete(byKey, m.key())
 		// An unchanged unreviewed entry should not block pausing the group.
 		if edit.Verified || !sameCatalogParams(edit.Params, m.Params) {
-			extended := m.videoReferenceOffer()
-			p, valid := reviewWithReferences(m.Capability, m.discovered(), edit.Params, extended)
-			if !valid || (!extended && slices.Contains(p.Durations, -1)) {
+			p, valid := reviewParams(m.Capability, m.discovered(), edit.Params)
+			if !valid || (slices.Contains(p.Durations, -1) && !m.videoReferenceOffer()) {
 				return nil, errReview
 			}
 			m.Params = p
@@ -235,21 +244,16 @@ func reviewDurations(kind string, source []int, selected *[]int) bool {
 	}) && (kind != Video || len(*selected) > 0 && (*selected)[0] > 0)
 }
 
-func reviewParams(capability string, source, p Params) (Params, bool) {
-	return reviewWithReferences(capability, source, p, false)
-}
-
-type referenceBounds struct{ images, videos, audios int }
-
-func referenceBoundsFor(extended bool) referenceBounds {
-	if extended {
-		return referenceBounds{30, 10, 10}
+// Clearing an operator limit restores the source constraint. A missing
+// upstream maximum leaves the count open, even when a minimum is required.
+func reviewReferenceLimit(limit *int, source int) bool {
+	if *limit == 0 {
+		*limit = source
 	}
-	return referenceBounds{8, 4, 4}
+	return *limit >= 0 && referenceCountAllowed(*limit, source)
 }
 
-func reviewWithReferences(capability string, source, p Params, extended bool) (Params, bool) {
-	bounds := referenceBoundsFor(extended)
+func reviewParams(capability string, source, p Params) (Params, bool) {
 	maxInput := 32000
 	switch capability {
 	case Text, Decisions, Embeddings, Rerank:
@@ -274,10 +278,10 @@ func reviewWithReferences(capability string, source, p Params, extended bool) (P
 	p.RequiredInputs, p.AllowSize = source.RequiredInputs, source.AllowSize
 	valid := restrictMaximum(&p.MaxInput, source.MaxInput, maxInput) &&
 		restrictMaximum(&p.MaxTokens, source.MaxTokens, 131072) &&
-		restrictMaximum(&p.MaxImages, source.MaxImages, bounds.images) &&
-		restrictMaximum(&p.MaxVideos, source.MaxVideos, bounds.videos) &&
-		restrictMaximum(&p.MaxAudios, source.MaxAudios, bounds.audios) &&
-		p.MinImages >= source.MinImages && p.MinImages <= p.MaxImages &&
+		reviewReferenceLimit(&p.MaxImages, source.MaxImages) &&
+		reviewReferenceLimit(&p.MaxVideos, source.MaxVideos) &&
+		reviewReferenceLimit(&p.MaxAudios, source.MaxAudios) &&
+		p.MinImages >= 0 && p.MinImages >= source.MinImages && referenceCountAllowed(p.MinImages, p.MaxImages) &&
 		(p.MinSpeed == 0 && p.MaxSpeed == 0 || capability == Speech && source.MaxSpeed > 0 && p.MinSpeed >= 0.25 && p.MaxSpeed <= 4) &&
 		p.MinSpeed >= source.MinSpeed && p.MinSpeed <= p.MaxSpeed &&
 		(source.MaxSpeed == 0 || p.MaxSpeed <= source.MaxSpeed) &&

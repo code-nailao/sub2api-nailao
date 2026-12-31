@@ -91,27 +91,36 @@ func videoReferenceProfile(p Params) bool {
 
 func (d catalogDetail) parameters(kind string) (Params, bool) {
 	var p Params
-	var framePair bool
+	var frameInput bool
 	output := d.Outputs[0].Parameters
 	for _, input := range d.Inputs {
 		switch input.Type {
 		case Text:
 			p.MaxInput = min(max(input.MaxCharacters, 0), 32000)
 		case Image:
-			// A frame slot alone doesn't authorize arbitrary reference images.
+			r := input.Supported.References
+			if kind == Image {
+				if r.Max == 0 {
+					r.Max = d.Image.References.Max
+				}
+				r.Min = max(r.Min, d.Image.References.Min)
+			}
+			p.MinImages, p.MaxImages = r.Min, r.Max
+			// Role names describe frame placement. The image modality also
+			// permits general references, subject to upstream validation.
 			if roles := input.Supported.Role.Values; kind == Video && len(roles) > 0 &&
 				!slices.Contains(roles, "reference") {
-				framePair = len(roles) == 2 && slices.Contains(roles, "first_frame") && slices.Contains(roles, "last_frame")
+				frameInput = true
 				continue
 			}
-			if kind == Image {
-				r := input.Supported.References
-				if r.Max == 0 {
-					r = d.Image.References
-				}
-				p.MinImages, p.MaxImages = r.Min, min(8, r.Max)
+		case Video:
+			if kind == Video {
+				p.MaxVideos = input.Supported.References.Max
 			}
-		case Video, "audio":
+		case "audio":
+			if kind == Video {
+				p.MaxAudios = input.Supported.References.Max
+			}
 		default:
 			continue
 		}
@@ -134,17 +143,12 @@ func (d catalogDetail) parameters(kind string) (Params, bool) {
 			return p, false
 		}
 		p.Frames = catalogSubset(d.Frames, "first_frame", "last_frame")
-		// Here the role enum describes frame placement. The multimodal
-		// token tariff also accepts independent reference assets.
-		profile := p
-		if framePair {
-			profile.Inputs = append(slices.Clone(p.Inputs), Image)
+		if frameInput {
+			// Preserve the previous ordering of every existing input.
+			p.Inputs = append(p.Inputs, Image)
 		}
-		references := videoReferenceProfile(profile) && positiveVideoRate(d.SKUs["video_tokens"]) &&
+		references := videoReferenceProfile(p) && positiveVideoRate(d.SKUs["video_tokens"]) &&
 			positiveVideoRate(d.SKUs["video_tokens_with_video_input"])
-		if references {
-			p.Inputs = profile.Inputs
-		}
 		auto := references && slices.Contains(d.Durations, -1)
 		for _, seconds := range d.Durations {
 			if seconds > 0 && seconds <= 120 {

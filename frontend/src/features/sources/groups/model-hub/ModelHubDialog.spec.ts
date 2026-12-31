@@ -178,12 +178,14 @@ describe('model hub group administration', () => {
     }
   )
 
-  it('preserves an approved extended reference model during an unrelated full-catalog save', async () => {
+  it('preserves reviewed reference limits during an unrelated full-catalog save', async () => {
     const catalog = { ...group, models: [extended, text] }
     const panel = await open([catalog])
-    expect(panel.get('[name=max_images]').attributes('max')).toBe('30')
-    expect(panel.get('[name=max_videos]').attributes('max')).toBe('10')
-    expect(panel.get('[name=max_audios]').attributes('max')).toBe('10')
+    for (const key of ['max_images', 'max_videos', 'max_audios'] as const) {
+      const input = panel.get<HTMLInputElement>(`[name=${key}]`)
+      expect(input.element.valueAsNumber).toBe(extended.params?.[key])
+      expect(input.attributes('max')).toBeUndefined()
+    }
     await panel.get('input[type=search]').setValue('Writer')
     await panel.get('[role=switch]').trigger('click')
     api.put.mockResolvedValueOnce({ data: { ...catalog, revision: 3, paused: false } })
@@ -193,6 +195,54 @@ describe('model hub group administration', () => {
       paused: false,
       models: [expect.objectContaining({ params: extended.params, verified: true }), expect.objectContaining({ id: text.id })]
     }))
+  })
+
+  it('clears saved reference counts without restoring historical or local defaults', async () => {
+    const catalog = { ...group, models: [extended, text] }
+    const panel = await open([catalog])
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      const input = panel.get<HTMLInputElement>(`[name=${key}]`)
+      expect(input.attributes('placeholder')).toContain('上游')
+      await input.setValue('150')
+      expect(panel.get(verify).attributes('disabled')).toBeUndefined()
+      await input.setValue('')
+      expect(input.element.value).toBe('')
+    }
+    expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+    const params = { durations: [3, -1], inputs: ['text', 'image'], frames: ['first_frame'] }
+    api.put.mockResolvedValueOnce({
+      data: { ...catalog, revision: 3, models: [{ ...extended, params }, text] }
+    })
+    await panel.get(verify).setValue(true)
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put.mock.calls[0][1].models[0].params).toStrictEqual(params)
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      expect(panel.get<HTMLInputElement>(`[name=${key}]`).element.value).toBe('')
+    }
+  })
+
+  it('shows upstream bounds and lets a stricter limit be cleared even if the server returns the upstream maximum', async () => {
+    const limited = { ...extended, discovered_params: { ...extended.discovered_params, max_images: 48, min_images: 2 } }
+    const catalog = { ...group, models: [limited] }
+    const panel = await open([catalog], 'en')
+    const input = () => panel.get<HTMLInputElement>('[name=max_images]')
+    expect(input().attributes('max')).toBe('48')
+    expect(input().attributes('min')).toBe('2')
+    expect(panel.text()).toContain('Upstream maximum 48')
+    await input().setValue('49')
+    expect(panel.get(verify).attributes('disabled')).toBeDefined()
+    await input().setValue('')
+    expect(input().element.value).toBe('')
+    await panel.get(verify).setValue(true)
+    api.put.mockResolvedValueOnce({
+      data: { ...catalog, revision: 3, models: [{ ...limited, params: { ...limited.params, max_images: 48 } }] }
+    })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put.mock.calls[0][1].models[0].params).not.toHaveProperty('max_images')
+    expect(input().element.value).toBe('')
+    expect(input().attributes('max')).toBe('48')
   })
 
   it('blocks save when a filtered-out selection is invalid and locates that item', async () => {
@@ -273,28 +323,23 @@ describe('model hub parameter review', () => {
     expect(check(all, all)).toBe(true)
   })
 
-  it('keeps ordinary reference limits unless discovery and both rates support the expanded limits', () => {
-    const source = extended.discovered_params
-    const limits = (model: HubModel) => paramFields(model)
-      .filter(field => ['max_images', 'max_videos', 'max_audios'].includes(field.key)).map(field => field.max)
-    expect(limits(extended)).toEqual([30, 10, 10])
-    expect(limits({ ...extended, discovered_params: { ...source, max_images: 6 } })).toEqual([6, 10, 10])
-    expect(limits({ ...extended, capability: 'image' })).toEqual([8])
-    for (const change of [
-      { discovered_params: undefined },
-      { discovered_params: { ...source, frames: ['first_frame'] } },
-      { discovered_params: { ...source, inputs: ['text', 'image', 'video'] } },
-      { pricing: { video_tokens: '1' } },
-      { pricing: { ...extended.pricing, video_tokens: '0.0' } },
-      { pricing: { ...extended.pricing, video_tokens_with_video_input: 'invalid' } }
-    ]) {
-      const model = { ...extended, ...change }
-      expect(limits(model)).toEqual([8, 4, 4])
-      expect(validParams(model)).toBe(false)
+  it('only applies declared upstream reference limits, independently of prices and input roles', () => {
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      const check = (count: number, limit?: number) => validParams({
+        ...video, pricing: undefined, discovered_params: { [key]: limit }, params: { [key]: count }
+      })
+      for (const count of [-1, 1.5, Infinity, NaN]) expect(check(count)).toBe(false)
+      expect(check(0, 2)).toBe(true)
+      expect(check(150)).toBe(true)
+      expect(check(150, 0)).toBe(true)
+      expect(check(150, 150)).toBe(true)
+      expect(check(151, 150)).toBe(false)
     }
-    expect(validParams(extended)).toBe(true)
-    for (const params of [{ max_images: 31 }, { max_videos: 11 }, { max_audios: 11 }]) {
-      expect(validParams({ ...extended, params })).toBe(false)
+    for (const capability of ['image', 'video', 'text', 'embeddings', 'decisions', 'rerank']) {
+      const model = { ...video, capability, discovered_params: { min_images: 2 } }
+      expect(validParams({ ...model, params: { max_images: 1 } })).toBe(false)
+      expect(validParams({ ...model, params: { max_images: 0 } })).toBe(true)
+      expect(validParams({ ...model, params: { max_images: 150 } })).toBe(true)
     }
   })
 

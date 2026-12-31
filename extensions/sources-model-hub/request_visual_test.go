@@ -114,6 +114,10 @@ func TestPrepareReferenceLimits(t *testing.T) {
 		t.Fatal("a clip could be treated as an edit")
 	}
 	for _, part := range []string{imagePart, videoPart, audioPart} {
+		mediaRequest(t, "/videos", p, refs+part+","+part+"]", true)
+	}
+	p.MaxImages, p.MaxVideos, p.MaxAudios = 1, 1, 1
+	for _, part := range []string{imagePart, videoPart, audioPart} {
 		mediaRequest(t, "/videos", p, refs+part+","+part+"]", false)
 	}
 	p.MaxImages, p.MaxVideos, p.MaxAudios = 2, 2, 2

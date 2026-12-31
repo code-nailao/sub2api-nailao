@@ -33,10 +33,9 @@ func TestVideoReferenceProfileDiscovery(t *testing.T) {
 		`{"type":"audio"},`:                                     "",
 		`,{"type":"video"}]`:                                    "]",
 		`"supported_frame_images":["first_frame","last_frame"]`: `"supported_frame_images":["first_frame"]`,
-		`"values":["first_frame","last_frame"]`:                 `"values":["first_frame"]`,
 	} {
 		records := referenceCatalog(t, strings.Replace(referenceProfilePage, from, to, 1))
-		if len(records) != 1 || slices.Contains(records[0].Params.Inputs, Image) || !slices.Equal(records[0].Params.Durations, []int{4, 8}) {
+		if len(records) != 1 || !slices.Contains(records[0].Params.Inputs, Image) || !slices.Equal(records[0].Params.Durations, []int{4, 8}) {
 			t.Errorf("unqualified reference profile for %q", from)
 		}
 	}
@@ -83,7 +82,7 @@ func TestVideoReferenceReviewOptIn(t *testing.T) {
 	for _, caps := range [][3]int{{30, 10, 10}, {10, 5, 5}, {9, 3, 3}, {31, 10, 10}, {30, 11, 10}, {30, 10, 11}} {
 		m.Params.MaxImages, m.Params.MaxVideos, m.Params.MaxAudios = caps[0], caps[1], caps[2]
 		_, err := ReviewCatalog(records, []Model{m})
-		if (err == nil) != (caps[0] <= 30 && caps[1] <= 10 && caps[2] <= 10) {
+		if err != nil {
 			t.Errorf("wrong caps for %v", caps)
 		}
 	}
@@ -95,8 +94,8 @@ func TestVideoReferenceReviewOptIn(t *testing.T) {
 	}
 	m.Params.Durations = []int{4}
 	m.Params.MaxImages, m.Params.MaxVideos, m.Params.MaxAudios = 9, 3, 3
-	if _, err := ReviewCatalog([]Model{ordinary}, []Model{m}); err == nil {
-		t.Fatal("ordinary model inherited extended bounds")
+	if _, err := ReviewCatalog([]Model{ordinary}, []Model{m}); err != nil {
+		t.Fatal("ordinary model received artificial reference limits")
 	}
 }
 
@@ -224,6 +223,132 @@ func TestVideoReferencePreparedRequests(t *testing.T) {
 	prepare(`,"duration":-1`, false)
 	m.Params.Durations = []int{4, -1}
 	m.Pricing = nil
-	prepare(refs(9, 0, 0), false)
+	prepare(refs(9, 0, 0), true)
+	m.Params.MaxImages, m.Params.MaxVideos, m.Params.MaxAudios = 0, 0, 0
+	prepare(refs(31, 11, 11), true)
 	prepare(`,"duration":-1`, false)
+}
+
+func TestImageReferenceCatalogUpgrade(t *testing.T) {
+	pages := catalogPages(catalogRow(Image, "images"))
+	pages[imageModelsPath] = []byte(`{"data":[{"id":"sample/image","input_modalities":[{"type":"text"},
+		{"type":"image","supported_inputs":{"references":{"min":1,"max":12}}}],
+		"output_modalities":[{"type":"image"}]}]}`)
+	observed, err := ParseCatalog(pages)
+	if err != nil || len(observed) != 1 || observed[0].Params.MaxImages != 12 {
+		t.Fatal("failed to discover the declared maximum")
+	}
+	legacy := observed[0]
+	legacy.Params.MaxImages = 8
+	stored := MergeCatalog(nil, []Model{legacy}, false)
+	stored[0].Params.MaxImages = 2
+	stored[0].Enabled, stored[0].Verified, stored[0].MaxCost = true, true, "1"
+	updated := MergeCatalog(stored, observed, true)
+	m := updated[0]
+	if !m.Enabled || !m.Verified || m.MaxCost != "1" || m.Params.MaxImages != 2 || m.discovered().MaxImages != 12 {
+		t.Fatal("unchanged upstream offer lost its prior grant or its true maximum")
+	}
+	m.Params.MaxImages = 0
+	reviewed, err := ReviewCatalog(updated, []Model{m})
+	if err != nil || reviewed[0].Params.MaxImages != 12 {
+		t.Fatal("clearing the operator limit should restore the upstream maximum")
+	}
+	m.Params.MaxImages = 13
+	if _, err := ReviewCatalog(updated, []Model{m}); err == nil {
+		t.Fatal("operator exceeded a declared upper bound")
+	}
+	another := observed[0]
+	another.Params.MinImages++
+	otherSource := MergeCatalog(stored, observed, false)
+	otherLimit := MergeCatalog(stored, []Model{another}, true)
+	pages[imageModelsPath] = []byte(strings.Replace(string(pages[imageModelsPath]), `"max":12`, `"max":13`, 1))
+	changed, err := ParseCatalog(pages)
+	if err != nil || len(changed) != 1 {
+		t.Fatal("missing revised upstream record")
+	}
+	otherPriceDigest := MergeCatalog(stored, changed, true)
+	for _, candidate := range [][]Model{otherSource, otherLimit, otherPriceDigest} {
+		if candidate[0].Enabled || candidate[0].Verified || candidate[0].MaxCost != "" {
+			t.Fatal("changed catalog inherited a stale review")
+		}
+	}
+}
+
+func TestReferenceMinimumWithoutMaximum(t *testing.T) {
+	pages := catalogPages(catalogRow(Image, "images"))
+	pages[imageModelsPath] = []byte(`{"data":[{"id":"sample/image","input_modalities":[{"type":"text"},
+		{"type":"image","supported_inputs":{"references":{"min":2}}}],"output_modalities":[{"type":"image"}]}]}`)
+	observed, err := ParseCatalog(pages)
+	if err != nil || len(observed) != 1 {
+		t.Fatal("minimum with no source maximum must be discoverable")
+	}
+	p := observed[0].Params
+	if p.MaxImages != 0 || p.MinImages != 2 {
+		t.Fatal("minimum was lost or an upper bound was invented")
+	}
+	for _, change := range []Params{{MaxImages: 1}, {MaxImages: -1}, {MaxVideos: -1}, {MaxAudios: -1}} {
+		if _, ok := reviewParams(Image, p, change); ok {
+			t.Fatal("accepted an inconsistent count")
+		}
+	}
+	checked, ok := reviewParams(Image, p, Params{})
+	if !ok || checked.MaxImages != 0 || checked.MinImages != 2 {
+		t.Fatal("an empty edit must keep a minimum and no maximum")
+	}
+	const prefix = `"prompt":"test","image_urls":[`
+	const url = `"https://media.example/fixture"`
+	mediaRequest(t, "/images/generations", checked, prefix+url+"]", false)
+	out := mediaRequest(t, "/images/generations", checked, prefix+strings.Repeat(url+",", 50)+url+"]", true)
+	items, _ := out["input_references"].([]any)
+	if len(items) != 51 {
+		t.Fatal("flat image conversion dropped references")
+	}
+	mediaRequest(t, "/images/generations", checked, prefix+strings.Repeat(url+",", 50)+`"http://media.example/fixture"]`, false)
+}
+
+func TestVideoReferenceUpstreamCounts(t *testing.T) {
+	page := strings.Replace(referenceProfilePage, `{"type":"audio"},{"type":"video"}`,
+		`{"type":"audio","supported_inputs":{"references":{"max":13}}},{"type":"video","supported_inputs":{"references":{"max":12}}}`, 1)
+	page = strings.Replace(page, `"role":`, `"references":{"max":34},"role":`, 1)
+	records := MergeCatalog(nil, referenceCatalog(t, page), false)
+	m := records[0]
+	m.Verified, m.Enabled, m.MaxCost = true, true, "1"
+	m.Params.MaxImages, m.Params.MaxVideos, m.Params.MaxAudios = 0, 0, 0
+	out, err := ReviewCatalog(records, []Model{m})
+	if err != nil || out[0].Params.MaxImages != 34 || out[0].Params.MaxVideos != 12 || out[0].Params.MaxAudios != 13 {
+		t.Fatal("cleared reference counts did not resume the discovered limits")
+	}
+	for _, counts := range [][3]int{{35, 12, 13}, {34, 13, 13}, {34, 12, 14}} {
+		m.Params.MaxImages, m.Params.MaxVideos, m.Params.MaxAudios = counts[0], counts[1], counts[2]
+		if _, err := ReviewCatalog(records, []Model{m}); err == nil {
+			t.Fatal("accepted count above the declared maximum")
+		}
+	}
+}
+
+func TestVideoReferenceFrameOnlyCatalogUpgrade(t *testing.T) {
+	page := strings.Replace(referenceProfilePage, `"video_tokens":"1","video_tokens_with_video_input":"2"`, `"duration_seconds":"1"`, 1)
+	page = strings.Replace(page, `"required_input_modalities":["text"]`, `"required_input_modalities":["text","image"]`, 1)
+	current := referenceCatalog(t, page)
+	legacy := current[0]
+	legacy.Params.Inputs = []string{Text, "audio", Video}
+	rows := MergeCatalog(nil, []Model{legacy}, false)
+	rows[0].Enabled, rows[0].Verified, rows[0].MaxCost = true, true, "1"
+	kept := MergeCatalog(rows, current, true)
+	if !kept[0].Enabled || !sameCatalogParams(kept[0].Params, legacy.Params) || !slices.Contains(kept[0].discovered().Inputs, Image) {
+		t.Fatal("legacy frame-only grant was disabled or implicitly expanded")
+	}
+	const prompt = `"prompt":"test"`
+	normal := prompt + `,"input_references":[` + imagePart + `]`
+	mediaRequest(t, "/videos", kept[0].Params, normal, false)
+	mediaRequest(t, "/videos", kept[0].Params, prompt+`,"frame_images":[`+firstFrame+`]`, true)
+	edit := kept[0]
+	edit.Params.Inputs = kept[0].discovered().Inputs
+	approved, err := ReviewCatalog(kept, []Model{edit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaRequest(t, "/videos", approved[0].Params, prompt, false)
+	mediaRequest(t, "/videos", approved[0].Params, normal, true)
+	mediaRequest(t, "/videos", approved[0].Params, normal+`,"frame_images":[`+firstFrame+`]`, false)
 }
