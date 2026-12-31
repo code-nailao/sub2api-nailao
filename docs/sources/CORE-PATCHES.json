@@ -3875,8 +3875,8 @@
         "deepseek_usage_recovery",
         "deepseek_usage_review"
       ],
-      "sha256": "f134b43f447171fcd0db81c07c84309cae7f96ec572faa743fc05467b6715f0a",
-      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Preserves the deduction identity for confirmed tool settlements and recovery notifications. Gives checkpoints and expired empty placeholders separate scan budgets and cursors on the single background owner. Bounds each settlement and advances through failed rows without skipping unattempted work. Records failures within the current scan budget and summarizes progress per page without logging individual requests or errors. Gives post-commit cache work a separate short deadline tied to background shutdown, even when the page deadline coincides with commit. During compatibility rollout the production worker enforces existing review decisions without issuing new ones until the rollback generation can also enforce them."
+      "sha256": "d8d2c90bc11f6915f04c556cbb970db03cebd9d76db1735e17b7fc40ed405e86",
+      "reason": "Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Preserves the deduction identity for confirmed tool settlements and recovery notifications. Gives checkpoints and expired empty placeholders separate scan budgets and cursors on the single background owner. Bounds each settlement and advances through failed rows without skipping unattempted work. Records failures within the current scan budget and summarizes progress per page without logging individual requests or errors. Gives post-commit cache work a separate short deadline tied to background shutdown, even when the page deadline coincides with commit. The production worker records decisions on the review-aware rollback baseline."
     },
     {
       "path": "backend/internal/service/deepseek_tools_recovery_test.go",
@@ -3884,8 +3884,8 @@
         "deepseek_usage_recovery",
         "deepseek_usage_review"
       ],
-      "sha256": "d50896101237a4985fac9411e9c23c27526c47753e55f33ae04b2a7cc4c7ad4e",
-      "reason": "Checks independent progress with full pages and read failures, per-item and page deadlines, wraparound, single-owner startup and cancellation with an active transaction. Tests page-level progress and timed failure tracking, including tracking outages and owner handoff during a write. Checks all three cache invalidations at the settlement deadline, committed replay, post-commit timeout and cancellation without reapplying a charge. During compatibility rollout check production registration policy, serving isolation and independent queue progress."
+      "sha256": "9f93c48354b6bfdc3a24a298883c19cbcc958d1944d72485e2b00bfcfd62aa0b",
+      "reason": "Checks independent progress with full pages and read failures, per-item and page deadlines, wraparound, single-owner startup and cancellation with an active transaction. Tests page-level progress and timed failure tracking, including tracking outages and owner handoff during a write. Checks all three cache invalidations at the settlement deadline, committed replay, post-commit timeout and cancellation without reapplying a charge. Verifies production registration, serving isolation and progress for both queues."
     },
     {
       "path": "backend/internal/service/deepseek_tools_response.go",

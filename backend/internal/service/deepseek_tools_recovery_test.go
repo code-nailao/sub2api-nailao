@@ -382,7 +382,7 @@ func TestDeepSeekUsageRecoveryProductionHandoff(t *testing.T) {
 			}
 			require.EqualValues(t, 1, failed.Load())
 			require.EqualValues(t, 2, settled.Load(), "healthy and empty queues both advance")
-			require.Zero(t, tracked.Load(), "a rollback target that predates review cannot enforce new holds")
+			require.EqualValues(t, 1, tracked.Load(), "only the failed item should request a recovery decision")
 		})
 	})
 }
