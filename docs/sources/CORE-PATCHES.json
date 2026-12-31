@@ -5379,16 +5379,16 @@
       "features": [
         "chat_responses_terminal"
       ],
-      "sha256": "58daeae80f541e8db300b096addea30b046fb039e7f8f771c28db238e2f04595",
-      "reason": "Validates framed Chat outcomes before the Responses converter finalizes the stream."
+      "sha256": "c138571a0a49c4821e730ed77b5f5cd43b6f3125e1191e8691092e59760589dc",
+      "reason": "Validates framed Chat outcomes before the Responses converter finalizes the stream. Rejects content and modern or legacy tool deltas after the first finish, even when a later frame repeats the same finish reason."
     },
     {
       "path": "backend/internal/service/sources_chat_responses_terminal_test.go",
       "features": [
         "chat_responses_terminal"
       ],
-      "sha256": "a3e8b725f70499d2fad6a5cfb9bb82be2f34369c1b6f2e07a8f060c9c10a7df6",
-      "reason": "Tests ordinary and hosted Responses terminal behavior, confirmed usage settlement without replay, and zero cost for an unmetered failure with flat pricing."
+      "sha256": "0704729da800e23662d2aeadc19004b954aa371238dd4baa572ec05572efd1d7",
+      "reason": "Tests ordinary and hosted Responses terminal behavior, confirmed usage settlement without replay, and zero cost for an unmetered failure with flat pricing. Checks late output after a finish and allows deltas in the first terminal frame and empty repeated terminals."
     },
     {
       "path": "backend/internal/service/sources_deepseek_search.go",
@@ -23386,10 +23386,11 @@
     {
       "path": "backend/internal/service/sources_stream_usage_conflict_test.go",
       "features": [
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "chat_responses_terminal"
       ],
-      "sha256": "29eafa0375d302312fd007f8bffd56099592c302c3db8cef5abe762d7af799ea",
-      "reason": "Exercise synthetic contradictory terminal signals, truncated frames, errors, late counters and disconnects across HTTP forwarding paths. Check delivery, original metering and the stored pricing basis."
+      "sha256": "b267212d1ad6e10a884391b635924ffe9b40110aa17054e2190b5eea20c433a6",
+      "reason": "Exercise synthetic contradictory terminal signals, truncated frames, errors, late counters and disconnects across HTTP forwarding paths. Check delivery, original metering and the stored pricing basis. Requires an explicit Responses bridge failure for an upstream Chat error while still recording confirmed usage and the original failure signal."
     },
     {
       "path": "backend/internal/service/sources_stream_usage_evidence.go",
@@ -23402,10 +23403,11 @@
     {
       "path": "backend/internal/service/sources_stream_usage_evidence_test.go",
       "features": [
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "chat_responses_terminal"
       ],
-      "sha256": "781df7fc73c93f48bac699ef5b93a18ceb14ad77135257d6dc0fca428c15f8fa",
-      "reason": "Exercises synthetic forwarding and pricing across HTTP streams, partial, failed and drained results, conversion boundaries, privacy, legacy data and billing fingerprint stability. Terminate the positive Messages conversion fixture with a real dispatch boundary."
+      "sha256": "b5f2f0e541cc0c23ee013edb918666cbbebc73ae09f85f0307b732bef7274579",
+      "reason": "Exercises synthetic forwarding and pricing across HTTP streams, partial, failed and drained results, conversion boundaries, privacy, legacy data and billing fingerprint stability. Terminate the positive Messages conversion fixture with a real dispatch boundary. Uses a complete Chat finish frame for the successful Responses conversion and checks the partial usage evidence on truncation."
     },
     {
       "path": "backend/internal/repository/sources_managed_search_evidence_pg_test.go",

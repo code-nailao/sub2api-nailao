@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/tidwall/gjson"
 )
 
 var (
@@ -74,34 +75,43 @@ func (t *chatResponsesTerminal) parse(event openAICompatSSEFrame) (*apicompat.Ch
 		return chunk, false, errChatResponsesInvalidEvent
 	}
 	t.seen, t.index = true, choice.Index
-	if choice.FinishReason == nil || *choice.FinishReason == "" {
-		if t.reason != "" && chatDeltaHasOutput(choice.Delta) {
-			return chunk, false, errChatResponsesInvalidEvent
-		}
-		return chunk, false, nil
+	reason := ""
+	if choice.FinishReason != nil {
+		reason = *choice.FinishReason
 	}
-	reason := *choice.FinishReason
+	if chatResponsesFailure(reason) {
+		return chunk, false, errChatResponsesStreamFailed
+	}
+	if t.reason != "" && chatDeltaHasOutput(choice.Delta, payload) {
+		return chunk, false, errChatResponsesInvalidEvent
+	}
+
 	switch reason {
+	case "":
+		return chunk, false, nil
 	case "stop", "length", "content_filter", "tool_calls", "function_call":
 		if _, duplicate := requestmodel.ConflictingField("", raw); duplicate || (t.reason != "" && t.reason != reason) {
 			return nil, false, errChatResponsesInvalidEvent
 		}
 		t.reason = reason
 		return chunk, false, nil
-	case "error", "canceled", "cancelled":
-		return chunk, false, errChatResponsesStreamFailed
 	default:
 		return chunk, false, errChatResponsesInvalidEvent
 	}
 }
 
-func chatDeltaHasOutput(delta apicompat.ChatDelta) bool {
+func chatDeltaHasOutput(delta apicompat.ChatDelta, payload string) bool {
 	for _, text := range []*string{delta.Content, delta.ReasoningContent, delta.Reasoning, delta.Refusal} {
 		if text != nil && *text != "" {
 			return true
 		}
 	}
-	return len(delta.ToolCalls) > 0
+	if len(delta.ToolCalls) > 0 {
+		return true
+	}
+	// ChatDelta omits the deprecated function_call field, but a late
+	// legacy function delta still contradicts an earlier finish.
+	return gjson.Get(payload, "choices.0.delta.function_call").Type != gjson.Null
 }
 
 func chatResponsesFailure(value string) bool {

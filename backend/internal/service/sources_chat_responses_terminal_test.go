@@ -27,12 +27,12 @@ func TestChatResponsesBridgeRequiresConfirmedTerminal(t *testing.T) {
 	const errorData = `data: {"error":{"message":"private fixture detail"},"usage":{"prompt_tokens":70,"completion_tokens":90}}` + "\n\n"
 
 	for _, tc := range []struct {
-		name, wire, endReason string
-		terminal              string
-		cause                 error
-		usage                 int
-		sse, heartbeat        bool
-		wantOutput            string
+		name, wire, endReason    string
+		terminal                 string
+		cause                    error
+		usage                    int
+		sse, heartbeat           bool
+		wantOutput, rejectOutput string
 	}{
 		{name: "empty EOF", cause: ErrOpenAIUpstreamStreamTruncated, endReason: "eof"},
 		{name: "comments only", wire: ": ping\n\n", cause: ErrOpenAIUpstreamStreamTruncated, endReason: "eof"},
@@ -46,6 +46,11 @@ func TestChatResponsesBridgeRequiresConfirmedTerminal(t *testing.T) {
 		{name: "invalid finish reason", wire: partial + strings.Replace(finish, "stop", "unknown", 1) + done, cause: errChatResponsesInvalidEvent, endReason: "eof", sse: true},
 		{name: "canceled finish", wire: partial + strings.Replace(finish, "stop", "cancelled", 1) + done, cause: errChatResponsesStreamFailed, endReason: "failed", sse: true},
 		{name: "contradictory finish", wire: partial + finish + strings.Replace(finish, "stop", "length", 1) + done, cause: errChatResponsesInvalidEvent, endReason: "eof", sse: true},
+		{name: "post finish text with repeated stop", wire: partial + finish + `data: {"choices":[{"delta":{"content":"fixture late text"},"finish_reason":"stop"}]}` + "\n\n" + done, cause: errChatResponsesInvalidEvent, endReason: "eof", sse: true, rejectOutput: "fixture late text"},
+		{name: "post finish tool with repeated stop", wire: partial + finish + `data: {"choices":[{"delta":{"tool_calls":[{"id":"call_late","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"stop"}]}` + "\n\n" + done, cause: errChatResponsesInvalidEvent, endReason: "eof", sse: true, rejectOutput: "call_late"},
+		{name: "post finish legacy function without a finish reason", wire: partial + finish + `data: {"choices":[{"delta":{"function_call":{"name":"lookup","arguments":"{}"}},"finish_reason":null}]}` + "\n\n" + done, cause: errChatResponsesInvalidEvent, endReason: "eof", sse: true},
+		{name: "post finish repeated stop with empty delta", wire: partial + finish + `data: {"choices":[{"delta":{"content":"","function_call":null},"finish_reason":"stop"}]}` + "\n\n" + usage + done, terminal: "response.completed", endReason: "done", usage: 3, sse: true},
+		{name: "first finish can carry text", wire: `data: {"choices":[{"delta":{"content":"fixture final text"},"finish_reason":"stop"}]}` + "\n\n" + done, terminal: "response.completed", endReason: "done", sse: true, wantOutput: "fixture final text"},
 		{name: "duplicate finish key", wire: strings.Replace(finish, `"finish_reason":"stop"`, `"finish_reason":"error","finish_reason":"stop"`, 1), cause: errChatResponsesInvalidEvent, endReason: "eof"},
 		{name: "error alone with unconfirmed usage", wire: errorData + done, cause: errChatResponsesStreamFailed, endReason: "failed"},
 		{name: "error between usage and finish", wire: partial + usage + errorData + finish + done, cause: errChatResponsesStreamFailed, endReason: "failed", usage: 3, sse: true},
@@ -84,11 +89,13 @@ func TestChatResponsesBridgeRequiresConfirmedTerminal(t *testing.T) {
 			require.NotNil(t, result)
 			require.False(t, result.ClientDisconnect)
 			require.Equal(t, tc.usage, result.Usage.OutputTokens)
-			require.Equal(t, tc.endReason, result.streamUsage.EndReason)
 
 			wire := rec.Body.String()
 			if tc.wantOutput != "" {
 				require.Contains(t, wire, tc.wantOutput)
+			}
+			if tc.rejectOutput != "" {
+				require.NotContains(t, wire, tc.rejectOutput)
 			}
 			require.NotContains(t, wire, "private fixture detail")
 			if tc.cause != nil {
@@ -100,6 +107,7 @@ func TestChatResponsesBridgeRequiresConfirmedTerminal(t *testing.T) {
 					require.Equal(t, http.StatusBadGateway, rec.Code)
 					require.NotEmpty(t, gjson.Get(wire, "error.code").Str)
 					require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+					require.Equal(t, tc.endReason, result.streamUsage.EndReason)
 					return
 				}
 				ops, ok := GetOpsStreamError(c)
@@ -114,6 +122,7 @@ func TestChatResponsesBridgeRequiresConfirmedTerminal(t *testing.T) {
 				require.Equal(t, 1, strings.Count(wire, "data: [DONE]"))
 			}
 
+			require.Equal(t, tc.endReason, result.streamUsage.EndReason)
 			require.Equal(t, http.StatusOK, rec.Code)
 			createdID, lastNumber := "", -1
 			var terminal *apicompat.ResponsesResponse
