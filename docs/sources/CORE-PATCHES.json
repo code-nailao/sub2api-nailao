@@ -23176,8 +23176,17 @@
         "usage_inflight",
         "usage_inflight_reads"
       ],
-      "sha256": "77c92f2e2ea84245f986bc94279923c8ee307a260ca0e84ce37805ef2396acf4",
-      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers. Executes the bounded read by script digest with the standard NOSCRIPT fallback and skips fetches that are already canceled."
+      "sha256": "5eae408304339b72e3f514d1d04b4bf4047e46ab1a0c3245d14bfa7dc5d6dc57",
+      "reason": "Uses direct exact and prefix indexes, verifies healthy writer leases and loads private details only for an authenticated administrator. Fetches bounded candidates, writer coverage and the authorized projection in a single Redis script, validates ownership and identifiers, and reuses only per-batch decoding buffers. Executes the bounded read by script digest with the standard NOSCRIPT fallback and skips fetches that are already canceled. Flags missing live public payloads and checks empty ID buckets against bounded evidence in the same authorized projection without returning evidence rows or persisting the warning. Validates the whole candidate window before selecting overlapping model queries and limits each ordered model independently. Preserves the authenticated filter when opting out of sharing and requires an explicit boolean stream field before selecting any rows."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_coverage_test.go",
+      "features": [
+        "usage_inflight_reads",
+        "usage_inflight"
+      ],
+      "sha256": "9e26889dbfc00842ef1b7197c93f61f30f2099cf44aebdf1fc0d4cf991539f55",
+      "reason": "Exercises missing rows, scoped lookup evidence, collisions, damaged public and administrative projections, normal completion, score expiry and bounded sampling. Checks both stored boolean values and rejects missing, null or incorrectly typed stream fields in personal and administrative reads, including evidence and unrequested model rows."
     },
     {
       "path": "backend/internal/sourcesinflight/store.go",
@@ -23200,18 +23209,20 @@
     {
       "path": "backend/internal/handler/sources_usage_inflight.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "e784817901c80b682be8da2823f55718f26d6418d338c225f7a5e623702982a6",
-      "reason": "Checks role, active personal ownership and key scope, copies selected labels, excludes team traffic and follows the handler through disconnect and metering."
+      "sha256": "e5406513c165f1461eb29a3754069c2d0c6013759e65f4ba699e25848feabea1",
+      "reason": "Checks role, active personal ownership and key scope, copies selected labels, excludes team traffic and follows the handler through disconnect and metering. Keeps authorized administrative key reads independent when the key identity or creator is unavailable."
     },
     {
       "path": "backend/internal/handler/sources_usage_inflight_test.go",
       "features": [
-        "usage_inflight"
+        "usage_inflight",
+        "usage_inflight_reads"
       ],
-      "sha256": "7e5602b377d5cc5ce36fb3e9cda2a5f92186bbaaf3bd5785ba5a81a3d9de3c27",
-      "reason": "Tests ownership, cancellation, settlement and selected account retries with checked writes and authentication data distinct from synthetic payloads."
+      "sha256": "c44bf9cd903d58ab1ce40d53fd842bcc45899b063fd505704a77eacb8ec35f58",
+      "reason": "Tests ownership, cancellation, settlement and selected account retries with checked writes and authentication data distinct from synthetic payloads. Verifies separate budgets for legacy and incomplete key identities and preserves eligible session and named key sharing across identical and distinct model filters."
     },
     {
       "path": "backend/internal/handler/sources_usage_inflight_ws.go",
@@ -23274,8 +23285,8 @@
       "features": [
         "usage_inflight_reads"
       ],
-      "sha256": "3026fe160d9a92739f9438278f186aadc5318bc689c82375f323c6c2b7f44c24",
-      "reason": "Coalesces overlapping reads by viewer, administrative key scope and full filter within a store. Isolates cancellation, enforces the read budget and gives callers independent results without caching completed snapshots. Bounds all running reads, retaining execution slots until blocked operations finish. Preserves cancellation and deadlines for independent reads and reports unavailable immediately for excess distinct work."
+      "sha256": "17915953498212fda1fdcc02ea3111e8186f37ac066a096e8ce6c6b6392aafed",
+      "reason": "Coalesces equivalent in-flight reads within a store. Model-only filters with identical viewer, view and administrative key ownership may share one pending candidate read. Charges a slot per distinct filter until the worker exits, seals before decoding, and isolates deadlines, cancellation and caller-owned results. Excludes independent reads from both joining and publishing pending calls without bypassing the execution limit."
     },
     {
       "path": "backend/internal/sourcesinflight/list_read_test.go",
@@ -23283,8 +23294,17 @@
         "usage_inflight_reads",
         "usage_inflight"
       ],
-      "sha256": "6ab18b1fdacd425990382cb471d00625b42170e127800c519560c2e4fb703ed9",
-      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache. Check the Redis test hook type and resolve the isolated child from the current executable."
+      "sha256": "b9359107ba0bee95c44242d1d0afa0aa5f76e995e918ef9e0c7f2edb1eda8e02",
+      "reason": "Verifies round trips, concurrent readers and cancellation, scope separation, full candidate ordering, payload validation, error recovery and handoff to a new publisher with isolated synthetic data. Exercises blocked shared and independent reads at capacity, cancellation without premature slot reuse, recovery, connection limits and script reloading in an isolated cache. Check the Redis test hook type and resolve the isolated child from the current executable. Covers saturation with independent compound filters and with distinct models sharing one outstanding command."
+    },
+    {
+      "path": "backend/internal/sourcesinflight/list_model_test.go",
+      "features": [
+        "usage_inflight_reads",
+        "usage_inflight"
+      ],
+      "sha256": "7a48035fa60e5deae9983bfc728552934b2cdc1e7efeb7c2c46c632bc55bdb1b",
+      "reason": "Checks late sparse matches, per-model ordering and truncation, ownership isolation, unrequested corrupt records, cancellations, closure and fresh reads after a shared fetch."
     },
     {
       "path": "backend/internal/sourcesinflight/write_batch.go",

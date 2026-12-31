@@ -348,7 +348,7 @@ func requireUnavailableNow(t *testing.T, ch <-chan Snapshot) {
 }
 
 func TestInflightListSaturatedAndUnshareable(t *testing.T) {
-	for _, mode := range []string{"saturated", "unshareable"} {
+	for _, mode := range []string{"saturated", "models", "unshareable"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				release := make(chan struct{})
@@ -364,20 +364,27 @@ func TestInflightListSaturatedAndUnshareable(t *testing.T) {
 					// A principal with no stable key ID must never join another read.
 					ctx = adminaccess.WithPrincipal(ctx, &adminaccess.Principal{Policy: adminaccess.Policy{FullAccess: true}})
 				}
+				// Distinct model-only filters can share one command. They
+				// still consume the same bounded set of execution slots.
+				commands := maxPendingLists
+				suffix := "&api_key_id=11"
+				if mode == "models" {
+					commands, suffix = 1, ""
+				}
 				var waiting []<-chan Snapshot
 				for i := range maxPendingLists {
-					raw := fmt.Sprintf("model=fixture-%d", i)
+					raw := fmt.Sprintf("model=fixture-%d", i) + suffix
 					if mode == "unshareable" {
 						raw = ""
 					}
 					waiting = append(waiting, asyncList(ctx, s, query(t, raw, true)))
 				}
 				synctest.Wait()
-				require.EqualValues(t, maxPendingLists, probe.reads.Load())
-				if mode == "saturated" {
+				require.EqualValues(t, commands, probe.reads.Load())
+				if mode != "unshareable" {
 					require.Len(t, s.reads.pending, maxPendingLists)
 					// A follower can still join a running scope at capacity.
-					follower := asyncList(ctx, s, query(t, "model=fixture-0", true))
+					follower := asyncList(ctx, s, query(t, "model=fixture-0"+suffix, true))
 					synctest.Wait()
 					require.Empty(t, follower)
 					waiting = append(waiting, follower)
@@ -398,7 +405,7 @@ func TestInflightListSaturatedAndUnshareable(t *testing.T) {
 				again := asyncList(ctx, s, query(t, "model=again", true))
 				synctest.Wait()
 				requireUnavailableNow(t, again)
-				require.EqualValues(t, maxPendingLists, probe.reads.Load())
+				require.EqualValues(t, commands, probe.reads.Load())
 				unblock()
 				synctest.Wait()
 				require.Zero(t, s.reads.running)

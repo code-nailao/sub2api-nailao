@@ -7,19 +7,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesinflight/inflighttest"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func inflightTestRouter(t *testing.T) (*gin.Engine, *sourcesinflight.Store) {
@@ -311,4 +317,95 @@ func TestInflightSocketRetryAndLateCallbacks(t *testing.T) {
 	})
 	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/responses", nil))
 	inflightWait(t, s, 0, "", 0)
+}
+
+// Hold the transport past the first deadline. A second independent caller
+// still has its own budget even when both requests resolve to the same user.
+func TestInflightAdminReadBudget(t *testing.T) {
+	type login struct {
+		method    string
+		principal *adminaccess.Principal
+	}
+	key := func(id string, creator int64) login {
+		return login{service.AuditAuthMethodAdminAPIKey, &adminaccess.Principal{
+			KeyID: id, CreatorID: creator, Policy: adminaccess.Policy{FullAccess: true},
+		}}
+	}
+	jwt := login{method: "jwt"}
+	legacy := login{method: service.AuditAuthMethodAdminAPIKey}
+	full := key("fixture", 7)
+	for _, tc := range []struct {
+		name          string
+		first, second login
+		share         bool
+	}{
+		{"session_then_legacy", jwt, legacy, false},
+		{"legacy_then_session", legacy, jwt, false},
+		{"legacy_twice", legacy, legacy, false},
+		{"missing_identity", key("", 7), key("", 7), false},
+		{"blank_identity", key(" ", 7), key(" ", 7), false},
+		{"missing_creator", key("fixture", 0), key("fixture", 0), false},
+		{"different_keys", full, key("other", 7), false},
+		{"different_creators", full, key("fixture", 8), false},
+		{"key_and_session", full, jwt, false},
+		{"same_session", jwt, jwt, true},
+		{"same_key", full, key("fixture", 7), true},
+	} {
+		for _, model := range []string{"first", "other"} {
+			t.Run(tc.name+"/"+model, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					release := make(chan struct{})
+					var calls atomic.Int32
+					base := redis.NewClient(&redis.Options{
+						Addr: new(net.TCPAddr).String(), // Avoid hostname resolution in virtual time.
+						Dialer: func(context.Context, string, string) (net.Conn, error) {
+							calls.Add(1)
+							<-release
+							return nil, errors.New("fixture offline")
+						},
+					})
+					defer base.Close()
+					reader := sourcesinflight.NewReader(base)
+					defer reader.Close()
+					defer close(release)
+					h := &Handlers{Inflight: reader}
+					start := func(id login, model string) <-chan *httptest.ResponseRecorder {
+						ctx := t.Context()
+						if id.principal != nil {
+							ctx = adminaccess.WithPrincipal(ctx, id.principal)
+						}
+						w := httptest.NewRecorder()
+						c, _ := gin.CreateTestContext(w)
+						c.Request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/admin/usage/inflight?model="+model, nil)
+						c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 7})
+						c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
+						c.Set("auth_method", id.method)
+						done := make(chan *httptest.ResponseRecorder, 1)
+						go func() { h.AdminInflight(c); done <- w }()
+						synctest.Wait()
+						return done
+					}
+					first := start(tc.first, "first")
+					time.Sleep(70 * time.Millisecond)
+					second := start(tc.second, model)
+					time.Sleep(15 * time.Millisecond)
+					synctest.Wait()
+					require.Len(t, first, 1)
+					if tc.share {
+						require.Len(t, second, 1)
+						require.EqualValues(t, 1, calls.Load())
+					} else {
+						require.Empty(t, second)
+						require.EqualValues(t, 2, calls.Load())
+					}
+					for _, done := range []<-chan *httptest.ResponseRecorder{first, second} {
+						w := <-done
+						require.Equal(t, http.StatusOK, w.Code)
+						require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+						require.Equal(t, "false", gjson.GetBytes(w.Body.Bytes(), "data.available").Raw)
+					}
+				})
+			})
+		}
+	}
 }

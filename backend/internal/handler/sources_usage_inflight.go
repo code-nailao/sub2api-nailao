@@ -30,9 +30,10 @@ func (h *Handlers) listInflight(c *gin.Context, admin bool) {
 	ctx := c.Request.Context()
 	role, _ := middleware.GetUserRoleFromContext(c)
 	method := c.GetString("auth_method")
+	principal := adminaccess.FromContext(ctx)
 	// User JWT middleware sets a subject and role but no auth_method.
 	// The same routes are also mounted on the internal MCP dispatcher.
-	authorized := (role == service.RoleUser || role == service.RoleAdmin) && (method == "" || method == "jwt") && adminaccess.FromContext(ctx) == nil
+	authorized := (role == service.RoleUser || role == service.RoleAdmin) && (method == "" || method == "jwt") && principal == nil
 	if admin {
 		authorized = role == service.RoleAdmin && (method == "jwt" || method == service.AuditAuthMethodAdminAPIKey)
 	}
@@ -44,6 +45,12 @@ func (h *Handlers) listInflight(c *gin.Context, admin bool) {
 	if !ok {
 		response.BadRequest(c, "Invalid live usage filter")
 		return
+	}
+	// A legacy key may resolve to the same operator as a session without
+	// carrying a stable key identity. Keep its read budget independent.
+	if method == service.AuditAuthMethodAdminAPIKey &&
+		(principal == nil || principal.CreatorID <= 0 || strings.TrimSpace(principal.KeyID) == "") {
+		f = f.WithoutSharing()
 	}
 	response.Success(c, h.Inflight.List(ctx, f))
 }

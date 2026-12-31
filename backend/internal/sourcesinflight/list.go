@@ -17,6 +17,7 @@ import (
 const (
 	maxCandidates = 512
 	maxRows       = 100
+	maxEvidence   = 64 // Only for empty ID lookups. Never a second result window.
 )
 
 type Snapshot struct {
@@ -30,7 +31,14 @@ type Filter struct {
 	viewer                    int64
 	user, key, group, account int64
 	model, exact, prefix      string
-	admin                     bool
+	admin, independent        bool
+}
+
+// WithoutSharing keeps the same viewer and filters but reserves an
+// independent read within the usual execution limit.
+func (f Filter) WithoutSharing() Filter {
+	f.independent = true
+	return f
 }
 
 // Parse uses RawQuery so invalid escaping and duplicated filters cannot be
@@ -131,8 +139,14 @@ local healthy = redis.call("ZCOUNT", KEYS[2], "(" .. (now - tonumber(ARGV[3])), 
 if healthy == 0 then return {} end
 local partial = healthy ~= redis.call("ZCARD", KEYS[2]) or redis.call("EXISTS", KEYS[3]) == 1
 local limit = tonumber(ARGV[2])
-local ids = redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", "(" .. (now - tonumber(ARGV[1])), "LIMIT", 0, limit + 1)
-if #ids > limit then
+local since = "(" .. (now - tonumber(ARGV[1]))
+local ids = redis.call("ZREVRANGEBYSCORE", KEYS[1], "+inf", since, "LIMIT", 0, limit + 1)
+local evidence = not partial and #ids == 0 and KEYS[4]
+if evidence then
+  -- An empty bucket is normally a miss. Check one bounded, same-scope
+  -- sample for independent evidence only; never mix it into the results.
+  ids = redis.call("ZREVRANGEBYSCORE", KEYS[4], "+inf", since, "LIMIT", 0, tonumber(ARGV[7]))
+elseif #ids > limit then
   partial = true
   ids[#ids] = nil
 end
@@ -148,7 +162,7 @@ if ARGV[6] ~= "" then
 end
 local values = {}
 if #keys > 0 then values = redis.call("MGET", unpack(keys)) end
-return {partial and "partial" or "ok", ids, values}`
+return {evidence and "evidence" or partial and "partial" or "ok", ids, values}`
 
 var listScript = redis.NewScript(candidates)
 
@@ -193,13 +207,20 @@ func (s *Store) fetchList(ctx context.Context, f Filter) []any {
 	if f.admin {
 		detailPrefix = adminPrefix
 	}
+	keys := []string{index, writersKey, gapKey}
 	if f.exact != "" {
-		index = lookupIndex(index, f.exact, false)
+		keys[0] = lookupIndex(index, f.exact, false)
+		// Prefer the narrower sibling bucket when the writer maintains one.
+		if len(bareID(f.exact)) >= 8 {
+			index = lookupIndex(index, f.exact, true)
+		}
+		keys = append(keys, index)
 	} else if f.prefix != "" {
-		index = lookupIndex(index, f.prefix, true)
+		keys[0] = lookupIndex(index, f.prefix, true)
+		keys = append(keys, index)
 	}
-	batch, err := listScript.Run(ctx, s.client, []string{index, writersKey, gapKey},
-		s.ttl.Milliseconds(), maxCandidates, heartbeatLease.Milliseconds(), owner, rowPrefix, detailPrefix).Slice()
+	batch, err := listScript.Run(ctx, s.client, keys,
+		s.ttl.Milliseconds(), maxCandidates, heartbeatLease.Milliseconds(), owner, rowPrefix, detailPrefix, maxEvidence).Slice()
 	if err != nil {
 		return nil
 	}
@@ -207,6 +228,20 @@ func (s *Store) fetchList(ctx context.Context, f Filter) []any {
 }
 
 func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
+	return decodeWindow(ctx, f, batch, nil).limitRows()
+}
+
+func (out Snapshot) limitRows() Snapshot {
+	if len(out.Items) > maxRows {
+		out.Truncated = true
+		out.Items = out.Items[:maxRows:maxRows]
+	}
+	return out
+}
+
+// Keep the full validated candidate window until each model has its own
+// slice. Only callers with identical access to the same index can reach it.
+func decodeWindow(ctx context.Context, f Filter, batch []any, models map[string]Snapshot) Snapshot {
 	var out Snapshot
 	if len(batch) != 3 || ctx.Err() != nil {
 		return out
@@ -218,7 +253,8 @@ func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
 	if f.admin {
 		count *= 2
 	}
-	if !statusOK || (status != "ok" && status != "partial") || !idsOK || !valuesOK ||
+	evidence := status == "evidence" && (f.exact != "" || f.prefix != "") && len(ids) <= maxEvidence
+	if !statusOK || (status != "ok" && status != "partial" && !evidence) || !idsOK || !valuesOK ||
 		len(ids) > maxCandidates || len(values) != count {
 		return out
 	}
@@ -227,7 +263,13 @@ func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
 	// Reuse decode scratch only within this batch. Reset the targets before
 	// each unmarshal so an omitted field cannot inherit a previous value.
 	var buf []byte
-	var item storedItem
+	// The writer always includes stream. Shadow it only while decoding so
+	// absent and null cannot be mistaken for an explicit false.
+	type wireItem struct {
+		storedItem
+		Stream *bool `json:"stream"`
+	}
+	var item wireItem
 	var detail storedDetails
 	for i, raw := range values[:len(ids)] {
 		if i%batchSize == 0 && ctx.Err() != nil {
@@ -241,18 +283,25 @@ func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
 			len(live) != 36 || uuid.Validate(live) != nil {
 			return out
 		}
-		if raw == nil { // a row lease can expire before its index
+		if raw == nil {
+			// Only fresh members reached this point. A missing primary
+			// payload leaves the result uncertain until repair or expiry.
+			// A sampled sibling without a payload cannot prove a match.
+			if !evidence {
+				out.Truncated = true
+			}
 			continue
 		}
 		str, ok := raw.(string)
 		if !ok || len(str) > 8192 {
 			return out
 		}
-		item = storedItem{}
+		item = wireItem{}
 		buf = append(buf[:0], str...)
-		if json.Unmarshal(buf, &item) != nil {
+		if json.Unmarshal(buf, &item) != nil || item.Stream == nil {
 			return out
 		}
+		item.Item.Stream = *item.Stream
 		r := Record{Item: item.Item, UserID: item.Owner}
 		if r.UserID != uid || r.LiveID != live || r.APIKeyID <= 0 || r.Model == "" || label(r.Model) != r.Model ||
 			timing.SafeID(r.RequestID) != r.RequestID ||
@@ -273,7 +322,16 @@ func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
 			}
 			r.AdminDetails = detail.AdminDetails
 		}
+		if models != nil {
+			if _, wanted := models[r.Model]; !wanted {
+				continue
+			}
+		}
 		if !f.matches(r) {
+			continue
+		}
+		if evidence {
+			out.Truncated = true
 			continue
 		}
 		if !f.admin {
@@ -282,15 +340,14 @@ func decodeList(ctx context.Context, f Filter, batch []any) Snapshot {
 		rows = append(rows, r)
 	}
 	sort.Slice(rows, func(i, j int) bool {
+		if models != nil && rows[i].Model != rows[j].Model {
+			return rows[i].Model < rows[j].Model
+		}
 		if rows[i].StartedAt.Equal(rows[j].StartedAt) {
 			return rows[i].LiveID < rows[j].LiveID
 		}
 		return rows[i].StartedAt.After(rows[j].StartedAt)
 	})
-	if len(rows) > maxRows {
-		out.Truncated = true
-		rows = rows[:maxRows:maxRows]
-	}
 	if ctx.Err() != nil {
 		return Snapshot{}
 	}
