@@ -193,8 +193,9 @@
             </button>
           </div>
         </div>
-        <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 break-all text-xs text-muted">
+        <p v-if="activeTab === 'usage' && applied && !rangeInvalid" role="status" class="mt-3 text-xs text-muted [overflow-wrap:anywhere]">
           {{ lookupText('filtered', { mode: lookupText(applied.startsWith('^') ? 'prefix' : 'exact'), id: applied.replace(/^\^/, '') }) }}
+          <span v-if="exactLookup && coverage && !listError">{{ lookupText('coverage.' + coverage) }}</span>
         </p>
         <p v-if="activeTab === 'usage' && exactLookup && matchWarning" role="alert" class="mt-2 text-sm text-amber-700 dark:text-amber-300">
           {{ lookupText(matchWarning) }}
@@ -216,16 +217,19 @@
           v-if="!rangeInvalid"
           v-model:paused="livePaused"
           :params="liveParams"
-          :history="matchBlocked || (exactLookup && (pagination.totalIsLowerBound || pagination.total > usageLogs.length)) ? [] : usageLogs"
+          :history="exactLookup && (matchBlocked || coverage || pagination.totalIsLowerBound || pagination.total > usageLogs.length) ? [] : usageLogs"
           :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
           :read="(params, options) => usageAPI.inflight(params, options)"
           :read-page="signal => readUsagePage(liveParams, signal)"
           @refresh="applyLivePage"
         />
         <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
-        <div v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length" role="status" class="card p-6 text-center text-sm text-muted">
-          {{ lookupText(matchBlocked ? 'matchEmpty' : 'noPersonalMatch') }}
-        </div>
+        <UsageLookupEmpty
+          v-else-if="applied && !rangeInvalid && !loading && !usageLogs.length"
+          :lookup="applied"
+          :blocked="matchBlocked"
+          class="card p-6"
+        />
         <UsageTable
           v-else-if="!rangeInvalid"
           :data="usageLogs"
@@ -273,6 +277,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import UsageLookupEmpty from '@/features/sources/usage-lookup/UsageLookupEmpty.vue'
 import type { UsageListRow } from '@/features/sources/usage/summary'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
@@ -427,7 +432,7 @@ const { t: lookupText } = useUsageLookupText()
 const requestFilter = useRequestFilter(startDate, endDate)
 const { draft, applied, error, rangeInvalid } = requestFilter
 const match = useRequestMatch()
-const { warning: matchWarning } = match
+const { warning: matchWarning, coverage } = match
 const exactLookup = computed(() => !!requestFilter.params.value.request_id)
 const matchBlocked = computed(() => exactLookup.value && !match.confirmed.value)
 const listError = ref('')

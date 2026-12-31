@@ -194,7 +194,7 @@
             v-model:paused="livePaused"
             admin
             :params="liveParams"
-            :history="matchBlocked || (exactLookup && (pagination.totalIsLowerBound || pagination.total > usageLogs.length)) ? [] : usageLogs"
+            :history="exactLookup && (matchBlocked || coverage || pagination.totalIsLowerBound || pagination.total > usageLogs.length) ? [] : usageLogs"
             :busy="liveBusy"
             :read="(params, options) => adminAPI.usage.inflight(params, options)"
             :read-page="signal => readUsagePage(1, pagination.page_size, signal)"
@@ -205,6 +205,17 @@
             <div v-if="lookupActive && loading && usageLogs.length === 0" class="grid min-h-40 place-items-center">
               <LoadingSpinner color="gray" size="sm" />
             </div>
+            <UsageLookupEmpty
+              v-else-if="(lookupActive || applied) && !logsFailed && !loading && !usageLogs.length"
+              admin
+              :lookup="lookupRoute.mode === 'lookup' ? lookupRoute.params.request_lookup : applied"
+              :blocked="matchBlocked"
+              class="px-4 py-8 sm:p-12"
+            >
+              <RouterLink :to="diagnosticsTo" class="inline-block rounded text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary">
+                {{ t('nav.requestDiagnostics') }}
+              </RouterLink>
+            </UsageLookupEmpty>
             <UsageTable
               v-else
               flat
@@ -223,14 +234,7 @@
               @ipGeoBatchFailed="handleIpGeoBatchFailed"
             >
               <template #empty>
-                <div v-if="lookupActive" class="space-y-1.5 text-center text-sm" role="status">
-                  <p class="font-medium text-highlighted">{{ lookupText(matchBlocked ? 'matchEmpty' : 'noMatch') }}</p>
-                  <p class="text-muted">{{ lookupText('noMatchHint') }}</p>
-                  <RouterLink :to="diagnosticsTo" class="inline-block rounded text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary">
-                    {{ t('nav.requestDiagnostics') }}
-                  </RouterLink>
-                </div>
-                <EmptyState v-else :title="t('usage.noRecords')" class="max-sm:p-0">
+                <EmptyState :title="t('usage.noRecords')" class="max-sm:p-0">
                   <template #action>
                     <RouterLink :to="diagnosticsTo" class="rounded text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-primary">
                       {{ t('nav.requestDiagnostics') }}
@@ -306,6 +310,7 @@ import { guardUsageExport } from '@/features/sources/usage-lookup/usageExport'
 import { UnconfirmedUsageExport, useRequestMatch } from '@/features/sources/usage-lookup/useRequestMatch'
 import { isBroadRequestSearch, readUsageLookup, usageDiagnosticsLink, usageRequestLookupId, withoutUsageLookup } from '@/features/sources/usage-lookup/query'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import UsageLookupEmpty from '@/features/sources/usage-lookup/UsageLookupEmpty.vue'
 import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -342,7 +347,7 @@ const router = useRouter()
 const lookupRoute = computed(() => readUsageLookup(route.query))
 const lookupActive = computed(() => lookupRoute.value.mode !== 'browse')
 const match = useRequestMatch()
-const { warning: matchWarning } = match
+const { warning: matchWarning, coverage } = match
 const exactLookup = computed(() => lookupRoute.value.mode === 'lookup' && !!lookupRoute.value.params.request_lookup)
 const matchBlocked = computed(() => exactLookup.value && !match.confirmed.value)
 const lookupRouteKey = computed(() => JSON.stringify(lookupRoute.value))
@@ -467,7 +472,7 @@ const requestFilter = useRequestFilter(startDate, endDate)
 const { draft: lookupDraft, applied, rangeInvalid, error: lookupError } = requestFilter
 const filters = ref<AdminUsageQueryParams>({ start_date: startDate.value, end_date: endDate.value })
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalIsLowerBound: false })
-const singleLookup = computed(() => lookupActive.value && !matchBlocked.value && !pagination.totalIsLowerBound &&
+const singleLookup = computed(() => lookupActive.value && !matchBlocked.value && !coverage.value && !pagination.totalIsLowerBound &&
   pagination.page === 1 && pagination.total === 1 && usageLogs.value.length === 1)
 const sortState = reactive({
   sort_by: 'created_at',
@@ -635,9 +640,9 @@ const lookupMessage = computed(() => {
   if (lookupError.value) return lookupText(lookupError.value)
   if (target.mode === 'invalid') return lookupText(target.message)
   if (target.mode === 'browse') return rangeInvalid.value ? lookupText('prefixRange') : ''
-  if (!target.params.usage_log_id) return lookupText('exactScope')
-  if (loading.value) return lookupText('linkedLoading')
-  return lookupText(singleLookup.value ? 'linkedFound' : 'linkedScope')
+  if (target.params.usage_log_id && loading.value) return lookupText('linkedLoading')
+  const scope = lookupText(!target.params.usage_log_id ? 'exactScope' : singleLookup.value ? 'linkedFound' : 'linkedScope')
+  return coverage.value && !logsFailed.value ? scope + ' ' + lookupText('coverage.' + coverage.value) : scope
 })
 
 const lookupControl = computed(() => ({

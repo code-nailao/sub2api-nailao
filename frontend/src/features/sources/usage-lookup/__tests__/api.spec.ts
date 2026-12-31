@@ -105,6 +105,20 @@ describe('live usage transport', () => {
 })
 
 describe('admin usage lookup transport', () => {
+  it.each(['usage', 'usage_and_recent_diagnostics'])('preserves %s coverage for summary and export pages', async coverage => {
+    payload = {
+      items: [{ request_id: 'local:fixture', request_match: 'message' }], total: 1,
+      request_match_revision: 'opaque', request_match_coverage: coverage,
+    }
+    for (const view of ['summary', undefined] as const) {
+      const admin = view ? await list({ request_lookup: 'msg_fixture' }, { view }) : await list({ request_lookup: 'msg_fixture' })
+      const personal = view ? await query({ request_id: 'msg_fixture' }, { view }) : await query({ request_id: 'msg_fixture' })
+      expect(admin).toEqual(payload)
+      expect(personal).toEqual(payload)
+    }
+    for (const [url] of requestUrl.mock.calls) expect(url).not.toContain('request_match_coverage')
+  })
+
   it('reads match state on the unwrapped data page for both roles without attaching it to a row', async () => {
     const result = { items: [{ request_id: 'client:fixture-A', request_match: 'client' }], total: 1,
       request_match_revision: 'opaque-fixture', request_match_incomplete: false }

@@ -2,7 +2,8 @@ import { computed, ref } from 'vue'
 import type { UsagePage } from '@/types'
 
 type Warning = 'matchIncomplete' | 'matchUnverified' | 'matchChanged'
-const fresh = () => ({ revision: '', warning: '' as Warning | '', total: 0, lowerBound: true })
+type Coverage = UsagePage['request_match_coverage']
+const fresh = () => ({ revision: '', coverage: undefined as Coverage, warning: '' as Warning | '', total: 0, lowerBound: true })
 
 // Lookahead reports a lower bound relative to this page, not a new count.
 // Keep the strongest evidence across page sizes, including a known exact total.
@@ -16,11 +17,13 @@ function includeTotal(known: { total: number; lowerBound: boolean }, page: Usage
   return true
 }
 
-function problem(page: UsagePage, expected: string): Warning | '' {
+function problem(page: UsagePage, expected: string, coverage: Coverage): Warning | '' {
   if (page.request_match_incomplete !== undefined && page.request_match_incomplete !== false) return 'matchIncomplete'
+  const scope = page.request_match_coverage
+  if (scope !== undefined && scope !== 'usage' && scope !== 'usage_and_recent_diagnostics') return 'matchUnverified'
   const revision = page.request_match_revision
   if (typeof revision !== 'string' || !revision.trim() || revision !== revision.trim()) return 'matchUnverified'
-  return expected && revision !== expected ? 'matchChanged' : ''
+  return expected && (revision !== expected || scope !== coverage) ? 'matchChanged' : ''
 }
 
 export class UnconfirmedUsageExport extends Error {}
@@ -31,15 +34,20 @@ export function useRequestMatch() {
   const state = ref(fresh())
   const warning = computed(() => state.value.warning)
   const confirmed = computed(() => !!state.value.revision && !warning.value)
+  // A stable revision verifies the candidates within the reported search scope.
+  const coverage = computed(() => confirmed.value ? state.value.coverage : undefined)
 
   function observe(page: UsagePage) {
     const current = state.value
     // Refresh and pagination retain this revision. Only a new search,
     // filter or sort starts another ordered set of candidates.
-    current.warning ||= problem(page, current.revision)
+    current.warning ||= problem(page, current.revision, current.coverage)
     if (current.warning) return
     if (!includeTotal(current, page)) current.warning = 'matchIncomplete'
-    else current.revision = page.request_match_revision!
+    else {
+      current.revision = page.request_match_revision!
+      current.coverage = page.request_match_coverage
+    }
   }
 
   function captureExport() {
@@ -49,7 +57,7 @@ export function useRequestMatch() {
     let received = 0
     return (page: UsagePage, number: number, size: number) => {
       const end = received + page.items.length
-      current.warning ||= expected ? problem(page, expected) : 'matchUnverified'
+      current.warning ||= expected ? problem(page, expected, current.coverage) : 'matchUnverified'
       if (expected !== current.revision) current.warning ||= 'matchChanged'
       // Every page must cover the next contiguous range. Only an exact
       // response can finish the export, with precisely the remaining rows.
@@ -63,5 +71,5 @@ export function useRequestMatch() {
     }
   }
 
-  return { warning, confirmed, observe, captureExport, reset: () => { state.value = fresh() } }
+  return { warning, confirmed, coverage, observe, captureExport, reset: () => { state.value = fresh() } }
 }
