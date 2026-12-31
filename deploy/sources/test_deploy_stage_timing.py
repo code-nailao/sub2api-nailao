@@ -14,14 +14,10 @@ import test_deploy
 class ReleaseStageTimingTest(unittest.TestCase):
     def setUp(self):
         tmp = Path(self.enterContext(TemporaryDirectory()))
-        self.tmp = tmp
         self.cfg = test_deploy.make_config(tmp)
         self.current = test_deploy.LEGACY
         self.path = deploy.timing_path(self.cfg)
-        self.set_up_runner(test_deploy.FakeOps)
-
-    def set_up_runner(self, ops_cls):
-        self.ops = ops_cls(self.tmp)
+        self.ops = test_deploy.HoldOps(tmp)
         self.ops.upstream_file = self.cfg.upstream_file
         for role, name in self.current["containers"].items():
             self.ops.add(name, self.current["ports"][role])
@@ -35,7 +31,7 @@ class ReleaseStageTimingTest(unittest.TestCase):
 
     def run_release(self, **options):
         with deploy.release_lock(self.cfg.lock_file):
-            self.runner.deploy(getattr(self.ops, "image", "fixture-image"), **options)
+            self.runner.deploy(self.ops.image, **options)
 
     def history(self):
         return [json.loads(line) for line in Path(self.cfg.history_file).read_text().splitlines()]
@@ -78,8 +74,9 @@ class ReleaseStageTimingTest(unittest.TestCase):
         self.assertIsNone(timing["active_stage"])
         self.assertEqual(timing["stages"], self.history()[0]["stage_timing"])
         stages = {item["stage"]: item for item in timing["stages"]}
-        self.assertEqual("skipped", stages["migrate"]["status"])
-        self.assertIsNone(stages["migrate"]["seconds"])
+        for name in ("migration admission", "migrate"):
+            self.assertEqual("skipped", stages[name]["status"])
+            self.assertIsNone(stages[name]["seconds"])
         drain = stages["drain old background"]
         self.assertGreaterEqual(drain["seconds"], 3)
         self.assertLess(drain["finished_at"], drain["started_at"])
@@ -88,7 +85,7 @@ class ReleaseStageTimingTest(unittest.TestCase):
             self.assertEqual("completed", stages[name]["status"])
 
     def test_guard_failure_records_watch_and_recovery_separately(self):
-        self.ops.memory_after_switch = 20 * deploy.GIB
+        self.ops.public_status_after_reload = 503
         serving_before = self.ops.loaded_upstreams
         hand_back = self.runner.hand_back
 
@@ -96,8 +93,9 @@ class ReleaseStageTimingTest(unittest.TestCase):
             self.ops.sleep(7)
             return hand_back(*args, **kwargs)
 
+        self.cfg.guard_interval = 1
         with mock.patch.object(self.runner, "hand_back", side_effect=wait_before_hand_back):
-            with self.assertRaisesRegex(deploy.DeployError, "guard failed"):
+            with self.assertRaisesRegex(deploy.DeployError, "guard failed.*public health"):
                 self.run_release()
 
         timing = deploy.status(self.cfg, self.ops)["stage_timing"]
@@ -147,7 +145,6 @@ class ReleaseStageTimingTest(unittest.TestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def test_resume_uses_only_the_new_attempt_and_dry_run_preserves_timing(self):
-        self.set_up_runner(test_deploy.HoldOps)
         self.run_release(hold_before_switch=True)
         saved = self.path.read_bytes()
         before = deploy.load_state(self.cfg)
