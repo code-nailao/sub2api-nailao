@@ -45,18 +45,20 @@ type canvasHubOptions struct {
 }
 
 type canvasHubModel struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name,omitempty"`
-	Capability string           `json:"capability"`
-	Enabled    bool             `json:"enabled"`
-	Verified   bool             `json:"verified"`
-	Available  bool             `json:"available"`
-	Params     canvasHubOptions `json:"params"`
-	MaxCost    string           `json:"max_cost"`
-	MaxCredits string           `json:"max_credits,omitempty"`
+	AllowAdaptiveAspect bool             `json:"allow_adaptive_aspect,omitempty"`
+	ID                  string           `json:"id"`
+	Name                string           `json:"name,omitempty"`
+	Capability          string           `json:"capability"`
+	Enabled             bool             `json:"enabled"`
+	Verified            bool             `json:"verified"`
+	Available           bool             `json:"available"`
+	Params              canvasHubOptions `json:"params"`
+	MaxCost             string           `json:"max_cost"`
+	MaxCredits          string           `json:"max_credits,omitempty"`
 }
 
 type canvasHubParameters struct {
+	AllowAdaptiveAspect bool `json:"allow_adaptive_aspect,omitempty"`
 	canvasHubOptions
 	MaxCost    string `json:"max_cost"`
 	MaxCredits string `json:"max_credits,omitempty"`
@@ -176,7 +178,10 @@ func (c StudioCapability) canvasHubModels() ([]map[string]any, []string) {
 				}
 			}
 		}
-		params := canvasHubParameters{canvasHubOptions: m.Params, MaxCost: m.MaxCost, MaxCredits: m.MaxCredits}
+		params := canvasHubParameters{
+			canvasHubOptions: m.Params, MaxCost: m.MaxCost, MaxCredits: m.MaxCredits,
+			AllowAdaptiveAspect: m.Capability == "video" && m.AllowAdaptiveAspect,
+		}
 		models = append(models, map[string]any{"id": m.ID, "label": label, "isDefault": i == 0, "parameters": []canvasHubParameters{params}})
 	}
 	return models, inputs

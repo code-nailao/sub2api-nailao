@@ -18,6 +18,17 @@ const video: HubModel = {
   discovered_params: { durations: [3, 6], max_images: 3, generate_audio: true },
   pricing: { _digest: 'not-a-price', per_second: 'synthetic' }
 }
+const extended: HubModel = {
+  ...video, enabled: true, verified: true, max_cost: ceiling,
+  discovered_params: {
+    durations: [3, 6, -1], inputs: ['text', 'image', 'audio', 'video'], frames: ['first_frame', 'last_frame']
+  },
+  params: {
+    durations: [3, -1], inputs: ['text', 'image'], frames: ['first_frame'],
+    max_images: 30, max_videos: 10, max_audios: 10
+  },
+  pricing: { video_tokens: '1', video_tokens_with_video_input: '1' }
+}
 const text: HubModel = {
   capability: 'text', id: 'fixture', name: 'Writer', available: true,
   enabled: false, verified: false, max_cost: '', params: {}
@@ -135,6 +146,105 @@ describe('model hub group administration', () => {
     expect(group.models[0].enabled).toBe(false)
   })
 
+  it.each([['zh', '自动时长'], ['en', 'Automatic duration']] as const)(
+    'keeps a fixed default and requires a new review after choosing automatic duration (%s)',
+    async (locale, label) => {
+      const offer = {
+        ...video, enabled: true, verified: true, max_cost: ceiling,
+        discovered_params: { ...video.discovered_params, durations: [3, 6, -1] }
+      }
+      const panel = await open([{ ...group, models: [offer, text] }], locale)
+      const option = (name: string) => panel.get('details').findAll('label')
+        .find(el => el.text() === name)!.get<HTMLInputElement>('input')
+      expect(option(label).element.checked).toBe(false)
+      await option('3').setValue(false)
+      await option('6').setValue(false)
+      expect(option(label).element.disabled).toBe(true)
+      await option('6').setValue(true)
+      await panel.get(verify).setValue(true)
+      await option(label).setValue(true)
+      expect(option('6').element.disabled).toBe(true)
+      expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+      expect(panel.get(save).attributes('disabled')).toBeDefined()
+      await panel.get(verify).setValue(true)
+      await panel.get('input[type=search]').setValue('Writer')
+      const selected = { ...offer, params: { ...offer.params, durations: [6, -1] } }
+      api.put.mockResolvedValueOnce({ data: { ...group, revision: 3, models: [selected, text] } })
+      await panel.get(save).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith(endpoint + '/7', expect.objectContaining({
+        models: [expect.objectContaining({ params: selected.params, verified: true }), expect.objectContaining({ enabled: false })]
+      }))
+    }
+  )
+
+  it('preserves reviewed reference limits during an unrelated full-catalog save', async () => {
+    const catalog = { ...group, models: [extended, text] }
+    const panel = await open([catalog])
+    for (const key of ['max_images', 'max_videos', 'max_audios'] as const) {
+      const input = panel.get<HTMLInputElement>(`[name=${key}]`)
+      expect(input.element.valueAsNumber).toBe(extended.params?.[key])
+      expect(input.attributes('max')).toBeUndefined()
+    }
+    await panel.get('input[type=search]').setValue('Writer')
+    await panel.get('[role=switch]').trigger('click')
+    api.put.mockResolvedValueOnce({ data: { ...catalog, revision: 3, paused: false } })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(endpoint + '/7', expect.objectContaining({
+      paused: false,
+      models: [expect.objectContaining({ params: extended.params, verified: true }), expect.objectContaining({ id: text.id })]
+    }))
+  })
+
+  it('clears saved reference counts without restoring historical or local defaults', async () => {
+    const catalog = { ...group, models: [extended, text] }
+    const panel = await open([catalog])
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      const input = panel.get<HTMLInputElement>(`[name=${key}]`)
+      expect(input.attributes('placeholder')).toContain('上游')
+      await input.setValue('150')
+      expect(panel.get(verify).attributes('disabled')).toBeUndefined()
+      await input.setValue('')
+      expect(input.element.value).toBe('')
+    }
+    expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+    const params = { durations: [3, -1], inputs: ['text', 'image'], frames: ['first_frame'] }
+    api.put.mockResolvedValueOnce({
+      data: { ...catalog, revision: 3, models: [{ ...extended, params }, text] }
+    })
+    await panel.get(verify).setValue(true)
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put.mock.calls[0][1].models[0].params).toStrictEqual(params)
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      expect(panel.get<HTMLInputElement>(`[name=${key}]`).element.value).toBe('')
+    }
+  })
+
+  it('shows upstream bounds and lets a stricter limit be cleared even if the server returns the upstream maximum', async () => {
+    const limited = { ...extended, discovered_params: { ...extended.discovered_params, max_images: 48, min_images: 2 } }
+    const catalog = { ...group, models: [limited] }
+    const panel = await open([catalog], 'en')
+    const input = () => panel.get<HTMLInputElement>('[name=max_images]')
+    expect(input().attributes('max')).toBe('48')
+    expect(input().attributes('min')).toBe('2')
+    expect(panel.text()).toContain('Upstream maximum 48')
+    await input().setValue('49')
+    expect(panel.get(verify).attributes('disabled')).toBeDefined()
+    await input().setValue('')
+    expect(input().element.value).toBe('')
+    await panel.get(verify).setValue(true)
+    api.put.mockResolvedValueOnce({
+      data: { ...catalog, revision: 3, models: [{ ...limited, params: { ...limited.params, max_images: 48 } }] }
+    })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put.mock.calls[0][1].models[0].params).not.toHaveProperty('max_images')
+    expect(input().element.value).toBe('')
+    expect(input().attributes('max')).toBe('48')
+  })
+
   it('blocks save when a filtered-out selection is invalid and locates that item', async () => {
     const panel = await open()
     await panel.get(first).setValue(true)
@@ -198,6 +308,41 @@ describe('model hub group administration', () => {
 })
 
 describe('model hub parameter review', () => {
+  it('accepts automatic duration only as an advertised, non-default option', () => {
+    const check = (durations: number[], source?: number[]) => validParams({
+      ...video, params: { durations }, discovered_params: source && { durations: source }
+    })
+    const options = [3, 6, -1]
+    for (const durations of [[3, -1], [6, -1, 3], [3, 6]]) expect(check(durations, options)).toBe(true)
+    for (const durations of [[-1], [-1, 3], [3, -1, -1], [0, -1], [3, -2]]) expect(check(durations, options)).toBe(false)
+    expect(check([3, -1], [3, 6])).toBe(false)
+    expect(check([3, -1])).toBe(false)
+    expect(check([3, 120])).toBe(true)
+    expect(check([121])).toBe(false)
+    const all = [...Array.from({ length: 120 }, (_, i) => i + 1), -1]
+    expect(check(all, all)).toBe(true)
+  })
+
+  it('only applies declared upstream reference limits, independently of prices and input roles', () => {
+    for (const key of ['max_images', 'max_videos', 'max_audios']) {
+      const check = (count: number, limit?: number) => validParams({
+        ...video, pricing: undefined, discovered_params: { [key]: limit }, params: { [key]: count }
+      })
+      for (const count of [-1, 1.5, Infinity, NaN]) expect(check(count)).toBe(false)
+      expect(check(0, 2)).toBe(true)
+      expect(check(150)).toBe(true)
+      expect(check(150, 0)).toBe(true)
+      expect(check(150, 150)).toBe(true)
+      expect(check(151, 150)).toBe(false)
+    }
+    for (const capability of ['image', 'video', 'text', 'embeddings', 'decisions', 'rerank']) {
+      const model = { ...video, capability, discovered_params: { min_images: 2 } }
+      expect(validParams({ ...model, params: { max_images: 1 } })).toBe(false)
+      expect(validParams({ ...model, params: { max_images: 0 } })).toBe(true)
+      expect(validParams({ ...model, params: { max_images: 150 } })).toBe(true)
+    }
+  })
+
   it('limits decimal precision without rounding or scientific notation', () => {
     expect(validCeiling(ceiling)).toBe(true)
     for (const invalid of ['0', '1e3', '1000000.000000000001', '.1', '1.', '+1', '1'.repeat(25)]) {

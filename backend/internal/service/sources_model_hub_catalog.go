@@ -43,6 +43,7 @@ func (s *hubCatalogRow) admin() hub.Catalog {
 	for i := range out.Models {
 		out.Models[i].Pricing = maps.Clone(s.Models[i].Pricing)
 		delete(out.Models[i].Pricing, "_digest")
+		delete(out.Models[i].Pricing, "_opaque_video_price")
 	}
 	return out
 }
@@ -195,7 +196,17 @@ func (m *ModelHub) Visible(ctx context.Context, groupID int64) (*hub.Public, err
 	return m.visibleHub(ctx, groupID, nil)
 }
 
+// VisibleForPlaza uses exactly the same authorization, freshness and offer
+// checks as the gateway. Raw SKUs never leave the service.
+func (m *ModelHub) VisibleForPlaza(ctx context.Context, groupID int64, rate float64) (*hub.Public, error) {
+	return m.projectHub(ctx, groupID, nil, &rate)
+}
+
 func (m *ModelHub) visibleHub(ctx context.Context, groupID int64, grant *HubTask) (*hub.Public, error) {
+	return m.projectHub(ctx, groupID, grant, nil)
+}
+
+func (m *ModelHub) projectHub(ctx context.Context, groupID int64, grant *HubTask, rate *float64) (*hub.Public, error) {
 	if m == nil {
 		return nil, nil
 	}
@@ -244,8 +255,17 @@ func (m *ModelHub) visibleHub(ctx context.Context, groupID int64, grant *HubTask
 			continue
 		}
 		model.DisableAudio = model.DiscoveredParams != nil && model.DiscoveredParams.GenerateAudio && !model.Params.GenerateAudio
+		model.AllowAdaptiveAspect = model.Capability == hub.Video && model.DiscoveredParams != nil &&
+			slices.Contains(model.Params.Inputs, hub.Image) && len(model.Params.AspectRatios) > 0 &&
+			slices.Equal(model.Params.AspectRatios, model.DiscoveredParams.AspectRatios)
 		model.DiscoveredParams = nil
+		if rate != nil {
+			model.ReferencePrices = hub.ReferencePrices(model, *rate)
+		}
 		model.Pricing = hub.PublicPricing(model.Pricing)
+		_, tokens := model.Pricing["video_tokens"]
+		_, refs := model.Pricing["video_tokens_with_video_input"]
+		model.AllowAdaptiveAspect = model.AllowAdaptiveAspect && tokens && refs
 		out.Models = append(out.Models, model)
 	}
 	return out, nil

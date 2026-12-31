@@ -32,6 +32,7 @@
       <PlazaHubModels
         v-if="section.platform === HUB_SEGMENT"
         :rows="section.rows"
+        :show-official="showOfficial"
         :translate="t"
         @select-group="$emit('select-group', $event)"
         @copy-model="$emit('copy-model', $event)"

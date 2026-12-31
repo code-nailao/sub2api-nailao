@@ -46,8 +46,13 @@ type Params struct {
 	Stream        bool     `json:"stream,omitempty"`
 }
 type Model struct {
-	DisableAudio     bool    `json:"-"`
-	DiscoveredParams *Params `json:"discovered_params,omitempty"`
+	// Omitting an aspect ratio is safe only when every source ratio was approved.
+	AllowAdaptiveAspect bool `json:"allow_adaptive_aspect,omitempty"`
+	// Only the plaza DTO may serialize a viewer-specific quote. It must
+	// never be stored in the catalog or accepted as an operator edit.
+	ReferencePrices  []ReferencePrice `json:"-"`
+	DisableAudio     bool             `json:"-"`
+	DiscoveredParams *Params          `json:"discovered_params,omitempty"`
 
 	ID         string            `json:"id"`
 	Name       string            `json:"name,omitempty"`

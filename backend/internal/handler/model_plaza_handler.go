@@ -190,8 +190,13 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
+	// Offers and converted unit prices may be specific to the signed-in viewer.
+	c.Writer.Header().Add("Vary", "Authorization")
+	if authed {
+		c.Header("Cache-Control", "private, no-store")
+	}
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
-	out, err = projectModelPlazaHubs(c.Request.Context(), out, h.modelHub.Visible, ratesUnavailable)
+	out, err = projectModelPlazaHubs(c.Request.Context(), out, h.modelHub.VisibleForPlaza, ratesUnavailable)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

@@ -1,4 +1,5 @@
 /** Price exports use the already-authorized plaza response, never an admin endpoint. */
+import { hubPriceUnit, hubPriceVariant, hubReferencePrices } from '../../../../../extensions/sources-ui/model-plaza/hubPrices'
 import { hubEndpoint } from '../../../../../extensions/sources-ui/model-plaza/hubTypes'
 import { translatePlazaTable } from '../../../../../extensions/sources-ui/model-plaza/tableMessages'
 import { resolveIntervalPrices } from '@/utils/pricing'
@@ -28,7 +29,8 @@ const HEADER = [
   'peak_rate_enabled', 'peak_start', 'peak_end', 'peak_rate_multiplier',
   'image_rate_independent', 'image_rate_multiplier', 'video_rate_independent', 'video_rate_multiplier',
   'reasoning_effort_multipliers', 'official_source_url', 'official_basis', 'official_verified_at', 'price_basis',
-  'tool_method', 'tool_endpoint', 'tool_base_price', 'capability', 'model_endpoint', 'estimated_max_credit'
+  'tool_method', 'tool_endpoint', 'tool_base_price', 'capability', 'model_endpoint', 'estimated_max_credit',
+  'reference_variant', 'reference_resolution', 'reference_quality', 'reference_usd', 'reference_credit', 'reference_estimated'
 ] as const
 
 type Column = typeof HEADER[number]
@@ -161,15 +163,25 @@ function unmatchedOfficialRows(offering: PlazaOffering, matched: UserPricingInte
 function offeringRows(offering: PlazaOffering): ExportRow[] {
   const { hub, group } = offering
   if (hub) {
-    return [{
+    const base = {
       ...emptyRow(),
       platform: group.platform, model: hub.id, group: group.name, group_id: String(group.id),
       group_rate: num(group.rate_multiplier), effective_rate: num(offering.rate),
-      billing_mode: 'actual_cost', row_kind: 'model_hub', currency: 'CREDIT',
-      capability: hub.capability, model_endpoint: hubEndpoint(hub.capability) ?? '',
+      billing_mode: 'actual_cost', currency: 'CREDIT',
+      capability: hub.capability, model_endpoint: hubEndpoint(hub.capability) ?? ''
+    }
+    // Keep a single reservation row per offer. Reference tiers are already scaled by the server.
+    return [{
+      ...base, row_kind: 'model_hub',
       unit: hub.units?.join('|') ?? '', estimated_max_credit: formatHubCredit(hub.estimated_max_credit),
       price_basis: 'actual cost × effective_rate. estimated_max_credit already includes this rate'
-    }]
+    }, ...hubReferencePrices(hub).map(price => ({
+      ...base, row_kind: 'model_hub_reference', unit: price.unit,
+      reference_variant: price.variant ?? '', reference_resolution: price.resolution ?? '',
+      reference_quality: price.quality ?? '', reference_usd: price.usd, reference_credit: price.credit,
+      reference_estimated: String(price.estimated === true),
+      price_basis: 'Reference unit prices only. reference_credit already includes effective_rate.'
+    }))]
   }
   const model = offering.model
   const p = model.pricing
@@ -313,8 +325,14 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
     tool_pricing: undefined,
     model_hub: {
       icon: group.model_hub.icon,
-      models: publishedHubModels(group).map(({ id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units }) =>
-        ({ id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units }))
+      models: publishedHubModels(group).map(hub => {
+        const { id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units } = hub
+        const prices = hubReferencePrices(hub)
+        return {
+          id, name, capability, enabled, verified, available, max_cost, estimated_max_credit, units,
+          ...(prices.length ? { reference_prices: prices } : {})
+        }
+      })
     }
   } : {
     ...group,
@@ -337,7 +355,8 @@ export function buildPlazaPriceDocument(response: ModelPlazaResponse, options: P
       credit_unit: 'CREDIT is the site balance unit ($), not USD. No currency conversion is performed; recharge conversion follows the site rules.',
       customer_price_basis: 'standard_period; base price multiplied once by the effective group/personal or independent media rate',
       ...(groups.some(group => group.model_hub) ? {
-        model_hub: 'Actual cost × effective_rate, without extra media or peak rates. estimated_max_credit is a per-request estimate including the rate. Units describe usage, not fixed prices.'
+        model_hub: 'Actual cost × effective_rate, without extra media or peak rates. estimated_max_credit is the maximum reservation per request, including the rate.',
+        model_hub_reference: 'Each reference row lists USD and CREDIT per unit. CREDIT includes effective_rate. Estimated rows are approximations. Only the final usage receipt determines the charge.'
       } : {}),
       conditional_pricing: 'Apply time_pricing, peak and reasoning rules only when their conditions match; this is not a live-time quote.',
       official_price_basis: 'Independent reference only; never a replacement for channel base prices or customer charges.',
@@ -406,12 +425,33 @@ export function buildPlazaMarkdown(response: ModelPlazaResponse, options: PlazaE
     lines.push(`## ${md(group.name)}`, '', `平台：${md(group.platform)}；分组 ID：${group.id}；分组倍率：${num(group.rate_multiplier)}；当前生效倍率：${num(effectiveRate(group))}。`, '')
     if (group.description) lines.push(md(group.description), '')
     if (group.model_hub) {
-      lines.push(translatePlazaTable('modelPlaza.hub.hint'), '',
-        '| 模型 ID | 能力 | 接口 | 计量依据 | 单次预估上限（CREDIT） |', '| --- | --- | --- | --- | --- |')
-      for (const hub of publishedHubModels(group)) {
+      const models = publishedHubModels(group)
+      lines.push(translatePlazaTable('modelPlaza.hub.hint'), '')
+      const references = models.flatMap(hub => hubReferencePrices(hub).map(price => ({ id: hub.id, price })))
+      if (references.length) {
+        lines.push('### 参考单价', '')
+        if (references.some(({ price }) => price.estimated && price.unit === 'second')) {
+          lines.push(translatePlazaTable('modelPlaza.hub.videoEstimate'), '')
+        }
+        if (references.some(({ price }) => price.variant === 'video_input')) {
+          lines.push(translatePlazaTable('modelPlaza.hub.videoInput'), '')
+        }
+        lines.push('| 模型 ID | 规格 | 单位 | 站内额度（CREDIT） | 美元（USD） | 口径 |', '| --- | --- | --- | --- | --- | --- |')
+        for (const { id, price } of references) {
+          const variant = hubPriceVariant(price, translatePlazaTable)
+          const spec = [variant, price.resolution, price.quality].filter(Boolean).join(' · ') || '—'
+          const unit = hubPriceUnit(price, translatePlazaTable)
+          const basis = price.estimated ? '估算' : '参考'
+          lines.push(`| ${md(id)} | ${md(spec)} | ${md(unit)} | ${price.credit} | ${price.usd} | ${basis} |`)
+        }
+        lines.push('')
+      }
+      lines.push('### 接口与预留', '',
+        '| 模型 ID | 能力 | 接口 | 计量依据 | 单次最高预留 |', '| --- | --- | --- | --- | --- |')
+      for (const hub of models) {
         const capability = translatePlazaTable(`modelPlaza.hub.capabilities.${hub.capability}`)
         const usage = formatHubUnits(hub.units, translatePlazaTable)
-        lines.push(`| ${md(hub.id)} | ${capability} | \`POST ${hubEndpoint(hub.capability)}\` | ${md(usage)} | $${formatHubCredit(hub.estimated_max_credit)} |`)
+        lines.push(`| ${md(hub.id)} | ${capability} | \`POST ${hubEndpoint(hub.capability)}\` | ${md(usage)} | ${formatHubCredit(hub.estimated_max_credit)} 额度 |`)
       }
       lines.push('')
       continue

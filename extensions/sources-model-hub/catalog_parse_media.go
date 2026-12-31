@@ -1,6 +1,9 @@
 package hub
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The general catalog has price metadata but lacks typed media constraints.
 // Only a matching detail record on the corresponding endpoint is actionable.
@@ -75,27 +78,49 @@ func catalogFormats(kind string, values []string) []string {
 	return result
 }
 
+func positiveVideoRate(raw any) bool {
+	v, _ := raw.(string)
+	return catalogNumber.MatchString(v) && strings.Trim(v, "0.") != ""
+}
+
+func videoReferenceProfile(p Params) bool {
+	return slices.Contains(p.Inputs, Text) && slices.Contains(p.Inputs, Image) &&
+		slices.Contains(p.Inputs, Video) && slices.Contains(p.Inputs, "audio") &&
+		slices.Contains(p.Frames, "first_frame") && slices.Contains(p.Frames, "last_frame")
+}
+
 func (d catalogDetail) parameters(kind string) (Params, bool) {
 	var p Params
+	var frameInput bool
 	output := d.Outputs[0].Parameters
 	for _, input := range d.Inputs {
 		switch input.Type {
 		case Text:
 			p.MaxInput = min(max(input.MaxCharacters, 0), 32000)
 		case Image:
-			// A frame slot alone doesn't authorize arbitrary reference images.
-			if kind == Video && len(input.Supported.Role.Values) > 0 &&
-				!slices.Contains(input.Supported.Role.Values, "reference") {
+			r := input.Supported.References
+			if kind == Image {
+				if r.Max == 0 {
+					r.Max = d.Image.References.Max
+				}
+				r.Min = max(r.Min, d.Image.References.Min)
+			}
+			p.MinImages, p.MaxImages = r.Min, r.Max
+			// Role names describe frame placement. The image modality also
+			// permits general references, subject to upstream validation.
+			if roles := input.Supported.Role.Values; kind == Video && len(roles) > 0 &&
+				!slices.Contains(roles, "reference") {
+				frameInput = true
 				continue
 			}
-			if kind == Image {
-				r := input.Supported.References
-				if r.Max == 0 {
-					r = d.Image.References
-				}
-				p.MinImages, p.MaxImages = r.Min, min(8, r.Max)
+		case Video:
+			if kind == Video {
+				p.MaxVideos = input.Supported.References.Max
 			}
-		case Video, "audio":
+		case "audio":
+			if kind == Video {
+				p.MaxAudios = input.Supported.References.Max
+			}
 		default:
 			continue
 		}
@@ -117,16 +142,27 @@ func (d catalogDetail) parameters(kind string) (Params, bool) {
 		if len(d.Tasks) > 0 && !slices.Contains(d.Tasks, "generate") {
 			return p, false
 		}
+		p.Frames = catalogSubset(d.Frames, "first_frame", "last_frame")
+		if frameInput {
+			// Preserve the previous ordering of every existing input.
+			p.Inputs = append(p.Inputs, Image)
+		}
+		references := videoReferenceProfile(p) && positiveVideoRate(d.SKUs["video_tokens"]) &&
+			positiveVideoRate(d.SKUs["video_tokens_with_video_input"])
+		auto := references && slices.Contains(d.Durations, -1)
 		for _, seconds := range d.Durations {
-			// Variable durations do not provide a fixed reservation bound.
 			if seconds > 0 && seconds <= 120 {
 				p.Durations = append(p.Durations, seconds)
+			} else if seconds != -1 {
+				auto = false // The fixed choices do not bound automatic duration.
 			}
 		}
 		if len(p.Durations) == 0 {
 			return p, false
 		}
-		p.Frames = catalogSubset(d.Frames, "first_frame", "last_frame")
+		if auto {
+			p.Durations = append(p.Durations, -1) // Never make it the implicit default.
+		}
 		p.RequiredInputs = catalogSubset(d.Required, Text, Image, Video, "audio")
 		if len(p.RequiredInputs) != len(d.Required) {
 			return p, false

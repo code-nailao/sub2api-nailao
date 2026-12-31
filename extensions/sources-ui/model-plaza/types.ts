@@ -118,9 +118,22 @@ export interface PlazaToolPricing {
   currency: 'CNY'
 }
 
+/** Decimal reference amounts are public display data, never a settlement instruction. */
+export interface PlazaHubReferencePrice {
+  unit: string
+  variant?: string
+  resolution?: string
+  quality?: string
+  usd: string
+  /** Already reflects the effective group or personal rate. */
+  credit: string
+  estimated?: boolean
+}
+
 export interface PlazaHubModel extends Omit<ModelHubModel, 'pricing' | 'params'> {
   /** Reservation estimate already includes the applicable rate. */
   estimated_max_credit: number
+  reference_prices?: PlazaHubReferencePrice[]
   units?: string[]
 }
 

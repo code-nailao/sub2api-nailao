@@ -133,7 +133,7 @@ func TestModelHubFlowImage(t *testing.T) {
 }
 
 func TestModelHubFlowVideo(t *testing.T) {
-	m, f, sub := newHubFlow(t, "/videos", hubFlowVisual, hub.Params{Durations: []int{5}})
+	m, f, sub := newHubFlow(t, "/videos", hubFlowVisual, hub.Params{Durations: []int{5}, Resolutions: []string{"720p"}})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f.afterPost = cancel
@@ -146,6 +146,8 @@ func TestModelHubFlowVideo(t *testing.T) {
 	require.Equal(t, "running", f.current.State)
 	require.Equal(t, "job", f.current.UpstreamID)
 	require.Empty(t, f.current.Cost, "an acceptance is not an invoice")
+	require.NotNil(t, f.current.VideoSpec)
+	require.Equal(t, hub.PreparedVideoSpec([]byte(`{"model":"test/model","duration":5,"resolution":"720p"}`)), f.current.VideoSpec)
 	require.Zero(t, f.finishes)
 
 	// The original key can recover a lost acknowledgment, including after its

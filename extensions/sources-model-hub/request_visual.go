@@ -8,8 +8,13 @@ func prepareVisual(path string, obj map[string]any, model Model) bool {
 		return false
 	}
 	video := path == "/videos"
+	// Only positive public tariff keys survive the gateway projection.
+	// The source shape and limits were checked before publication.
+	_, base := model.Pricing["video_tokens"]
+	_, reference := model.Pricing["video_tokens_with_video_input"]
+	tokenVideo := video && base && reference
 	if video {
-		if !prepareVideo(obj, p, model.DisableAudio) {
+		if !prepareVideo(obj, p, model.DisableAudio, tokenVideo) {
 			return false
 		}
 	} else if !prepareImage(path, obj, p) {
@@ -19,6 +24,7 @@ func prepareVisual(path string, obj map[string]any, model Model) bool {
 		return false
 	}
 
+	_, suppliedAspect := obj["aspect_ratio"]
 	// Exact pixels and the resolution/aspect pair are alternative ways to
 	// specify dimensions. Never silently discard a conflicting selection.
 	if obj["size"] != nil || (obj["resolution"] == nil && obj["aspect_ratio"] == nil &&
@@ -48,6 +54,12 @@ func prepareVisual(path string, obj map[string]any, model Model) bool {
 			return false
 		}
 	}
+	// The complete reviewed ratio set allows the upstream to follow a
+	// frame or reference clip. Narrowed lists must still force a safe default.
+	if tokenVideo && model.AllowAdaptiveAspect && !suppliedAspect && slices.Contains(p.Inputs, Image) &&
+		(obj["frame_images"] != nil || counts[Video] > 0) {
+		delete(obj, "aspect_ratio")
+	}
 	// A lone clip is treated as an edit on some endpoints unless the task
 	// is explicit. Editing and continuing old jobs have different costs.
 	if counts[Video] != 0 {
@@ -56,7 +68,7 @@ func prepareVisual(path string, obj map[string]any, model Model) bool {
 	return counts[Image] >= p.MinImages
 }
 
-func prepareVideo(obj map[string]any, p Params, disableAudio bool) bool {
+func prepareVideo(obj map[string]any, p Params, disableAudio, tokenVideo bool) bool {
 	if !allowed(obj, "model", "prompt", "task", "duration", "resolution", "aspect_ratio", "size", "quality",
 		"generate_audio", "frame_images", "input_references") {
 		return false
@@ -64,15 +76,15 @@ func prepareVideo(obj map[string]any, p Params, disableAudio bool) bool {
 	if v, present := obj["task"]; present && v != "generate" {
 		return false
 	}
+	if len(p.Durations) == 0 || p.Durations[0] <= 0 || p.Durations[0] > 120 {
+		return false
+	}
 	if v, present := obj["duration"]; present {
-		seconds, ok := integer(v, 1, 120)
-		if !ok || !slices.Contains(p.Durations, seconds) {
+		seconds, ok := integer(v, -1, 120)
+		if !ok || seconds == 0 || seconds == -1 && !tokenVideo || !slices.Contains(p.Durations, seconds) {
 			return false
 		}
 	} else {
-		if len(p.Durations) == 0 || p.Durations[0] <= 0 || p.Durations[0] > 120 {
-			return false
-		}
 		obj["duration"] = p.Durations[0]
 	}
 	// If the endpoint supports audio but an operator disabled it, never
@@ -117,7 +129,7 @@ func prepareImage(path string, obj map[string]any, p Params) bool {
 	// to the canonical references that direct API callers submit.
 	if v, present := obj["image_urls"]; present {
 		urls, _ := v.([]any)
-		if obj["input_references"] != nil || len(urls) == 0 || len(urls) > 8 {
+		if obj["input_references"] != nil || len(urls) == 0 || !referenceCountAllowed(len(urls), p.MaxImages) {
 			return false
 		}
 		refs := make([]any, len(urls))
@@ -155,7 +167,7 @@ func validPartURL(part map[string]any, kind string) bool {
 
 func validReferences(v any, p Params, video bool, counts map[string]int) bool {
 	refs, _ := v.([]any)
-	if len(refs) == 0 || len(refs) > 16 {
+	if len(refs) == 0 {
 		return false
 	}
 	for _, raw := range refs {
@@ -164,16 +176,16 @@ func validReferences(v any, p Params, video bool, counts map[string]int) bool {
 		var maximum int
 		switch part["type"] {
 		case "image_url":
-			kind, maximum = Image, referenceLimit(p.MaxImages, 8)
+			kind, maximum = Image, p.MaxImages
 		case "audio_url":
-			kind, maximum = audioInput, referenceLimit(p.MaxAudios, 4)
+			kind, maximum = audioInput, p.MaxAudios
 		case "video_url":
-			kind, maximum = Video, referenceLimit(p.MaxVideos, 4)
+			kind, maximum = Video, p.MaxVideos
 		default:
 			return false
 		}
 		counts[kind]++
-		if (!video && kind != Image) || !slices.Contains(p.Inputs, kind) || counts[kind] > maximum ||
+		if (!video && kind != Image) || !slices.Contains(p.Inputs, kind) || !referenceCountAllowed(counts[kind], maximum) ||
 			!allowed(part, "type", kind+"_url") || !validPartURL(part, kind) {
 			return false
 		}

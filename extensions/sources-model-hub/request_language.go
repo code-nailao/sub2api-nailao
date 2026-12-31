@@ -32,7 +32,7 @@ func prepareLanguage(path string, obj map[string]any, p Params) error {
 	case "/rerank":
 		valid = b.rerank(obj)
 	}
-	if !valid || b.images < p.MinImages {
+	if !valid || b.images < p.MinImages || p.MaxImages < 0 {
 		return errInvalidRequest
 	}
 	for _, input := range p.RequiredInputs {
@@ -53,8 +53,7 @@ func (b *languageBudget) text(v any) bool {
 }
 
 func (b *languageBudget) image(v any) bool {
-	maxImages := referenceLimit(b.params.MaxImages, 8)
-	if b.images >= maxImages || !accepts(b.params, Image, Text) || !mediaURL(v, Image) {
+	if !referenceCountAllowed(b.images+1, b.params.MaxImages) || !accepts(b.params, Image, Text) || !mediaURL(v, Image) {
 		return false
 	}
 	b.images++
@@ -63,14 +62,16 @@ func (b *languageBudget) image(v any) bool {
 
 func (b *languageBudget) parts(v any, images, detail bool) bool {
 	parts, ok := v.([]any)
-	if !ok || len(parts) == 0 || len(parts) > 64 {
+	if !ok || len(parts) == 0 {
 		return false
 	}
+	textParts := 0
 	for _, raw := range parts {
 		part, _ := raw.(map[string]any)
 		switch part["type"] {
 		case "text":
-			if !allowed(part, "type", "text") || !b.text(part["text"]) {
+			textParts++
+			if textParts > 64 || !allowed(part, "type", "text") || !b.text(part["text"]) {
 				return false
 			}
 		case "image_url":
@@ -363,11 +364,18 @@ func (b *languageBudget) decisionValue(v any, depth int) bool {
 	case bool:
 		return depth > 0 && b.text(strconv.FormatBool(x))
 	case []any:
-		if len(x) == 0 || len(x) > 256 {
+		if len(x) == 0 {
 			return false
 		}
+		// Direct image parts use the request-wide image budget. Other
+		// values, including nested containers, keep the structural bound.
+		other := 0
 		for _, item := range x {
-			if !b.decisionValue(item, depth+1) {
+			part, _ := item.(map[string]any)
+			if part["type"] != "image_url" {
+				other++
+			}
+			if other > 256 || !b.decisionValue(item, depth+1) {
 				return false
 			}
 		}

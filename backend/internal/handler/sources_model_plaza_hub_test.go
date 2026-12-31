@@ -37,7 +37,7 @@ func TestModelPlazaHubVisibilityAndEstimates(t *testing.T) {
 		4: {},
 	}
 	var lookups []int64
-	lookup := func(ctx context.Context, id int64) (*hub.Public, error) {
+	lookup := func(ctx context.Context, id int64, rate float64) (*hub.Public, error) {
 		lookups = append(lookups, id)
 		return catalogs[id], nil
 	}
@@ -79,7 +79,7 @@ func TestModelPlazaHubNoChannelFallback(t *testing.T) {
 		{ID: 2, Models: []modelPlazaModel{{Name: "must-not-leak"}}, RateMultiplier: 1},
 	}
 	catalog := &hub.Public{}
-	lookup := func(ctx context.Context, id int64) (*hub.Public, error) {
+	lookup := func(ctx context.Context, id int64, rate float64) (*hub.Public, error) {
 		if id == 1 {
 			return nil, nil
 		}
@@ -109,9 +109,50 @@ func TestModelPlazaHubNoChannelFallback(t *testing.T) {
 	out, err = projectModelPlazaHubs(t.Context(), groups, lookup, false)
 	require.NoError(t, err)
 	require.Zero(t, out[1].ModelHub.Models[0].EstimatedMaxCredit)
-	out, err = projectModelPlazaHubs(t.Context(), groups, func(context.Context, int64) (*hub.Public, error) {
+	out, err = projectModelPlazaHubs(t.Context(), groups, func(context.Context, int64, float64) (*hub.Public, error) {
 		return nil, errors.New("catalog unavailable")
 	}, false)
 	require.Error(t, err)
 	require.Nil(t, out)
+}
+
+func TestModelPlazaReferencePricesUseViewerRate(t *testing.T) {
+	groups := []modelPlazaGroup{{ID: 1, RateMultiplier: 2}}
+	model := hub.Model{ID: "sample/clip", Capability: hub.Video, Enabled: true, Verified: true, Available: true,
+		MaxCost: "3", Params: hub.Params{Resolutions: []string{"720p"}, Inputs: []string{"text", "video"}, GenerateAudio: true},
+		Pricing: map[string]string{"video_tokens": "0.00001", "video_tokens_with_video_input": "0.000005", "_digest": "private-marker"}}
+	lookup := func(_ context.Context, _ int64, rate float64) (*hub.Public, error) {
+		row := model
+		row.ReferencePrices = hub.ReferencePrices(row, rate)
+		row.Pricing = hub.PublicPricing(row.Pricing)
+		return &hub.Public{Models: []hub.Model{row}}, nil
+	}
+	for _, test := range []struct {
+		override *float64
+		credit   string
+		ceiling  float64
+	}{
+		{nil, "0.432", 6}, {testPtr(0.5), "0.108", 1.5}, {testPtr(0), "0", 0},
+	} {
+		groups[0].UserRateMultiplier = test.override
+		rows, err := projectModelPlazaHubs(t.Context(), groups, lookup, false)
+		require.NoError(t, err)
+		item := rows[0].ModelHub.Models[0]
+		require.Equal(t, test.ceiling, item.EstimatedMaxCredit)
+		require.Contains(t, item.ReferencePrices, hub.ReferencePrice{Unit: "second", Variant: "video_with_audio", Resolution: "720p", USD: "0.216", Credit: test.credit, Estimated: true})
+		data, err := json.Marshal(item)
+		require.NoError(t, err)
+		require.Contains(t, string(data), `"reference_prices"`)
+		require.NotContains(t, string(data), "private-marker")
+		require.NotContains(t, string(data), `"pricing"`)
+	}
+}
+
+func TestPlazaAudioLabelsMatchPublishedUnits(t *testing.T) {
+	for capability, unit := range map[string]string{hub.Speech: "million_characters", hub.Transcription: "second"} {
+		m := hub.Model{Capability: capability, Pricing: map[string]string{"prompt": ""}}
+		require.Equal(t, []string{"token"}, modelPlazaHubUnits(m))
+		m.ReferencePrices = []hub.ReferencePrice{{Unit: unit}}
+		require.Equal(t, []string{"audio"}, modelPlazaHubUnits(m))
+	}
 }

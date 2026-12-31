@@ -44,12 +44,22 @@
               <div class="flex max-h-32 flex-wrap gap-x-3 gap-y-2 overflow-y-auto">
                 <label v-for="option in field.options" :key="option" class="flex min-w-0 items-center gap-1">
                   <input type="checkbox" :checked="values(field.key).includes(option)"
-                    :disabled="field.key === 'inputs' && option === 'text' && values('inputs').includes('text')"
+                    :disabled="optionLocked(field.key, option)"
                     @change="toggleOption(field.key, option, field.options)" />
-                  {{ option }}
+                  {{ field.key === 'durations' && option === -1 ? automaticDuration.label : option }}
                 </label>
               </div>
+              <p v-if="field.key === 'durations' && field.options.includes(-1)" class="mt-1 text-muted">
+                {{ automaticDuration.hint }}
+              </p>
             </fieldset>
+            <label v-else-if="field.kind === 'referenceCount'" class="block">
+              {{ label(field.key) }}
+              <span class="text-muted">{{ countRange(field.min, field.max) }}</span>
+              <input type="number" class="input mt-1" :name="field.key" :min="field.min" :max="field.max"
+                :placeholder="countText.inherit" :value="countValue(field.key, field.max)"
+                @input="updateCount(field.key, $event.target as HTMLInputElement)" />
+            </label>
             <label v-else-if="field.kind === 'number'" class="block">
               {{ label(field.key) }} ({{ field.min }}–{{ field.max }})
               <input type="number" class="input mt-1" :min="field.min" :max="field.max"
@@ -63,7 +73,9 @@
                 :value="raw[field.key] ?? values(field.key).join(', ')"
                 @input="updateList(field.key, ($event.target as HTMLInputElement).value)" />
             </label>
-            <p v-if="!validField(model, field)" class="text-error">{{ t('admin.groups.modelHub.paramError') }}</p>
+            <p v-if="!validField(model, field)" class="text-error">
+              {{ field.kind === 'referenceCount' ? countText.invalid : t('admin.groups.modelHub.paramError') }}
+            </p>
           </div>
         </div>
       </details>
@@ -85,7 +97,13 @@ import { paramFields, validCeiling, validField, validParams } from './settings'
 
 defineProps<{ busy: boolean }>()
 const model = defineModel<HubModel>({ required: true })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const automaticDuration = computed(() => locale.value === 'zh'
+  ? { label: '自动时长', hint: '开启自动时长时，请至少保留一个固定时长。未指定时长时，默认使用勾选的第一个固定时长。' }
+  : { label: 'Automatic duration', hint: 'Keep at least one fixed duration when allowing automatic duration. The first selected fixed duration is the default.' })
+const countText = computed(() => locale.value === 'zh'
+  ? { inherit: '留空按上游可用范围', min: '至少', max: '上游最多', invalid: '请输入范围内的正整数或留空。' }
+  : { inherit: 'Blank uses upstream limits', min: 'Minimum', max: 'Upstream maximum', invalid: 'Enter a positive integer within range or leave blank.' })
 const raw = reactive<Record<string, string>>({})
 const prices = computed(() => Object.entries(model.value.pricing ?? {}).filter(([key]) => !key.startsWith('_')))
 const costError = computed(() => !!model.value.max_cost && !validCeiling(model.value.max_cost))
@@ -112,6 +130,14 @@ function update(key: string, value: unknown) {
   model.value = { ...model.value, verified: false, params }
 }
 
+function optionLocked(key: string, option: string | number) {
+  if (key === 'inputs') return option === 'text' && values(key).includes('text')
+  if (key !== 'durations') return false
+  const selected = model.value.params?.durations ?? []
+  if (option === -1) return !selected.length
+  return selected.length === 2 && selected.includes(-1) && selected.includes(Number(option))
+}
+
 function toggleOption(key: string, option: string | number, options: (string | number)[]) {
   const selected = new Set(values(key))
   if (selected.has(option)) selected.delete(option)
@@ -119,6 +145,22 @@ function toggleOption(key: string, option: string | number, options: (string | n
   // Preserve discovery order because the first value can be the request default.
   const next = options.filter(item => selected.has(item))
   update(key, next.length || model.value.discovered_params?.[key] ? next : undefined)
+}
+
+function countRange(min = 1, max?: number) {
+  return [min > 1 && `${countText.value.min} ${min}`, max && `${countText.value.max} ${max}`].filter(Boolean).join(' · ')
+}
+
+function countValue(key: string, max?: number) {
+  const value = model.value.params?.[key]
+  // The server may materialize a declared upstream maximum on readback.
+  return raw[key] ?? (value === max || value === 0 ? '' : value)
+}
+
+function updateCount(key: string, input: HTMLInputElement) {
+  const clear = !input.validity.badInput && (!input.value || input.valueAsNumber === 0)
+  raw[key] = clear ? '' : input.value
+  update(key, clear ? undefined : input.valueAsNumber)
 }
 
 function updateNumber(key: string, input: HTMLInputElement) {
