@@ -722,6 +722,16 @@ export default {
       apiKeyHint: 'Your Claude Console API Key',
       upstreamRequestIdHeader: 'Upstream ID',
       upstreamRequestIdHeaderPlaceholder: 'Leave empty to record nothing',
+      requestIdSuggestions: {
+        empty: 'No usable sample on this node in the last 15 minutes. When the gateway runs separately, only past connection tests are available. This page never starts a test.',
+        changed: 'Connection settings were edited. Suggestions for the saved connection are hidden.',
+        gateway: 'From a gateway response',
+        accountTest: 'From an account connection test',
+        hint: 'Verify the header before using it. Selecting one replaces the field and takes effect when you save.',
+        conflict: 'The response has conflicting or repeated IDs. Check with the upstream first. Multi-value headers are excluded.',
+        use: 'Use',
+        current: 'In field'
+      },
       upstreamRequestIdHeaderHelp: {
         intro: 'Name of the response header in which the direct upstream declares its request ID. The value is recorded in the "Upstream ID" column of the usage log; leave empty to record nothing.',
         examplesTitle: 'Common values',

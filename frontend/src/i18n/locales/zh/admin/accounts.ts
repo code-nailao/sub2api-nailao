@@ -852,6 +852,16 @@ export default {
       apiKeyHint: '您的 Claude Console API Key',
       upstreamRequestIdHeader: '上游ID',
       upstreamRequestIdHeaderPlaceholder: '留空不记录',
+      requestIdSuggestions: {
+        empty: '当前节点近 15 分钟暂无可用样本。网关和后台分开运行时，仅参考已有的连接测试。此处不会发起测试。',
+        changed: '连接设置已编辑，原连接的候选头已隐藏。',
+        gateway: '来自网关响应',
+        accountTest: '来自账号连接测试',
+        hint: '候选头仅供参考。选用会替换输入框内容，保存后生效。',
+        conflict: '响应中的标识不一致或有重复，请先向上游确认。多值头已排除。',
+        use: '选用',
+        current: '已填入'
+      },
       upstreamRequestIdHeaderHelp: {
         intro: '填写直接上游在响应头中声明请求标识的头名，记录到用量明细的“上游ID”列；留空则不记录。',
         examplesTitle: '常见取值',
