@@ -5,7 +5,7 @@ import "github.com/tidwall/gjson"
 // Called only on validated usage envelopes. Neither transport completion
 // nor the presence of billable usage establishes a successful text result.
 func automationTextTerminal(body []byte) bool {
-	root := gjson.ParseBytes(body)
+	root := parseRawJSONView(body)
 	if root.Get("error").Exists() && root.Get("error").Type != gjson.Null {
 		return false
 	}

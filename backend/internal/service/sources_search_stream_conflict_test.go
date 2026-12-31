@@ -65,7 +65,7 @@ func TestSourcesUsageEvidenceCombinedTimedBuffer(t *testing.T) {
 		c := newOpenAIRejectedFieldTestContext(nil)
 		observer := beginUpstreamResponseModelObservation(c)
 		m := beginManagedSearch(c, []byte(fmt.Sprintf(managedSearchRequest, false)))
-		observeBufferedResponses(ctx, observer, []byte(strings.TrimRight(end, "\n")+suffix))
+		observeBufferedResponses(ctx, nil, observer, nil, []byte(strings.TrimRight(end, "\n")+suffix))
 		want := -1
 		if suffix == "\n\n" {
 			want = 1

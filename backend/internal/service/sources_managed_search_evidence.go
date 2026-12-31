@@ -271,6 +271,11 @@ func (o *upstreamResponseModelObserver) observeBufferedResponsesFrame(name, even
 // The wire parser prefers the payload type. A conflicting protocol event
 // name must not turn a failed or partial response into confirmed searches.
 func (o *upstreamResponseModelObserver) observeResponsesFrame(name, event string, data []byte) {
+	o.observeManagedFrame(name, event, data)
+	o.ObserveOpenAI(data, event)
+}
+
+func (o *upstreamResponseModelObserver) observeManagedFrame(name, event string, data []byte) {
 	if m := o.managedSearch; m != nil {
 		name = strings.TrimSpace(name)
 		if name != event && (name == "error" || strings.HasPrefix(name, "response.")) {
@@ -289,7 +294,6 @@ func (o *upstreamResponseModelObserver) observeResponsesFrame(name, event string
 			m.observed = root.Get(`response.output.#(type=="web_search_call")`).Exists() || root.Get(`output.#(type=="web_search_call")`).Exists()
 		}
 	}
-	o.ObserveOpenAI(data, event)
 }
 
 func (m *managedSearchObserver) observe(data []byte, event string) {

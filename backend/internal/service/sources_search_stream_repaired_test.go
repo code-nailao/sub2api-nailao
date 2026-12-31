@@ -60,7 +60,7 @@ func TestSourcesUsageEvidenceCombinedRepairedTerminal(t *testing.T) {
 		body := []byte(fmt.Sprintf(managedSearchRequest, false))
 		c := newOpenAIRejectedFieldTestContext(body)
 		search := beginManagedSearch(c, body)
-		observeBufferedResponses(t.Context(), upstreamResponseModelObserverFromContext(c), []byte(prefix+joined))
+		observeBufferedResponses(t.Context(), nil, upstreamResponseModelObserverFromContext(c), nil, []byte(prefix+joined))
 		checkManagedSearch(t, search.evidence(), true, -1)
 	})
 }

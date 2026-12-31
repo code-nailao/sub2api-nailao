@@ -207,9 +207,12 @@ func countGrokNativeSearchCallsInSSEDataWithKeys(data []byte) (int, []string) {
 	if len(data) == 0 || !gjson.ValidBytes(data) {
 		return 0, nil
 	}
+	// Inspect the envelope in place. Keys can outlive this
+	// frame in the request deduplication set, so only retain their copies.
+	root := parseRawJSONView(data)
 	// Count once on item completion / completed response, not on every delta.
 	// An empty type is a bare item object without an SSE envelope.
-	switch strings.TrimSpace(gjson.GetBytes(data, "type").String()) {
+	switch strings.TrimSpace(root.Get("type").String()) {
 	case "response.output_item.done", "response.completed", "response.done", "":
 	default:
 		return 0, nil
@@ -228,23 +231,23 @@ func countGrokNativeSearchCallsInSSEDataWithKeys(data []byte) (int, []string) {
 			strings.TrimSpace(item.Get("item.id").String()),
 		)
 		if key != "" {
-			keys = append(keys, key)
+			keys = append(keys, strings.Clone(key))
 		}
 	}
-	if item := gjson.GetBytes(data, "item"); item.Exists() {
+	if item := root.Get("item"); item.Exists() {
 		consider(item)
 	}
-	gjson.GetBytes(data, "response.output").ForEach(func(_, item gjson.Result) bool {
+	root.Get("response.output").ForEach(func(_, item gjson.Result) bool {
 		consider(item)
 		return true
 	})
-	gjson.GetBytes(data, "output").ForEach(func(_, item gjson.Result) bool {
+	root.Get("output").ForEach(func(_, item gjson.Result) bool {
 		consider(item)
 		return true
 	})
 	// Bare output item event without nested item key.
-	if n == 0 && isGrokNativeSearchOutputItem(gjson.ParseBytes(data)) {
-		consider(gjson.ParseBytes(data))
+	if n == 0 && isGrokNativeSearchOutputItem(root) {
+		consider(root)
 	}
 	return n, keys
 }
