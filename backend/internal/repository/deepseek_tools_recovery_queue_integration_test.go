@@ -140,6 +140,17 @@ func checkDeepSeekRecoveryIndex(t *testing.T, q service.DeepSeekUsageRecoveryQue
 	tx, err := integrationDB.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
+	// The page above has only a few live keys. Give EXPLAIN a real suffix
+	// beyond the cursor so unrelated dead tuples cannot dominate its cost
+	// estimate. This transaction rolls back before the next page is read.
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO deepseek_usage_journal (request_id, api_key_id, user_id, account_id, state, deadline, updated_at)
+		SELECT $1::text || n, n, 1, 1, CASE WHEN $2 THEN 'pending' ELSE 'ready' END,
+		       NOW()-INTERVAL '1 minute', NOW()-INTERVAL '1 minute'
+		FROM generate_series(1,512) n`, "deepseek-tools:"+uuid.NewString(), q.Placeholders)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, "ANALYZE deepseek_usage_journal")
+	require.NoError(t, err)
 	// Tiny fixtures otherwise favor a sequential scan. Verify index eligibility
 	// and ordering, not a planner cost estimate or production throughput.
 	_, err = tx.ExecContext(ctx, "SET LOCAL enable_seqscan=off")
