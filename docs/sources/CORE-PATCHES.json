@@ -23456,6 +23456,14 @@
       ]
     },
     {
+      "path": "backend/internal/repository/sources_usage_mixed_load_test.go",
+      "sha256": "d6deb37fdb9163ef1fc0f5b6220ea5e429dc837c7711079aae3927098424690d",
+      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns.",
+      "features": [
+        "usage_combined_load_validation"
+      ]
+    },
+    {
       "path": "backend/internal/repository/sources_usage_message_pg_test.go",
       "sha256": "1e045468d54d64271ec30ff9b50b2af1dbdd8a0161f174f9057dbae6ee9dce19",
       "reason": "Drive synthetic HTTP results through settlement, all usage writers, deep lookups, partial index plans and duplicate claim ordering. Verify that a newly sampled duplicate cannot identify an older unmarked row, including malformed writer markers.",

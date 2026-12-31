@@ -54,3 +54,16 @@ GOMAXPROCS=2 go test -p 1 -tags=unit ./internal/server/routes -run '^TestInfligh
 GOMAXPROCS=2 go test -p 1 -tags=unit ./internal/service -run '^TestInflightBillingIdentity$'
 GOMAXPROCS=2 go test -p 1 -tags=integration ./internal/server/routes -run '^TestInflightServingProcesses$'
 ```
+
+## 组合负载回归
+
+从 `backend/` 运行以下命令。需要本地 PostgreSQL 工具链（`pg_config`、`initdb`、`pg_ctl`）和本机 Docker。用例启动仅监听临时 Unix socket 的 PostgreSQL 和绑定到本机回环地址的 Redis 容器，应用当前迁移，生成历史明细、近期诊断和在途记录。转发重放进程内的合成 Responses SSE，通过实际转发、Redis 观测和 PostgreSQL 结算路径。此测试入口使用专用构建标签，常规测试不运行。
+
+```sh
+GOMAXPROCS=2 go test -p 1 -tags=dashboardpg,usageperf ./internal/repository -run '^TestSourcesUsageCombinedLoad$' -count=3 -v
+```
+
+- `idle` 有正常采集心跳和两类读取，实时列表为空。`mixed` 保留稳定的在途记录，加入普通和透传的文本流。`burst` 保持相同的探测种类和总量，分成更少、同时到达的批次。后两项检查实际转发时段与两类读取时段分别重叠。
+- 历史精确查找包含跨密钥同号消息和近期诊断未命中。个人查询使用到指定时点的日期范围，管理员精确查找跨日期，前缀查询限制日期。受限管理密钥不会命中消息摘要。快照分别检查个人与管理员的完整 ID、前缀、未命中及稀疏模型筛选。每轮先核对权限、行、覆盖和修订，负载中继续核对；不可用、截断和失败分别计数。
+- 延迟报告按场景、权限和查询类型列出 p50、p95、p99，并分别记录驱动排队、数据库连接池等待、整轮吞吐和可用性。两种转发模式各自报告首段可见文本刷出、转发耗时和结算耗时。样本少时 p99 可能等于最大值。对比两次运行时应固定数据库版本、Redis 镜像、CPU 配额和命令，结合可用性与失败数看延迟。
+- 每条转发核对单次上游调用、终态和 Token，负载结束后核对用量、消息摘要、计费去重及终态证据。该组合用例覆盖成功文本流；失败、断连、工具、冲突终态、独立分配统计、缓存写入与故障恢复、采样和索引写入成本仍需分项对照。
