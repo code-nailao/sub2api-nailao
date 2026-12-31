@@ -30,6 +30,7 @@ except the matched reference.
 import os
 import re
 import sys
+from typing import NamedTuple
 
 # As GitHub renders them: a comment that starts a line runs to its end marker
 # or, without one, hides the rest of the description; a comment inside a line
@@ -162,7 +163,7 @@ def strip_code(text):
     return blank_spans('\n'.join(kept))
 
 
-def issue_in(reference):
+def issue_in(reference, repository=None):
     """Returns ((repository, number), display) for a matched reference.
 
     Raises ValueError for anything the two forms do not read, rather than
@@ -174,29 +175,51 @@ def issue_in(reference):
         raise ValueError(reference)
     number = match.group('number')
     slug = match.group('slug')
-    repository = (slug or os.environ.get('REPO', '')).lower()
+    repository = (slug or (os.environ.get('REPO', '') if repository is None else repository)).lower()
     # The message repeats the reference as it was written.
     return (repository, number), (f'{slug}#{number}' if slug else f'#{number}')
 
 
+class IssueLink(NamedTuple):
+    keyword: str
+    target: tuple[str, str]
+    phrase: str
+    display: str
+
+
+def read_description(body, repository=None):
+    """Read only issue markers that participate in the syntax check."""
+    text = strip_code(COMMENT.sub('', body or ''))
+    links = []
+    for match in LINKED.finditer(text):
+        reference = match.group(2)
+        try:
+            issue, display = issue_in(reference, repository)
+        except ValueError:
+            raise ValueError(reference) from None
+        links.append(IssueLink(match.group(1).lower(), issue, match.group(0), display))
+    # A reason must stand outside angle brackets, so the untouched placeholder
+    # is ignored. The report never needs the wording of the reason.
+    has_reason = any(re.search(r'\w', PLACEHOLDER.sub('', reason)) for reason in NO_ISSUE.findall(text))
+    return links, has_reason
+
+
 def verdict(body):
     """Returns (passed, detail) for a pull request description."""
-    text = strip_code(COMMENT.sub('', body or ''))
+    try:
+        links, has_reason = read_description(body)
+    except ValueError as err:
+        return False, (f'the pull request description names "{err}", '
+                       f'which this check cannot read as an issue. Write it as '
+                       f'`Closes #N`, `Closes owner/repo#N` or an issue URL, then '
+                       f're-run this job.')
     closing = {}  # (repository, number) -> the first reference that closes it
     mention = None
-    for match in LINKED.finditer(text):
-        try:
-            issue, display = issue_in(match.group(2))
-        except ValueError:
-            # Never guess at one, and never pass by dropping it: say what to fix.
-            return False, (f'the pull request description names "{match.group(2)}", '
-                           f'which this check cannot read as an issue. Write it as '
-                           f'`Closes #N`, `Closes owner/repo#N` or an issue URL, then '
-                           f're-run this job.')
-        if match.group(1).lower() in CLOSING_KEYWORDS:
-            closing.setdefault(issue, (match.group(0), display))
+    for link in links:
+        if link.keyword in CLOSING_KEYWORDS:
+            closing.setdefault(link.target, (link.phrase, link.display))
         elif mention is None:
-            mention = match.group(0)
+            mention = link.phrase
     if len(closing) == 1:
         return True, 'linked with "' + next(iter(closing.values()))[0] + '"'
     if len(closing) > 1:
@@ -214,11 +237,8 @@ def verdict(body):
                        f'"{keep}" here, {move}, and re-run this job.')
     if mention:
         return True, 'linked with "' + mention + '"'
-    for reason in NO_ISSUE.findall(text):
-        # GitHub hides text in angle brackets, so a reason has to stand outside
-        # them; a placeholder left as it was, such as `<reason>`, is not one.
-        if re.search(r'\w', PLACEHOLDER.sub('', reason)):
-            return True, 'no issue, and a reason is given'
+    if has_reason:
+        return True, 'no issue, and a reason is given'
     return False, HINT
 
 

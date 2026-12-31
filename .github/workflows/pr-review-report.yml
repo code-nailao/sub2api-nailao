@@ -1,0 +1,33 @@
+name: PR Review Report
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-review-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    # Run the reporter from the trusted workflow commit, including for fork PRs
+    # and PRs targeting another branch. Never execute code from the PR here.
+    if: github.workflow_ref == format('{0}/.github/workflows/pr-review-report.yml@refs/heads/main', github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/sources_extensions
+          persist-credentials: false
+      - name: Report current Issue and evidence to review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/sources_extensions/pr_review_report.py
