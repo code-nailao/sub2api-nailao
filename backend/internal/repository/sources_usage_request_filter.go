@@ -91,6 +91,13 @@ func appendUsagePrefix(conditions []string, args []any, prefix string) ([]string
 	return append(conditions, "("+strings.Join(ranges, " OR ")+")"), args
 }
 
+const usageProbeRows = 8
+
+func usageProbeSQL(where, messageMatch, order string) string {
+	return fmt.Sprintf("SELECT * FROM (SELECT %s FROM usage_logs %s LIMIT %d) AS probe ORDER BY %s",
+		usageLogSelectColumns+messageMatch, where, usageProbeRows+1, order)
+}
+
 func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where string, args []any, params pagination.PaginationParams, filters UsageLogFilters, messageMatch string) ([]service.UsageLog, *pagination.PaginationResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -103,12 +110,10 @@ func (r *usageLogRepository) listUsageRequestMatches(ctx context.Context, where 
 	// Small pages get evidence and details in one query. One extra row
 	// distinguishes a complete result from an unordered sample. Overflow
 	// and narrow pages use the ID-first path under the same deadline.
-	const probeRows = 8
-	if params.Page == 1 && params.Limit() >= probeRows && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
+	if params.Page == 1 && params.Limit() >= usageProbeRows && filters.RequestMatch != nil && !filters.RequestMatch.Incomplete &&
 		filters.RequestPrefix == "" && (filters.RequestLookup != "" || filters.PersonalRequestID != "") {
-		probe := fmt.Sprintf("SELECT * FROM (SELECT %s FROM usage_logs %s LIMIT %d) AS probe ORDER BY %s",
-			usageLogSelectColumns+messageMatch, where, probeRows+1, order)
-		logs, verified, err := r.readUsageMatchPage(ctx, probe, args, probeRows, messageMatch != "")
+		probe := usageProbeSQL(where, messageMatch, order)
+		logs, verified, err := r.readUsageMatchPage(ctx, probe, args, usageProbeRows, messageMatch != "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -202,7 +207,7 @@ func (s *usageMessageScanner) Scan(dst ...any) error {
 // A nil probe asks for ID-first pagination. Never decode a damaged lookahead
 // or carry a discarded probe's evidence into the authoritative result.
 func (r *usageLogRepository) readUsageMatchPage(ctx context.Context, query string, args []any, probe int, messages bool) (logs []service.UsageLog, verified []int64, err error) {
-	rows, err := r.sql.QueryContext(ctx, query, args...)
+	rows, err := r.queryUsageMatchPage(ctx, query, args, probe)
 	if err != nil {
 		return nil, nil, err
 	}

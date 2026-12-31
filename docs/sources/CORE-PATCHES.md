@@ -73,6 +73,7 @@ python3 scripts/sources_extensions/check_boundaries.py
 - `balance_history` 和 `affiliate_records` 通过登录用户身份只读查询现有凭证，统一流水展示和被邀请人脱敏。日消费汇总沿用原版用户时间索引，保持原有扣费链路。
 - `admin_cumulative_usage` 和 `admin_usage_navigation` 按当前页和显示列取数，保留筛选与请求 ID 上下文。管理员列表与排序共用真实用量、日和小时汇总以及归档重叠日缓存。后台每轮最多补算一个完整日，排序独立限时限并发。
 - `usage_request_filter` 在个人和管理端明细筛选首项查找请求 ID，前缀使用独立字节序索引与受限日期窗口。沿用会话身份、原有管理员精确定位和诊断权限。
+- `usage_lookup_read_performance` 为完整管理员默认排序的首页精确查找复用三种固定探测语句。仅在原连接池内复用，不缓存查询参数或结果。范围限制和验证见[首页精确查询](USAGE-BILLING.md#首页精确查询的语句复用)。
 - `usage_message_digest` 在 HTTP Responses 终态和入账归属均可核验时，将单一助手消息的类型摘要和判断标记随用量行写入。仅旧诊断样本可为无判断标记和摘要的旧行补充消息关联。新样本按来源排除，避免重复请求串单。个人与完整管理员按授权范围直接查部分索引，未命中时兼查近期诊断。覆盖提示与迁移说明见[用量直查](USAGE-BILLING.md#已验证消息的用量直查)。
 - `request_diagnostics` 通过 HTTP Responses 的小型采集点、短期样本表和只读查询提供请求阶段分析。计时不可用时不改变原响应。后台独占清理，接流进程退出时先排空队列。
 - `console_history_access` 对齐路由、登录会话、角色和侧栏排序。数据保留、适用范围与回退见[专项说明](USAGE-BILLING.md)。
