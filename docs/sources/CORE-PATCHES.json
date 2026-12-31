@@ -17,8 +17,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "829cfc8066d7b38efad0304fa21e7efb7471db84e39c24eb5e569ec7b1c70a95",
-      "reason": "Main release for probe metering, request identity evidence, queue reads and log cleanup controls.",
+      "sha256": "822e92e44aab36b9340f19cb668580b0a33f7378bad02f7781c3fe41a4c39112",
+      "reason": "Main release for usage lookup, progress snapshots, streaming evidence and bounded reads.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
