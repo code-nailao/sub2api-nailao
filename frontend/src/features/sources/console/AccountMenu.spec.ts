@@ -101,7 +101,10 @@ describe.each(['user', 'admin'] as const)('%s account menu', (role) => {
     expect(icon.get('path').attributes('d')).toMatch(/^M2\.25 18\.75a60\.07 /)
     expect(w.find('header a.console-wallet').exists()).toBe(role === 'user')
     expect(w.findAll('announcement-bell-stub')).toHaveLength(1)
-    expect(w.get('header [aria-label="nav.modelPlaza"]').classes().includes('lg:hidden')).toBe(!collapsed)
+    const plaza = w.get('header [aria-label="nav.modelPlaza"]')
+    expect(plaza.classes().some(name => name === 'hidden' || name.endsWith(':hidden'))).toBe(false)
+    expect(plaza.get('span').text()).toBe('nav.modelPlaza')
+    expect(plaza.get('span').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline']))
     expect(trigger.attributes('title')).toBe('Example')
     expect(trigger.text().includes('Example')).toBe(!collapsed)
     await trigger.trigger('click')
@@ -349,6 +352,25 @@ describe('account submenus', () => {
 })
 
 describe('administrator controls', () => {
+  it('keeps the plaza available before documentation with the sidebar open and a frozen wallet', async () => {
+    state.app.docUrl = 'https://docs.example.test/'
+    state.app.cachedPublicSettings.model_plaza_enabled = true
+    state.auth.user.frozen_balance = 2
+    const w = render('admin')
+    await nextTick()
+    const plaza = w.get('header [aria-label="nav.modelPlaza"]')
+    expect(plaza.classes().some(name => name.endsWith(':hidden'))).toBe(false)
+    expect(plaza.element.nextElementSibling).toBe(w.get('header a[target="_blank"]').element)
+    expect(w.getComponent(RouterLinkStub).props('to')).toEqual({ path: '/model-plaza', query: { embedded: '1' } })
+    expect(w.get('header .console-wallet').attributes('aria-label')).toContain('common.frozenBalance')
+  })
+
+  it('honors the model plaza feature flag even with the sidebar collapsed', async () => {
+    const w = render('admin', true)
+    await nextTick()
+    expect(w.find('header [aria-label="nav.modelPlaza"]').exists()).toBe(false)
+  })
+
   it('keeps the configured links, guide and logout usable with the sidebar collapsed', async () => {
     state.app.contactInfo = 'support'
     state.app.docUrl = 'https://docs.example.test/'
@@ -414,7 +436,9 @@ describe('header wallet permissions', () => {
     await wallet.trigger('click')
     expect(state.push).not.toHaveBeenCalled()
     await w.get('#console-account-slot .account-trigger').trigger('click')
-    expect(w.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(['/profile', '/keys'])
+    expect(w.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual([
+      '/profile', '/profile?tab=notifications', '/keys',
+    ])
   })
 
   it('keeps logout but no personal routes or recharge for a regular user in backend mode', async () => {

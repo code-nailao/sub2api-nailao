@@ -26,6 +26,18 @@
 
       <!-- Header actions and account menu -->
       <div class="flex min-w-0 items-center gap-1 sm:gap-3 lg:shrink-0">
+        <!-- Model Plaza Entry (icon only below sm) -->
+        <router-link
+          v-if="user && canAccessPersonal && modelPlazaEnabled"
+          :to="{ path: '/model-plaza', query: { embedded: '1' } }"
+          :title="t('nav.modelPlaza')"
+          :aria-label="t('nav.modelPlaza')"
+          class="flex size-9 shrink-0 items-center justify-center gap-1.5 rounded-lg sm:size-auto sm:px-2.5 sm:py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+        >
+          <Icon name="grid" size="sm" aria-hidden="true" />
+          <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
+        </router-link>
+
         <!-- Docs Link -->
         <a
           v-if="docUrl"
@@ -37,22 +49,6 @@
           <Icon name="book" size="sm" />
           <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
         </a>
-
-        <!-- Model Plaza Entry (icon only below sm) -->
-        <router-link
-          v-if="user && canAccessPersonal && modelPlazaEnabled"
-          :class="{
-            'lg:hidden': sidebarExpanded && !authStore.isSimpleMode,
-            'max-[420px]:hidden': !authStore.isSimpleMode && needsWalletSpace,
-          }"
-          :to="{ path: '/model-plaza', query: { embedded: '1' } }"
-          :title="t('nav.modelPlaza')"
-          :aria-label="t('nav.modelPlaza')"
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
-        >
-          <Icon name="grid" size="sm" />
-          <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
-        </router-link>
 
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
         <SubscriptionProgressMini v-if="user && canAccessPersonal && subscriptionFeatureEnabled" />
@@ -253,8 +249,6 @@ const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.model
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
-// On narrow phones the plaza is also in the sidebar. Leave space for the full wallet amount.
-const needsWalletSpace = computed(() => frozenBalance.value > 0 || formatHeaderMoney(availableBalance.value).length > 7)
 
 // 只在标准模式的管理员下显示新手引导按钮
 const showOnboardingButton = computed(() => {
