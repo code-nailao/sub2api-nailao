@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -61,11 +62,32 @@ func (m *StreamUsageEvidence) responsesFrame(event, name, data string) {
 	case "error", "response.failed", "response.incomplete", "response.canceled", "response.cancelled":
 		m.terminal(name)
 	default:
-		if sourcesResponsesCompletion(event) && name != "" && name != "message" && !sourcesResponsesCompletion(name) {
+		if sourcesResponsesCompletion(event) && name != "" && name != "message" && name != event {
 			return
 		}
 	}
 	m.responsesEvent(event, data)
+}
+
+// A hint only. Check the same quoted literal as the generic path before
+// consulting the JSON parser, even for malformed or truncated input.
+func streamMentionsError(data string) bool {
+	const key = `"error"`
+	for range 8 {
+		if len(data) < len(key) {
+			return false
+		}
+		// Match the first r instead of starting at each JSON quote.
+		i := strings.IndexByte(data[2:], 'r')
+		if i < 0 {
+			return false
+		}
+		if strings.HasPrefix(data[i:], key) {
+			return true
+		}
+		data = data[i+1:]
+	}
+	return strings.Contains(data, key)
 }
 
 func (m *StreamUsageEvidence) responsesEvent(event, data string) {
@@ -76,7 +98,7 @@ func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 	if !sourcesResponsesCompletion(event) {
 		if openAIStreamEventTypeIsTerminal(event) {
 			m.terminal(event)
-		} else if strings.Contains(data, `"error"`) && openAIResponsesCompletedHasError(streamEventBytes(data)) {
+		} else if streamMentionsError(data) && openAIResponsesCompletedHasError(streamEventBytes(data)) {
 			m.terminal("error")
 		}
 		return
@@ -86,6 +108,14 @@ func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 	}
 	if toolLimitFailedCompletion(streamEventBytes(data)) {
 		m.terminal("response.failed")
+		return
+	}
+	// An event header can supply an absent type, but cannot repair a
+	// malformed one. Do not pick a winner among repeated JSON fields.
+	if kind := gjson.Get(data, "type"); kind.Exists() && (kind.Type != gjson.String || strings.TrimSpace(kind.Str) != event) {
+		return
+	}
+	if _, duplicate := requestmodel.ConflictingField("", streamEventBytes(data)); duplicate {
 		return
 	}
 	if response := gjson.Get(data, "response"); response.Exists() && !response.IsObject() {
@@ -113,7 +143,7 @@ func (m *StreamUsageEvidence) responsesEvent(event, data string) {
 // Compatibility converters may flush an unterminated frame at EOF. Preserve
 // that behavior for delivery and billing, but do not count it as evidence.
 func (m *StreamUsageEvidence) compatFrame(frame openAICompatSSEFrame, event string, dispatched bool) *StreamUsageEvidence {
-	if !dispatched {
+	if !dispatched || frame.ambiguous {
 		return nil
 	}
 	m.responsesFrame(strings.TrimSpace(event), frame.EventType, frame.Data)
@@ -232,7 +262,21 @@ func (m StreamUsageEvidence) snapshot(c *gin.Context, disconnected bool) *Stream
 type streamUsageFrame struct {
 	pending          StreamUsageEvidence
 	header           string
+	hasName          bool
 	hasData, invalid bool
+}
+
+// The client-tool adapter rebuilds separators. The tool limiter preserves
+// complete frames but can fold multiple upstream event fields into one.
+func untrustedResponsesFraming(body io.Reader) bool {
+	switch source := body.(type) {
+	case *responsesClientToolStreamBody:
+		return true
+	case *toolLimitSSEBody:
+		return source.ambiguousFrame.Load()
+	default:
+		return false
+	}
 }
 
 // Only the scanner goroutine examines pending. Expansion returns its first
@@ -244,8 +288,7 @@ func (s *openAISSEJSONDocumentScanner) scanUsageLine(body io.Reader, synthetic *
 	if !s.Scan() {
 		return false
 	}
-	_, rewritten := body.(*responsesClientToolStreamBody)
-	*synthetic = rewritten || (s.repaired.Load() && (queued || len(s.pending) != 0))
+	*synthetic = untrustedResponsesFraming(body) || (s.repaired.Load() && (queued || len(s.pending) != 0))
 	return true
 }
 
@@ -286,12 +329,15 @@ func (f *streamUsageFrame) line(m *StreamUsageEvidence, line string) {
 		return
 	}
 	if name, ok := extractOpenAISSEEventLine(line); ok {
-		if name == "error" {
-			m.terminal("error")
+		if name == "error" || (m.Protocol == "responses" && name == "response.failed") {
+			// A repeated event field can invalidate a positive observation,
+			// but cannot conceal an explicit failure earlier in the same frame.
+			m.terminal(name)
 		}
-		if f.hasData || f.header != "" {
+		if f.hasData || f.hasName {
 			f.invalid = true
 		}
+		f.hasName = true
 		switch name {
 		case "message_stop":
 			f.header = "message_stop"

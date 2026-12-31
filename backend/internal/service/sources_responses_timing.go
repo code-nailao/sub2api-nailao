@@ -249,10 +249,10 @@ func observeBufferedResponses(ctx context.Context, account *Account, observer *u
 			return
 		}
 		prewarm := openAICachePrewarm(ctx)
-		forEachOpenAISSEFrameWithBoundary(string(body), func(event, header string, data []byte, closed bool) {
+		forEachOpenAISSEFrameWithName(string(body), func(header, event string, data []byte, closed bool) {
 			aliases := r.ResultAliases()
 			observeAliasEvent(aliases, account, event, header, data)
-			observer.ObserveOpenAI(data, event)
+			observer.observeBufferedResponsesFrame(header, event, data, closed)
 			observeUnclassifiedResponsesEvent(r, account, event, data, prewarm)
 			if closed {
 				dispatchAliasEvent(aliases, nil, source)
@@ -261,7 +261,11 @@ func observeBufferedResponses(ctx context.Context, account *Account, observer *u
 			}
 		})
 	} else {
-		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
+		event := strings.TrimSpace(gjson.GetBytes(body, "type").String())
+		if observer.managedSearch != nil {
+			observer.managedSearch.observe(body, event)
+		}
+		observer.ObserveOpenAI(body, event)
 		if r != nil {
 			observeResponsesTerminal(r, account, "json", body, openAICachePrewarm(ctx), time.Now())
 		}

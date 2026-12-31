@@ -378,6 +378,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	ctx, toolLimit := rejectedFieldRetryState.observeToolLimit(ctx)
 	var resp *http.Response
 	var usage *OpenAIUsage
+	var managedSearch *managedSearchObserver
 	var streamUsage *StreamUsageEvidence
 	var terminalErr error
 	var firstTokenMs *int
@@ -532,6 +533,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			s.noteOpenAICodexTurnStateProvenance(c, account)
 		}
 
+		managedSearch = beginManagedSearch(c, body)
 		if reqStream && !upstreamRejectionJSONResponse(account, resp) {
 			streamCtx := withSourcesAstraStreamScope(ctx, actualModel, body)
 			streamCtx = withResponsesAudioStream(streamCtx, c, account, body)
@@ -557,6 +559,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			if handleErr != nil && result != nil && account.GetUpstreamRejectionProfile() != "" {
 				partial := upstreamRejectionForwardResult(resp, reqModel, actualModel, actualModel, reqStream, startTime, nil)
 				partial.UpstreamEndpoint = openAIResponsesUpstreamEndpoint
+				partial.managedSearch = managedSearch.responseEvidence(reqStream, result.streamUsage)
 				partial.streamUsage = result.streamUsage
 				partial.UpstreamTerminalEvent = result.upstreamTerminalEvent
 				partial.ResponseID = result.responseID
@@ -692,6 +695,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	}
 
 	forwardResult := &OpenAIForwardResult{
+		managedSearch:                 managedSearch.responseEvidence(reqStream, streamUsage),
 		streamUsage:                   streamUsage,
 		UpstreamRejection:             upstreamRejection,
 		UpstreamTerminalEvent:         upstreamTerminalEvent,
@@ -2683,7 +2687,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				line = "data: " + data
 				trimmedData = data
 			}
-			observer.ObserveOpenAI(dataBytes, rawEventType)
+			observer.observeResponsesFrame(pendingSSEEventType, rawEventType, dataBytes)
 			upstreamData := dataBytes
 			if needModelReplace {
 				line = s.replaceModelInSSELine(line, mappedModel, originalModel)
@@ -3069,6 +3073,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
+	observer.managedSearch.checkBufferedSource(resp.Body)
 	observeBufferedResponses(ctx, account, observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {

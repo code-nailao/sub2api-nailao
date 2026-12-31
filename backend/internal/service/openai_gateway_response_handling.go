@@ -695,7 +695,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
 				suppressCurrentEvent = true
 			}
-			observer.ObserveOpenAI(dataBytes, eventType)
+			observer.observeResponsesFrame(pendingSSEEventType, eventType, dataBytes)
 			// 初始上游 data 的 type 只解析一次：原始值保持终止事件的精确匹配，规范化值供后续分支复用。
 			if openAIStreamEventIsTerminalWithType(data, eventType) {
 				sawTerminalEvent = true
@@ -1354,11 +1354,13 @@ func extractOpenAISSEEventLine(line string) (string, bool) {
 type openAICompatSSEFrame struct {
 	EventType string
 	Data      string
+	ambiguous bool // evidence only, delivery still uses the last event field
 }
 
 type openAICompatSSEFrameParser struct {
-	eventType string
-	dataLines []string
+	eventType          string
+	dataLines          []string
+	hasName, ambiguous bool
 }
 
 func (p *openAICompatSSEFrameParser) AddLine(line string) (openAICompatSSEFrame, bool) {
@@ -1369,6 +1371,8 @@ func (p *openAICompatSSEFrameParser) AddLine(line string) (openAICompatSSEFrame,
 		return openAICompatSSEFrame{}, false
 	}
 	if eventType, ok := extractOpenAISSEEventLine(line); ok {
+		p.ambiguous = p.ambiguous || p.hasName || len(p.dataLines) != 0
+		p.hasName = true
 		p.eventType = eventType
 		return openAICompatSSEFrame{}, false
 	}
@@ -1386,7 +1390,9 @@ func (p *openAICompatSSEFrameParser) dispatch() (openAICompatSSEFrame, bool) {
 	frame := openAICompatSSEFrame{
 		EventType: p.eventType,
 		Data:      strings.Join(p.dataLines, "\n"),
+		ambiguous: p.ambiguous,
 	}
+	p.hasName, p.ambiguous = false, false
 	p.eventType = ""
 	p.dataLines = nil
 	return frame, frame.Data != ""
@@ -2083,6 +2089,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
+	observer.managedSearch.checkBufferedSource(resp.Body)
 	observeBufferedResponses(ctx, account, observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, false); failure != nil {

@@ -45,19 +45,22 @@ func forEachOpenAISSEDataPayload(body string, fn func([]byte)) {
 }
 
 func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
-	if fn != nil {
-		forEachOpenAISSEFrameWithBoundary(body, func(event, _ string, data []byte, _ bool) { fn(event, data) })
+	if fn == nil {
+		return
 	}
+	forEachOpenAISSEFrameWithName(body, func(_, event string, data []byte, _ bool) {
+		fn(event, data)
+	})
 }
 
-// Preserve the existing EOF and malformed-frame callbacks. Diagnostic
-// identities additionally require a valid event closed by a real blank line.
-func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []byte, bool)) {
+// Keep the original SSE event name available to observers without changing
+// the effective event used for conversion, metering, or retry decisions.
+func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, bool)) {
 	if fn == nil || strings.TrimSpace(body) == "" {
 		return
 	}
 	var parser openAICompatSSEFrameParser
-	emit := func(frame openAICompatSSEFrame, ok, closed bool) {
+	emit := func(frame openAICompatSSEFrame, ok, dispatched bool) {
 		if !ok {
 			return
 		}
@@ -68,7 +71,7 @@ func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []by
 				return
 			}
 			data := []byte(value)
-			fn(effectiveOpenAISSEEventType(data, frame.EventType), frame.EventType, data, closed && valid)
+			fn(frame.EventType, effectiveOpenAISSEEventType(data, frame.EventType), data, dispatched && valid && !frame.ambiguous)
 		}
 		if valid {
 			emitData(frame.Data)
@@ -78,6 +81,8 @@ func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []by
 			emitData(value)
 		}
 	}
+	// The last split element has no line terminator. Keep forwarding it
+	// exactly as before, but it cannot establish a blank-line boundary.
 	lines := strings.Split(body, "\n")
 	var evidence aliasSSEFrame
 	trusted := true
@@ -86,7 +91,7 @@ func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []by
 		// requires a real LF or CRLF and an unambiguous physical event.
 		trusted = trusted && evidence.accept(strings.TrimSuffix(line, "\r"))
 		frame, ok := parser.AddLine(strings.TrimRight(line, "\r"))
-		emit(frame, ok, trusted && i < len(lines)-1)
+		emit(frame, ok, trusted && i < len(lines)-1 && (line == "" || line == "\r"))
 	}
 	frame, ok := parser.Finish()
 	emit(frame, ok, false)
