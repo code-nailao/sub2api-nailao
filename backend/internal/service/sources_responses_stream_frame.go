@@ -36,10 +36,13 @@ func releaseResponsesWriter(w *bufio.Writer) {
 	responsesWriters.Put(w)
 }
 
+// Views of the current frame only. Consume exclusively on a plain result.
+type streamDeltaIDs struct{ response, item string }
+
 // For a valid compact object without escapes, quotes and commas delimit
 // fields directly. Any whitespace, escape, other shape or unknown field
 // falls back to the ordinary parser. Never use this to validate JSON.
-func compactStreamText(src string) (event, text string, ok bool) {
+func compactStreamText(src string, ids *streamDeltaIDs) (event, text string, ok bool) {
 	if len(src) < 3 || src[0] != '{' || src[len(src)-1] != '}' || strings.IndexByte(src, '\\') >= 0 {
 		return "", "", false
 	}
@@ -80,6 +83,10 @@ func compactStreamText(src string) (event, text string, ok bool) {
 				event = value[1:end]
 			case deltaText:
 				text = value[1:end]
+			case deltaItem:
+				ids.item = value[1:end]
+			case deltaResponse:
+				ids.response = value[1:end]
 			}
 			rest = value[end+1:]
 		}
@@ -137,25 +144,32 @@ func deltaField(key string) uint16 {
 // pipeline. Any extension (including usage, model, status, tool or image
 // fields) needs the original observers. The header alone is insufficient:
 // the output accumulator consumes the JSON type, not the SSE event name.
-func responsesStreamData(data, header string) (event, text string, plain bool) {
+func responsesStreamData(data, header string, ids *streamDeltaIDs) (event, text string, plain bool) {
+	*ids = streamDeltaIDs{}
 	if header == "" || header == "response.output_text.delta" || header == "response.reasoning_summary_text.delta" {
 		// Keep invalid UTF-8 and escaped Unicode on the original JSON decoder
 		// (in particular, its replacement rules for unpaired surrogates).
 		if strings.Contains(data, `"delta"`) && !strings.Contains(data, `\u`) && utf8.ValidString(data) && gjson.Valid(data) {
-			if k, t, ok := compactStreamText(data); ok {
+			if k, t, ok := compactStreamText(data, ids); ok {
 				if (header == "" || header == k) && (k == "response.output_text.delta" || k == "response.reasoning_summary_text.delta") {
 					return k, t, true
 				}
 				return effectiveOpenAISSEEventType(streamEventBytes(data), header), "", false
 			}
+			// The compact parser may have read a prefix before falling back.
+			*ids = streamDeltaIDs{}
 			var seen uint16
 			gjson.Parse(data).ForEach(func(key, v gjson.Result) bool {
 				field := deltaField(key.Raw)
-				if field == deltaKind {
+				switch field {
+				case deltaKind:
 					event = v.Str
-				}
-				if field == deltaText {
+				case deltaText:
 					text = v.Str
+				case deltaItem:
+					ids.item = v.Str
+				case deltaResponse:
+					ids.response = v.Str
 				}
 				valid := field != 0 && seen&field == 0
 				switch field {

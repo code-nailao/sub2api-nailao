@@ -17,13 +17,20 @@ import (
 type responseAliasScope struct {
 	account           *Account
 	clientKey, bearer string
+	attempt           *timing.ResultAliases
+	response, message verifiedStreamID
 }
+
+// Two positive results at most, owned only by this HTTP parser. Clone the
+// bounded identifier so no frame or scanner buffer is retained. Neither
+// these comparisons nor any raw value are handed to the timing recorder.
+type verifiedStreamID struct{ value, digest string }
 
 func newResponseAliasScope(aliases *timing.ResultAliases, c *gin.Context, account *Account, resp *http.Response) *responseAliasScope {
 	if account == nil || !aliases.ForAccount(account.ID) {
 		return nil
 	}
-	scope := &responseAliasScope{account: account}
+	scope := &responseAliasScope{account: account, attempt: aliases}
 	if c != nil {
 		if key := getAPIKeyFromContext(c); key != nil {
 			scope.clientKey = strings.TrimSpace(key.Key)
@@ -39,26 +46,64 @@ func newResponseAliasScope(aliases *timing.ResultAliases, c *gin.Context, accoun
 }
 
 func (scope *responseAliasScope) digest(id string) string {
-	if scope == nil || len(id) > 128 ||
-		scope.clientKey != "" && strings.Contains(id, scope.clientKey) ||
-		scope.bearer != "" && strings.Contains(id, scope.bearer) {
+	if !scope.allows(id) {
 		return ""
 	}
 	return checkedResultDigest(scope.account, id)
 }
 
+func (scope *responseAliasScope) allows(id string) bool {
+	return scope != nil && len(id) <= 128 &&
+		(scope.clientKey == "" || !strings.Contains(id, scope.clientKey)) &&
+		(scope.bearer == "" || !strings.Contains(id, scope.bearer))
+}
+
+// Reuse only the pure validation and typed digest of a byte-identical ID.
+// Check current credentials on every occurrence, including hits. A new
+// value always takes the full path and reaches the original conflict logic.
+func (scope *responseAliasScope) streamDigest(a *timing.ResultAliases, id string, message bool) string {
+	if !scope.allows(id) || !resultIDAllowed(scope.account, id) {
+		return ""
+	}
+	if scope.attempt == nil {
+		return timing.ResultIDDigest(id)
+	}
+	if scope.attempt != a || !a.ForAccount(scope.account.ID) {
+		return ""
+	}
+	slot := &scope.response
+	if message {
+		slot = &scope.message
+	}
+	if slot.value == id {
+		return slot.digest
+	}
+	digest := timing.ResultIDDigest(id)
+	if digest != "" && slot.value == "" {
+		*slot = verifiedStreamID{value: strings.Clone(id), digest: digest}
+	}
+	return digest
+}
+
 // Compare inside the gateway while the selected account is in scope. Never
 // retain credentials or a callback over the account in diagnostic state.
 func checkedResultDigest(account *Account, id string) string {
-	if account == nil || account.ID <= 0 || id == "" || len(id) > 128 {
+	if !resultIDAllowed(account, id) {
 		return ""
+	}
+	return timing.ResultIDDigest(id)
+}
+
+func resultIDAllowed(account *Account, id string) bool {
+	if account == nil || account.ID <= 0 || id == "" || len(id) > 128 {
+		return false
 	}
 	for _, key := range [...]string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
 		if secret := strings.TrimSpace(account.GetCredential(key)); secret != "" && strings.Contains(id, secret) {
-			return ""
+			return false
 		}
 	}
-	return timing.ResultIDDigest(id)
+	return true
 }
 
 func observedAliasValue(value gjson.Result) bool {
@@ -172,6 +217,28 @@ func dispatchAliasEvent(a *timing.ResultAliases, scanner *openAISSEJSONDocumentS
 	a.Dispatch()
 }
 
+// A plain delta has passed the stream parser's UTF-8, JSON, type,
+// unique-key and field checks. Preserve the SSE and evidence boundaries.
+func observeStreamAliases(a *timing.ResultAliases, scope *responseAliasScope, event, header string, data []byte, plain bool, ids streamDeltaIDs) {
+	if !plain || (event != "response.output_text.delta" && event != "response.reasoning_summary_text.delta") {
+		observeAliasEvent(a, scope, event, header, data)
+		return
+	}
+	if a == nil || !a.BeginData() {
+		return
+	}
+	if len(data) > maxTimingFrameBytes || (header != "" && header != "message" && header != event) {
+		a.Reject()
+		return
+	}
+	if ids.response != "" {
+		a.ObserveResponse(scope.streamDigest(a, ids.response, false))
+	}
+	if ids.item != "" && messageAliasEvent(event, gjson.Result{}) {
+		a.ObserveMessage(scope.streamDigest(a, ids.item, true))
+	}
+}
+
 // Only the upstream event, before normalization or output reconstruction,
 // may corroborate or contradict the IDs in the completed response.
 func observeAliasEvent(a *timing.ResultAliases, scope *responseAliasScope, event, header string, data []byte) {
@@ -211,10 +278,10 @@ func observeAliasEvent(a *timing.ResultAliases, scope *responseAliasScope, event
 		return
 	}
 	if id := root.Get("response_id"); observedAliasValue(id) {
-		a.ObserveResponse(scope.digest(id.Str))
+		a.ObserveResponse(scope.streamDigest(a, id.Str, false))
 	}
 	if id := root.Get("item_id"); observedAliasValue(id) && messageAliasEvent(event, root) {
-		a.ObserveMessage(scope.digest(id.Str))
+		a.ObserveMessage(scope.streamDigest(a, id.Str, true))
 	}
 	if response := root.Get("response"); response.Exists() {
 		if !response.IsObject() || hasDuplicateJSONObjectKeys(response) {
@@ -222,7 +289,7 @@ func observeAliasEvent(a *timing.ResultAliases, scope *responseAliasScope, event
 			return
 		}
 		if id := response.Get("id"); observedAliasValue(id) {
-			a.ObserveResponse(scope.digest(id.Str))
+			a.ObserveResponse(scope.streamDigest(a, id.Str, false))
 		}
 	}
 	if event == "response.output_item.added" || event == "response.output_item.done" {

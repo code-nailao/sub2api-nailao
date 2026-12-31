@@ -2691,9 +2691,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			upstreamLine := line
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
-			rawEventType, delta, plain := responsesStreamData(data, pendingSSEEventType)
+			var ids streamDeltaIDs
+			rawEventType, delta, plain := responsesStreamData(data, pendingSSEEventType, &ids)
 			usageFrame.pending.responsesFrame(rawEventType, pendingSSEEventType, trimmedData)
-			observeAliasEvent(requestTiming.ResultAliases(), aliasScope, rawEventType, pendingSSEEventType, dataBytes)
+			observeStreamAliases(requestTiming.ResultAliases(), aliasScope, rawEventType, pendingSSEEventType, dataBytes, plain, ids)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
 				plain = false

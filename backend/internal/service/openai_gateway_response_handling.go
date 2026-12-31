@@ -668,9 +668,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			// The scanner's Text gives this line its own immutable storage.
 			// Rewriters build new payloads if they need to change it.
 			dataBytes := streamEventBytes(data)
-			eventType, delta, plain := responsesStreamData(data, pendingSSEEventType)
+			var ids streamDeltaIDs
+			eventType, delta, plain := responsesStreamData(data, pendingSSEEventType, &ids)
 			usageFrame.pending.responsesFrame(eventType, pendingSSEEventType, data)
-			observeAliasEvent(requestTiming.ResultAliases(), aliasScope, eventType, pendingSSEEventType, dataBytes)
+			observeStreamAliases(requestTiming.ResultAliases(), aliasScope, eventType, pendingSSEEventType, dataBytes, plain, ids)
 			if failure := toolLimit.streamFailure(eventType, dataBytes); failure != nil {
 				dataBytes = failure
 				plain = false

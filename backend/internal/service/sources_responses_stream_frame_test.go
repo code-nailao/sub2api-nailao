@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -74,7 +75,7 @@ func TestSourcesResponsesStreamFrameClassification(t *testing.T) {
 		{"concatenated", "", `{"type":"response.output_text.delta","delta":"x"}{"type":"response.failed"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			event, delta, plain := responsesStreamData(tc.data, tc.header)
+			event, delta, plain := responsesStreamData(tc.data, tc.header, &streamDeltaIDs{})
 			require.Equal(t, tc.plain, plain)
 			require.Equal(t, effectiveOpenAISSEEventType([]byte(tc.data), tc.header), event)
 			if plain {
@@ -87,14 +88,14 @@ func TestSourcesResponsesStreamFrameClassification(t *testing.T) {
 		})
 	}
 	for _, name := range []string{"data", "error", "usage", "response", "status", "model", "service_tier", "tool_calls", "unknown"} {
-		_, _, plain := responsesStreamData(`{"type":"response.output_text.delta","delta":"a","`+name+`":{}}`, "")
+		_, _, plain := responsesStreamData(`{"type":"response.output_text.delta","delta":"a","`+name+`":{}}`, "", &streamDeltaIDs{})
 		require.False(t, plain, name)
 	}
 }
 
 func TestSourcesResponsesStreamFrameObservers(t *testing.T) {
 	const data = `{"type":"response.output_text.delta","delta":"x"}`
-	event, _, plain := responsesStreamData(data, "")
+	event, _, plain := responsesStreamData(data, "", &streamDeltaIDs{})
 	observer := &upstreamResponseModelObserver{team: &teamRequest{}}
 	observer.observeResponsesStream(data, event, plain)
 	require.True(t, observer.team.visibleOutput)
@@ -359,15 +360,15 @@ func TestSourcesResponsesStreamFrameCompact(t *testing.T) {
 			Delta string
 		}
 		require.NoError(t, json.Unmarshal([]byte(wire), &payload))
-		name, text, ok := compactStreamText(wire)
+		name, text, ok := compactStreamText(wire, &streamDeltaIDs{})
 		require.True(t, ok)
 		require.Equal(t, payload.Type, name)
 		require.Equal(t, payload.Delta, text)
-		ev, value, plain := responsesStreamData(wire, name)
+		ev, value, plain := responsesStreamData(wire, name, &streamDeltaIDs{})
 		require.True(t, plain)
 		require.Equal(t, name, ev)
 		require.Equal(t, text, value)
-		_, _, plain = responsesStreamData(wire, "response.failed")
+		_, _, plain = responsesStreamData(wire, "response.failed", &streamDeltaIDs{})
 		require.False(t, plain)
 	}
 	for _, wire := range []string{
@@ -380,12 +381,162 @@ func TestSourcesResponsesStreamFrameCompact(t *testing.T) {
 		`{"delta":"x","type":"response.output_text.delta","output_index":0.2}`,
 		`{"delta":"x","type":"response.output_text.delta","response_id":null}`,
 	} {
-		_, _, ok := compactStreamText(wire)
+		_, _, ok := compactStreamText(wire, &streamDeltaIDs{})
 		require.False(t, ok)
-		_, _, ok = responsesStreamData(wire, kind)
+		_, _, ok = responsesStreamData(wire, kind, &streamDeltaIDs{})
 		require.False(t, ok)
 	}
 	for _, n := range []int{1, 7, 8, 9, 17, 96} {
 		runResponsesFrameFixture(t, "async", responsesFrameFixture(n, n%2 == 1))
+	}
+}
+
+func TestSourcesResponsesStreamFrameAliasEquivalence(t *testing.T) {
+	const valid = `{"type":"response.output_text.delta","item_id":"msg_one","response_id":"resp_one","delta":"a"}`
+	const terminal = `{"type":"response.completed","response":{"status":"completed","id":"resp_one","output":[{"type":"message","role":"assistant","id":"msg_one","status":"completed"}]}}`
+	// 0 rejects both, 1 preserves the response only, 2 preserves both.
+	for _, tc := range []struct {
+		name, header, wire string
+		plain              bool
+		want               int
+	}{
+		{"repeat", "", valid, true, 2},
+		{"reordered", "", `{"item_id":"msg_one","delta":"a","response_id":"resp_one","type":"response.output_text.delta"}`, true, 2},
+		{"spaced", "", `{"type":"response.output_text.delta", "delta":"a", "item_id":"msg_one", "response_id":"resp_one","logprobs":[]}`, true, 2},
+		{"no IDs", "", `{"type":"response.output_text.delta","delta":"x"}`, true, 2},
+		{"empty IDs", "", `{"type":"response.output_text.delta","delta":"","item_id":"","response_id":""}`, true, 2},
+		{"new response", "", strings.Replace(valid, "resp_one", "resp_two", 1), true, 0},
+		{"new message", "", strings.Replace(valid, "msg_one", "msg_two", 1), true, 1},
+		{"wrong namespace", "", strings.Replace(valid, "msg_one", "resp_one", 1), true, 1},
+		{"unsafe", "", strings.Replace(valid, "resp_one", "resp_token_invalid", 1), true, 0},
+		{"oversized", "", strings.Replace(valid, "resp_one", "resp_"+strings.Repeat("a", 124), 1), true, 0},
+		{"reasoning item", "", `{"type":"response.reasoning_summary_text.delta","delta":"a","item_id":"msg_other","response_id":"resp_one"}`, true, 2},
+		{"reasoning response", "", `{"type":"response.reasoning_summary_text.delta","delta":"a","response_id":"resp_other"}`, true, 0},
+		{"client tool", "", `{"type":"response.function_call_arguments.delta","delta":"x","item_id":"msg_other","response_id":"resp_one"}`, false, 2},
+		{"tool conflict", "", `{"type":"response.function_call_arguments.delta","delta":"x","response_id":"resp_other"}`, false, 0},
+		{"extension", "", strings.Replace(valid, `"delta"`, `"usage":{"output_tokens":1},"delta"`, 1), false, 2},
+		{"nested response", "", strings.Replace(valid, `"delta"`, `"response":{"id":"resp_other"},"delta"`, 1), false, 0},
+		{"duplicate same", "", strings.Replace(valid, `"delta"`, `"response_id":"resp_one","delta"`, 1), false, 0},
+		{"duplicate different", "", strings.Replace(valid, `"delta"`, `"item_id":"msg_other","delta"`, 1), false, 0},
+		{"escaped duplicate", "", strings.Replace(valid, `"delta"`, `"item_\u0069d":"msg_one","delta"`, 1), false, 0},
+		{"escaped conflict", "", strings.Replace(valid, `"msg_one"`, `"msg_\u0074wo"`, 1), false, 1},
+		{"invalid ID type", "", strings.Replace(valid, `"resp_one"`, `true`, 1), false, 0},
+		{"invalid JSON", "", valid[:len(valid)-1], false, 0},
+		{"header conflict", "response.failed", valid, false, 0},
+		{"over timing limit", "", strings.Replace(valid, `"a"`, `"`+strings.Repeat("b", maxTimingFrameBytes)+`"`, 1), true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			observe := func(fast bool) int {
+				var snapshot timing.Snapshot
+				defer timing.Register(func(s timing.Snapshot) { snapshot = s })()
+				ctx, r := timing.Start(t.Context())
+				account := &Account{ID: 3}
+				r.BeginForward(account.ID, time.Now(), nil)
+				r.BeginHTTP(httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil), time.Now())
+				r.EndHTTP(http.StatusOK, "trace", 1)
+				r.BindResponseOwner(1, 2, account.ID)
+				a := r.ResultAliases()
+				scope := newResponseAliasScope(a, nil, account, nil)
+				if !fast {
+					scope.attempt = nil
+				} // no reuse in the full parser
+				var ids streamDeltaIDs
+				for i, wire := range []string{valid, valid, tc.wire, valid} {
+					header := ""
+					if i == 2 {
+						header = tc.header
+					}
+					event, _, plain := responsesStreamData(wire, header, &ids)
+					if i == 2 {
+						require.Equal(t, tc.plain, plain)
+					}
+					if fast {
+						observeStreamAliases(a, scope, event, header, []byte(wire), plain, ids)
+					} else {
+						observeAliasEvent(a, scope, event, header, []byte(wire))
+					}
+					a.Dispatch()
+				}
+				observeAliasEvent(a, scope, "response.completed", "", []byte(terminal))
+				root := parseRawJSONView([]byte(terminal))
+				observeTerminalAliases(a, scope, "response.completed", root, root.Get("response"))
+				a.Dispatch()
+				r.Terminal(timing.Completed, false)
+				a.Confirm()
+				r.EndForward("client:fixture", true, false, false)
+				r.Finish(ctx, timing.Final{UserID: 1, APIKeyID: 2, AccountID: account.ID, StatusCode: http.StatusOK, Stream: true})
+				require.Len(t, snapshot.Attempts, 1)
+				got := snapshot.Attempts[0]
+				if got.ResponseIDDigest == "" {
+					require.Empty(t, got.MessageIDDigest)
+					return 0
+				}
+				require.Equal(t, timing.ResultIDDigest("resp_one"), got.ResponseIDDigest)
+				if got.MessageIDDigest == "" {
+					return 1
+				}
+				require.Equal(t, timing.ResultIDDigest("msg_one"), got.MessageIDDigest)
+				return 2
+			}
+			require.Equal(t, tc.want, observe(false))
+			require.Equal(t, tc.want, observe(true))
+		})
+	}
+}
+
+func TestSourcesResponsesStreamFrameAliasScope(t *testing.T) {
+	defer timing.Register(func(timing.Snapshot) {})()
+	ctx, r := timing.Start(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	account := &Account{ID: 3, Credentials: map[string]any{}}
+	r.BeginForward(account.ID, time.Now(), nil)
+	begin := func() *timing.ResultAliases {
+		r.BeginHTTP(req, time.Now())
+		r.EndHTTP(http.StatusOK, "trace", 1)
+		r.BindResponseOwner(1, 2, account.ID)
+		return r.ResultAliases()
+	}
+	a := begin()
+	scope := newResponseAliasScope(a, nil, account, nil)
+	for _, message := range []bool{true, false} {
+		id := "resp_fixture"
+		if message {
+			id = "msg_fixture"
+		}
+		want := timing.ResultIDDigest(id)
+		require.NotEmpty(t, want)
+		require.Equal(t, want, scope.streamDigest(a, id, message))
+		require.Equal(t, want, scope.streamDigest(a, id, message))
+		for _, field := range []string{"api_key", "access_token", "refresh_token", "id_token", "client_secret"} {
+			account.Credentials[field] = " fixture "
+			require.Empty(t, scope.streamDigest(a, id, message))
+			delete(account.Credentials, field)
+		}
+		scope.clientKey = "fixture"
+		require.Empty(t, scope.streamDigest(a, id, message))
+		scope.clientKey, scope.bearer = "", "fixture"
+		require.Empty(t, scope.streamDigest(a, id, message))
+		scope.bearer = ""
+		require.Equal(t, want, scope.streamDigest(a, id, message))
+	}
+	// The transport can retry even when account identity stays the same.
+	for _, id := range []int64{3, 4} {
+		if id != account.ID {
+			r.EndForward("", false, true, false)
+			account = &Account{ID: id, Credentials: map[string]any{}}
+			r.BeginForward(account.ID, time.Now(), nil)
+		}
+		next := begin()
+		require.NotNil(t, next)
+		require.NotSame(t, a, next)
+		require.Empty(t, scope.streamDigest(next, "resp_fixture", false))
+		fresh := newResponseAliasScope(next, nil, account, nil)
+		require.NotNil(t, fresh)
+		require.Empty(t, fresh.response)
+		require.Empty(t, fresh.message)
+		require.Equal(t, timing.ResultIDDigest("resp_new"), fresh.streamDigest(next, "resp_new", false))
+		require.Empty(t, fresh.streamDigest(next, "msg_bad.id", true))
+		require.Empty(t, fresh.message)
+		a, scope = next, fresh
 	}
 }
