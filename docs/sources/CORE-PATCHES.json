@@ -3926,16 +3926,16 @@
     },
     {
       "path": "backend/internal/service/external_log_cleanup.go",
-      "sha256": "6c966bb289b6c32594381ea36cbb29d299d9a37ea152e1e71a1c0935ef633ddb",
-      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue.",
+      "sha256": "d08ced91ac98cbd24f6c55820824b6e45d0f8900b56486f6afd568155b27fa46",
+      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Shares the strict owner parser between scheduled retention and manual system log removal.",
       "features": [
         "external_log_cleanup_owner"
       ]
     },
     {
       "path": "backend/internal/service/external_log_cleanup_test.go",
-      "sha256": "6f8130dcdb16bd1e395520056b8cdab0b299765f39ff91d9779f2580bf786f12",
-      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Tests for this behaviour.",
+      "sha256": "5056e74bf8ec436d3809f2b1f482330f1a24d16d3a524423ee6adfdebe58b343",
+      "reason": "Adds a default-off setting that hands usage-log retention to an external owner; while it is on, native usage cleanup refuses to run, and deduplication, audit and other maintenance continue. Tests for this behaviour. Verifies that denied and ambiguous handoffs cannot run a manual delete or report a successful cleanup.",
       "features": [
         "external_log_cleanup_owner"
       ]
@@ -10179,6 +10179,14 @@
       ],
       "sha256": "7e7c57c3c632010efb74e79cf08ac0d7f9b644135a87411b2ac198368098798a",
       "reason": "Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors."
+    },
+    {
+      "path": "backend/internal/handler/admin/ops_system_log_handler_test.go",
+      "sha256": "5fd6067750a8d62d5e469b4922fe88c142f67a6d7f2471cad82b3601fc9ccff6",
+      "reason": "Cover administrative responses for an external or unverified system log cleanup owner.",
+      "features": [
+        "external_log_cleanup_owner"
+      ]
     },
     {
       "path": "backend/internal/handler/dto/group_mapper_non_streaming_test.go",
@@ -20818,6 +20826,22 @@
       ]
     },
     {
+      "path": "backend/internal/repository/ops_repo.go",
+      "sha256": "a6eb1db5675bf7349adfc82a684e888d5d2c833a9c2937e5163b9ab0c505b3e4",
+      "reason": "Lock and verify native ownership in the same transaction as the manual system log deletion.",
+      "features": [
+        "external_log_cleanup_owner"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_manual_cleanup_integration_test.go",
+      "sha256": "38025a2f5ebf6aba1a6b72aa1ec7832e68a9e8c8f3e9a4a867e873f9b9363a1a",
+      "reason": "Verify concurrent owner changes and an explicit handback on isolated PostgreSQL fixtures.",
+      "features": [
+        "external_log_cleanup_owner"
+      ]
+    },
+    {
       "path": "backend/internal/pkg/dbcleanup/cleanup.go",
       "features": [
         "team_collaboration"
@@ -21762,6 +21786,22 @@
       ],
       "sha256": "d4d94af4b17908d09e10089450021c864df1dac305e8b0dc1c58e338cd948fbd",
       "reason": "Queues committed forecast samples separately from existing mail delivery and stops both workers on shutdown."
+    },
+    {
+      "path": "backend/internal/service/ops_system_log_service.go",
+      "sha256": "0f5a91ecde68891505a88c41a4f3410aa738320aaa1bdf0958921ce59680ab17",
+      "reason": "Refuse manual system log cleanup under external or unavailable ownership and surface a concurrent handoff.",
+      "features": [
+        "external_log_cleanup_owner"
+      ]
+    },
+    {
+      "path": "backend/internal/service/ops_system_log_service_test.go",
+      "sha256": "06a956884a6ab80c66d8866b95893aeb9237325add7a691458b236b65da78a60",
+      "reason": "Use an explicit native cleanup owner in the existing audit and filter tests.",
+      "features": [
+        "external_log_cleanup_owner"
+      ]
     },
     {
       "path": "backend/internal/service/sources_health_admission.go",

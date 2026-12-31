@@ -245,7 +245,9 @@ func TestOpsSystemLogHandler_CleanupAcceptsAPIKeyID(t *testing.T) {
 
 func TestOpsSystemLogHandler_CleanupAcceptsHost(t *testing.T) {
 	repo := &opsSystemLogCaptureRepo{}
-	svc := service.NewOpsService(repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	settings := newTestSettingRepo()
+	settings.values[service.SettingKeyExternalLogCleanupEnabled] = "false"
+	svc := service.NewOpsService(repo, settings, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	h := NewOpsHandler(svc)
 	r := newOpsSystemLogTestRouter(h, true)
 
@@ -326,5 +328,25 @@ func TestOpsSystemLogHandler_HealthUnavailableAndMonitoringDisabled(t *testing.T
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status=%d, want 404", w.Code)
+	}
+}
+
+func TestManualCleanupRejectsUnverifiedOwner(t *testing.T) {
+	for _, tt := range []struct {
+		flag   string
+		status int
+	}{{"true", http.StatusConflict}, {"invalid", http.StatusServiceUnavailable}} {
+		repo := &opsSystemLogCaptureRepo{}
+		settings := newTestSettingRepo()
+		settings.values[service.SettingKeyExternalLogCleanupEnabled] = tt.flag
+		svc := service.NewOpsService(repo, settings, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		router := newOpsSystemLogTestRouter(NewOpsHandler(svc), true)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/logs/cleanup", bytes.NewBufferString(`{"request_id":"fixture"}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+		if w.Code != tt.status || repo.cleanupFilter != nil {
+			t.Errorf("owner %q: status %d, delete attempted %v", tt.flag, w.Code, repo.cleanupFilter != nil)
+		}
 	}
 }
