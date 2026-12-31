@@ -15807,8 +15807,8 @@
       "features": [
         "sources_credits"
       ],
-      "sha256": "3e4b11915140b5e7b85014a57441921e5c8b16b1b15b76ddb5405871e18db989",
-      "reason": "Verify authorization, idempotence, concurrent balance changes, and rollback on deposit failure."
+      "sha256": "f98f67895b2cddccbba37778fc5bd7e78f36f89cf4266fdf947111d448064221",
+      "reason": "Verify authorization, idempotence, concurrent balance changes, and rollback on deposit failure. Uses a short private Unix socket directory independent of checkout depth and verifies TCP remains disabled in the fresh integration cluster."
     },
     {
       "path": "backend/internal/handler/admin/sources_admin_deposit_test.go",
