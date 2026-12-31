@@ -1211,10 +1211,11 @@
         "upstream_0232_tool_limit",
         "upstream_030_compatibility",
         "sources_model_hub",
-        "usage_inflight"
+        "usage_inflight",
+        "usage_message_digest"
       ],
-      "sha256": "51e4a1baf89caad0688bef52bef7ddc7d1d548703b1ef366311c7c7be66ccf13",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Returns the original request-compatibility error after exhausting locally incompatible routes rather than reporting an upstream outage. Reports an explicit capability mismatch on WebSocket exhaustion without treating it as an account outage. Preserves real capacity errors and reports explicit Responses capability refusals when account selection or its retry budget is exhausted. Returns a single response_too_large error as JSON or a Responses terminal event without scheduling another attempt, while preserving observed usage. Keep the native Responses path and local final admission around opt-in video handling and upstream failure classification. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Resolves persistent turns before account slot acquisition and preserves the client effort independently of group downgrades. Select the WebSocket group on the first frame, validate subsequent turns without changing groups and retain per-turn price and identity through settlement. Restricts smart Messages dispatch to exact aliases and checks the selected channel and account across socket turns and retries. Reads the refreshed socket context after model admission and composite resolution. Preserves effective-group admission, tentative session rollback and metered stream handling when integrating dispatch, safety and capability changes. Applies composite selection errors after local availability classification. Keeps group selection, paid timeout and streaming safeguards. Submits confirmed partial usage once when an interrupted Responses stream cannot retry on any account. Routes confirmed partial bridge usage through the existing mandatory recording path once, preserving the cyber-policy guard and avoiding duplicate schedule failures. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Preserves personal request ownership through billing and uses server-side evidence to distinguish unknown, releasable and billable team requests. Transfers personal admission ownership to asynchronous usage and policy workers, including estimated checks for contributors. Routes hosted terminal failures to the protocol handler and recognizes the published Responses identity on compatible paths. Applies explicitly stateless native requests before HTTP response ownership and verifies the opt-in on every selected account before dispatch. Hold the shared model hub service on the existing gateway handler for dedicated submissions and administration. Binds per-attempt socket observers to the selected display name and hands a separate scoped observation sink to the native usage task."
+      "sha256": "3b483674bfbeeb1bd65d4f310176bf89084a3c0499bec687c709035b9604cc21",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Marks OpenAI-compatible Messages streams to discourage client replay in the initial queue heartbeat response. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Marks trusted OpenAI-compatible local HTTP and SSE capacity rejections for aggregation and preserves detailed logging for upstream errors. Avoids database indexing of typed slot warnings without changing admission, client responses or retries. Marks local slot and image limits at their decision points and records the diagnostic scope. Filters non-streaming text generation by account capability before forwarding, rechecks after queue waits, preserves stateful response ownership and existing upstream failure semantics. Adds or verifies default-off group non-streaming admission, preserving per-account filtering, legacy defaults, queue safety and previous upstream errors. Returns the original request-compatibility error after exhausting locally incompatible routes rather than reporting an upstream outage. Reports an explicit capability mismatch on WebSocket exhaustion without treating it as an account outage. Preserves real capacity errors and reports explicit Responses capability refusals when account selection or its retry budget is exhausted. Returns a single response_too_large error as JSON or a Responses terminal event without scheduling another attempt, while preserving observed usage. Keep the native Responses path and local final admission around opt-in video handling and upstream failure classification. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Resolves persistent turns before account slot acquisition and preserves the client effort independently of group downgrades. Select the WebSocket group on the first frame, validate subsequent turns without changing groups and retain per-turn price and identity through settlement. Restricts smart Messages dispatch to exact aliases and checks the selected channel and account across socket turns and retries. Reads the refreshed socket context after model admission and composite resolution. Preserves effective-group admission, tentative session rollback and metered stream handling when integrating dispatch, safety and capability changes. Applies composite selection errors after local availability classification. Keeps group selection, paid timeout and streaming safeguards. Submits confirmed partial usage once when an interrupted Responses stream cannot retry on any account. Routes confirmed partial bridge usage through the existing mandatory recording path once, preserving the cyber-policy guard and avoiding duplicate schedule failures. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Preserves personal request ownership through billing and uses server-side evidence to distinguish unknown, releasable and billable team requests. Transfers personal admission ownership to asynchronous usage and policy workers, including estimated checks for contributors. Routes hosted terminal failures to the protocol handler and recognizes the published Responses identity on compatible paths. Applies explicitly stateless native requests before HTTP response ownership and verifies the opt-in on every selected account before dispatch. Hold the shared model hub service on the existing gateway handler for dedicated submissions and administration. Binds per-attempt socket observers to the selected display name and hands a separate scoped observation sink to the native usage task. Detach confirmed personal HTTP message evidence before queuing usage and exclude team, stream-error and failed forwards."
     },
     {
       "path": "backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go",
@@ -2301,10 +2302,11 @@
       "features": [
         "deepseek_usage_recovery",
         "grok_content_rejection_billing",
-        "usage_request_filter"
+        "usage_request_filter",
+        "usage_message_digest"
       ],
-      "sha256": "ab69efdc96d5b485756e868dacbc23ff13d9220e9ac66646bf08b133801db441",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file drops an invalid copy of the due-release index before a retried concurrent build. Checks the usage request prefix index before retry, before recording and on an existing ledger entry. Preserves the public schema qualifier for the retry drop. Extends only a verified deployment batch containing the pending request prefix index and scopes the session timeout to its CREATE. Reuses the invalid-index check when retrying an interrupted concurrent journal recovery index build."
+      "sha256": "753f0d62636957392b7b9b03f44e96d1796df7fdd08afd7cea5a8a3358d6c5b4",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. This file drops an invalid copy of the due-release index before a retried concurrent build. Checks the usage request prefix index before retry, before recording and on an existing ledger entry. Preserves the public schema qualifier for the retry drop. Extends only a verified deployment batch containing the pending request prefix index and scopes the session timeout to its CREATE. Reuses the invalid-index check when retrying an interrupted concurrent journal recovery index build. Validate the concurrent message index before and after building and on replay, with a scoped timeout only for the approved statement."
     },
     {
       "path": "backend/internal/repository/migrations_runner_prebuilt_cost_index_integration_test.go",
@@ -2376,10 +2378,11 @@
       "features": [
         "native_process_lifecycle",
         "release_handoff_p1",
-        "usage_request_filter"
+        "usage_request_filter",
+        "usage_message_digest"
       ],
-      "sha256": "6713bd50101bf46783ee45e865054b0d41091b7faa6a968fa672cf411693fa17",
-      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Tests that the pending list excludes recorded, empty and non-SQL files and is sorted. Covers batch limits and session disposal on failed timeout restoration."
+      "sha256": "65f40faac5c2ffa143eca523840739bd5858a8d215e5e2932985a02b55c4da4c",
+      "reason": "Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Tests that the pending list excludes recorded, empty and non-SQL files and is sorted. Covers batch limits and session disposal on failed timeout restoration. Verify exact migration budget selection and preservation of the guarded concurrent index execution path."
     },
     {
       "path": "backend/internal/repository/sources_group_rate_precision_integration_test.go",
@@ -2653,10 +2656,11 @@
     {
       "path": "backend/internal/repository/usage_log_repo_insert.go",
       "features": [
-        "group_service_tier_pricing"
+        "group_service_tier_pricing",
+        "usage_message_digest"
       ],
-      "sha256": "59bf9a46e6fda87862bc14bd71e47b2b67b71c6ecd9b4b95257ba7f7a980ff20",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "262a2633f1eb629237c9d3fb17b0979dc08aef9288aa6514d8f632855897885c",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Write the optional typed digest and explicit decision in the original single and batch inserts without changing conflict handling."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_insert_shape_unit_test.go",
@@ -2674,10 +2678,11 @@
         "upstream_0232_usage",
         "usage_request_filter",
         "usage_request_aliases",
-        "usage_list_summary"
+        "usage_list_summary",
+        "usage_message_digest"
       ],
-      "sha256": "6af8412073e3304f0aadc51d177ad9c09be96a8c80fd7e91f5792236a75fb0a3",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows. Route verified lookups through the bounded candidate path. Load compact associations after pagination, skip unused restricted associations and omit account credentials and private user authentication columns from full usage list hydration."
+      "sha256": "489eb7a7660accb7a4a45370e6a8ccb4b9a271fa4f716c4a07ad20890f1180c0",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows. Route verified lookups through the bounded candidate path. Load compact associations after pagination, skip unused restricted associations and omit account credentials and private user authentication columns from full usage list hydration. Pass the authorized message match projection to exact paging while keeping ordinary reads free of digest fields."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_request_type_test.go",
@@ -2686,10 +2691,11 @@
         "group_service_tier_pricing",
         "upstream_022_request_speed_root_upstream_integration",
         "admin_dashboard_resilience",
-        "upstream_0232_usage"
+        "upstream_0232_usage",
+        "usage_message_digest"
       ],
-      "sha256": "34139f095c4ed65ea27262b08f8442e38ced04eb0ba24d8f9b1f6aee9ccdf3b5",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Tests for this behaviour. Keeps the unfiltered model-statistics cost assertion aligned with the direct live/history query. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup."
+      "sha256": "7af64d2cf87b5085be1833866008c7251511c4dcfdf320d83ee5b688747a707d",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Tests for this behaviour. Keeps the unfiltered model-statistics cost assertion aligned with the direct live/history query. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Assert that ordinary usage inserts store a NULL digest and an explicit final decision."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_trend.go",
@@ -4553,10 +4559,11 @@
         "upstream_030_compatibility",
         "diagnostic_response_aliases",
         "usage_inflight",
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "usage_message_digest"
       ],
-      "sha256": "ed47ecc9cf4bfece83366b20e9fcb27c7d6fc32ea27e9090a1c3b37c59598646",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt. Preserves Astra persistent fields supplied by the client and requires a complete rejection before considering another account. Checks passthrough Responses capability memory and inspects complete validation errors before legacy field retries, preserving chargeable rejection handling. Uses the client request policy when validating passthrough stream completions. Checks both the original and restored SSE items and records the transport status separately from the validation outcome. Scope passthrough checks to persistent Astra, preserving ordinary terminals and withholding ambiguous affinity. Keep the local streaming and usage contracts with upstream idle and terminal handling. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents passthrough pool retries and stream failover on ambiguous audio capability failures while retaining error sanitization. Derives Astra effort from the outgoing passthrough model and body, bounds waiting, and stops retries after uncertain transport loss. Keeps smart passthrough compaction on the admitted target across the initial attempt and error handling. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Records each attempt’s actual model and resets response observation without weakening smart routing or paid rejection safeguards. Prevents recovery or account switching on an ambiguous tool limit rejection and preserves the original HTTP error handling. Applies the same no-replay and partial metering rules to passthrough delivery, including transport failures and SSE buffered as JSON. Waits for complete events before passthrough tool translation, metering and terminal delivery. Authorizes stream retry only for explicit uncommitted rate rejection without usage or output evidence. Observes original passthrough response events and real SSE boundaries for diagnostic aliases without changing stream output or usage handling. Supplies the selected account to gateway-only alias validation for passthrough streams and buffered replies. Checks physical SSE fields for alias evidence and passes the original reader identity into buffered observation without changing passthrough delivery or metering. Observes the first visible output from bounded passthrough events without changing the original timing or delivery policy. Collects Responses stream evidence during passthrough and preserves it on the existing billable result paths. Stage raw Responses evidence until the event closes and check both event labels and original payloads. Exclude synthetic frame boundaries from passthrough usage evidence. Scopes managed search evidence to each passthrough attempt and retains original event names for consistency checks. Condition search evidence on the final stream verdict for retained partial and normal results. Identify rewritten buffered input before observing passthrough search results. Reuses verified usage-free text deltas, image field checks and bounded line writes while preserving passthrough identity checks, first output and disconnect draining."
+      "sha256": "bb8c9743ea5bdd894488cd9ef78dd4a9a88610ca302761a72ad1aca8fd305eee",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Merges upstream v0.2.22 into files the fork already changes, adopting upstream's changes while keeping the fork's pricing, journals, process lifecycle and retained history; ordinary groups keep upstream behaviour. Returns a terminal non-retryable 408 for image submissions forwarded in passthrough mode. Preserves terminal HTTP 408 handling for paid hosted search in the Responses passthrough path. Applies the hosted tool classifier to passthrough Responses timeouts. Uses the effective hosted-tool classifier for a passthrough Responses timeout. Reports a hosted timeout in the Responses SSE protocol after keep-alive output. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves forced Standard policy across known response-chain ownership and safe compact model fallback, rejecting incompatible owners or newly blocked fallback models before transmission. Reuses one immutable data line, rechecks event type after rewrites and keeps independent copies of retained failover payloads. Uses the same per-attempt terminal ID validation and non-replayable metered failure for passthrough Responses streams. Recognizes cache-only terminal streams and prevents ambiguous passthrough timeouts from initiating another prewarm attempt. Preserves Astra persistent fields supplied by the client and requires a complete rejection before considering another account. Checks passthrough Responses capability memory and inspects complete validation errors before legacy field retries, preserving chargeable rejection handling. Uses the client request policy when validating passthrough stream completions. Checks both the original and restored SSE items and records the transport status separately from the validation outcome. Scope passthrough checks to persistent Astra, preserving ordinary terminals and withholding ambiguous affinity. Keep the local streaming and usage contracts with upstream idle and terminal handling. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents passthrough pool retries and stream failover on ambiguous audio capability failures while retaining error sanitization. Derives Astra effort from the outgoing passthrough model and body, bounds waiting, and stops retries after uncertain transport loss. Keeps smart passthrough compaction on the admitted target across the initial attempt and error handling. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Records each attempt’s actual model and resets response observation without weakening smart routing or paid rejection safeguards. Prevents recovery or account switching on an ambiguous tool limit rejection and preserves the original HTTP error handling. Applies the same no-replay and partial metering rules to passthrough delivery, including transport failures and SSE buffered as JSON. Waits for complete events before passthrough tool translation, metering and terminal delivery. Authorizes stream retry only for explicit uncommitted rate rejection without usage or output evidence. Observes original passthrough response events and real SSE boundaries for diagnostic aliases without changing stream output or usage handling. Supplies the selected account to gateway-only alias validation for passthrough streams and buffered replies. Checks physical SSE fields for alias evidence and passes the original reader identity into buffered observation without changing passthrough delivery or metering. Observes the first visible output from bounded passthrough events without changing the original timing or delivery policy. Collects Responses stream evidence during passthrough and preserves it on the existing billable result paths. Stage raw Responses evidence until the event closes and check both event labels and original payloads. Exclude synthetic frame boundaries from passthrough usage evidence. Scopes managed search evidence to each passthrough attempt and retains original event names for consistency checks. Condition search evidence on the final stream verdict for retained partial and normal results. Identify rewritten buffered input before observing passthrough search results. Reuses verified usage-free text deltas, image field checks and bounded line writes while preserving passthrough identity checks, first output and disconnect draining. Check raw passthrough event identities with the credentials and account of the same attempt."
     },
     {
       "path": "backend/internal/service/openai_gateway_record_usage_test.go",
@@ -4616,10 +4623,11 @@
         "upstream_0232_tool_limit",
         "diagnostic_response_aliases",
         "usage_inflight",
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "usage_message_digest"
       ],
-      "sha256": "b3e379d7cb5795b27f6758518d436270fe710a3a6ff92ac495559b366c20c4b3",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Reads the current immutable SSE data line directly and preserves ownership of retained failover data without changing event delivery or usage processing. Checks response identity before committing the final native Responses SSE event and preserves upstream usage on failure. Handles successful empty prewarm acknowledgements separately from silent refusals and shares cache lifetime validation with typed Responses usage. Applies the same Codex stateless completion and protocol failure rules to both SSE readers. Enforces native HTTP Responses limits across complete events, protects keepalives and emits a single terminal error without replay on oversized responses. Verifies restored and original output separately so rebuilding a short terminal cannot mask conflicts. Records the gateway validation reason and transport status. Gate SSE terminal repair and diagnostic failures on the scoped attempt. Keep partial IDs for error frames separate from continuation. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents a failed audio stream with a generic capability code from triggering replay before visible output. Keeps ordinary first-output and inter-event timers off for persistent Astra SSE within the bounded attempt. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Collects usage across frames and preserves failed Responses events before compact fallback or account selection. Carries explicit text completion evidence from validated upstream usage envelopes. Connects the ordinary Responses stream reader to the diagnostic event and dispatch checks without changing terminal validation or retry decisions. Supplies the selected account to gateway-only alias validation for ordinary streams and buffered replies. Observes physical SSE fields using the existing guarded reader and preserves the source of buffered replies solely for diagnostic alias checks. Reuses the existing visible-output decision to distinguish response metadata from active generation. Observes upstream Responses end signals, downstream aborts and effective reports alongside the existing progressive and terminal usage parser. Confirm complete Responses evidence on both reader paths, including delimiters already buffered when a disconnected reader returns early. Carry per-line repair flags through both scanner paths so generated blank lines cannot certify usage or completion. Supplies the SSE event name and effective payload type to the per-attempt observer before output reconstruction. Expose ambiguous event headers to evidence checks without changing which event the compatibility parser delivers. Identify rewritten buffered input before observing search results. Reuses verified usage-free text deltas for output accumulation and first output, rechecks image hints after rewrites, keeps extended frames on the original path and reuses the pre-output acknowledgement channel. Keeps large complete output items as immutable views only when the item occupies nearly the entire line and defers text materialization to terminal repair. Drain a bounded number of queued post-output lines while preserving the first-event acknowledgement, byte budget and timer handling. Release each attempt's downstream writer on all exits without an implicit flush."
+      "sha256": "a7d06067eb549c5f1ff7e26f074987239795218a7ecc17469866d95846a9e147",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Routes a key that selects a request-speed tier only to the supplier accounts fixed for that tier, keeping selection, retries and failover inside the tier for HTTP, SSE and WebSocket, while ordinary groups keep upstream scheduling. Stops both scheduler retry modes when an upstream Responses SSE stream ends incompletely after an HTTP response was received. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Preserves the reviewed v0.2.28 integration, credential isolation and wallet calculation safety. Reads the current immutable SSE data line directly and preserves ownership of retained failover data without changing event delivery or usage processing. Checks response identity before committing the final native Responses SSE event and preserves upstream usage on failure. Handles successful empty prewarm acknowledgements separately from silent refusals and shares cache lifetime validation with typed Responses usage. Applies the same Codex stateless completion and protocol failure rules to both SSE readers. Enforces native HTTP Responses limits across complete events, protects keepalives and emits a single terminal error without replay on oversized responses. Verifies restored and original output separately so rebuilding a short terminal cannot mask conflicts. Records the gateway validation reason and transport status. Gate SSE terminal repair and diagnostic failures on the scoped attempt. Keep partial IDs for error frames separate from continuation. Measures existing HTTP Responses request and transport boundaries without changing response, billing or retry decisions. Prevents a failed audio stream with a generic capability code from triggering replay before visible output. Keeps ordinary first-output and inter-event timers off for persistent Astra SSE within the bounded attempt. Preserves streaming validation, explicit caching, response size limits and reservation evidence alongside scoped session cache keys, empty-frame filtering and request-scoped errors. Collects usage across frames and preserves failed Responses events before compact fallback or account selection. Carries explicit text completion evidence from validated upstream usage envelopes. Connects the ordinary Responses stream reader to the diagnostic event and dispatch checks without changing terminal validation or retry decisions. Supplies the selected account to gateway-only alias validation for ordinary streams and buffered replies. Observes physical SSE fields using the existing guarded reader and preserves the source of buffered replies solely for diagnostic alias checks. Reuses the existing visible-output decision to distinguish response metadata from active generation. Observes upstream Responses end signals, downstream aborts and effective reports alongside the existing progressive and terminal usage parser. Confirm complete Responses evidence on both reader paths, including delimiters already buffered when a disconnected reader returns early. Carry per-line repair flags through both scanner paths so generated blank lines cannot certify usage or completion. Supplies the SSE event name and effective payload type to the per-attempt observer before output reconstruction. Expose ambiguous event headers to evidence checks without changing which event the compatibility parser delivers. Identify rewritten buffered input before observing search results. Reuses verified usage-free text deltas for output accumulation and first output, rechecks image hints after rewrites, keeps extended frames on the original path and reuses the pre-output acknowledgement channel. Keeps large complete output items as immutable views only when the item occupies nearly the entire line and defers text materialization to terminal repair. Drain a bounded number of queued post-output lines while preserving the first-event acknowledgement, byte budget and timer handling. Release each attempt's downstream writer on all exits without an implicit flush. Use the authenticated attempt scope for original native JSON, buffered SSE and live event observations."
     },
     {
       "path": "backend/internal/service/openai_gateway_responses_anthropic_native.go",
@@ -4714,10 +4722,11 @@
         "upstream_030_compatibility",
         "usage_pricing_evidence",
         "image_quality_pricing",
-        "usage_inflight"
+        "usage_inflight",
+        "usage_message_digest"
       ],
-      "sha256": "7e6f9da99626b0f09b655d16d696d54b7fb48c7453f4158165de63309be357aa",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses a stable per-turn billing key for an invalid WebSocket completion instead of collapsing usage into one connection ID. Deduplicates confirmed usage per turn for successful stateless completions as well as protocol failures. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Consume the per-request or per-turn effective group price before applying normal billing rules. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Samples confirmed text completions after successful billing without changing the billing result. Records base and charged tool amounts separately, freezes the rate and excludes tool base prices from model procurement. Captures local pricing time, split usage, tier resolution and aggregate status for reconciliation. Select one per-image condition while preserving price precedence and existing billing. Excludes handshake aliases and credential echoes when observing resolved usage identifiers, including socket fallbacks. Attaches observed single-stream evidence during pricing while excluding aggregated and WebSocket usage. Copies the managed search summary into single HTTP pricing evidence only, outside settlement and recovery inputs."
+      "sha256": "fa37a8396b7bff2ea157dae22a09ded2370c50068433eb166168f54ec659dcf2",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Adds optional hosted web search and fetch tools for DeepSeek groups, with group pricing, shared supplier credentials and per-key automatic tools, executed in the gateway for Responses, Chat and Messages with real streaming, usage-confirmed billing, checkpoint recovery and stable tool names. This needs schema, gateway, billing, routing and admin hooks. Bills tier-routed requests through the upstream billing lane with the tier's price snapshot, so each request is charged once at the tier it was routed to. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior. Uses a stable per-turn billing key for an invalid WebSocket completion instead of collapsing usage into one connection ID. Deduplicates confirmed usage per turn for successful stateless completions as well as protocol failures. Preserve request-tier rules and aggregate accounting for optional per-turn pricing. Consume the per-request or per-turn effective group price before applying normal billing rules. Applies the upstream image/text token split and 8K price support alongside frozen smart route rates and existing video/hold accounting. Verifies a single durable settlement on duplicate delivery. Connects team credentials to authenticated request admission, durable reservations and the existing idempotent usage billing transaction. Samples confirmed text completions after successful billing without changing the billing result. Records base and charged tool amounts separately, freezes the rate and excludes tool base prices from model procurement. Captures local pricing time, split usage, tier resolution and aggregate status for reconciliation. Select one per-image condition while preserving price precedence and existing billing. Excludes handshake aliases and credential echoes when observing resolved usage identifiers, including socket fallbacks. Attaches observed single-stream evidence during pricing while excluding aggregated and WebSocket usage. Copies the managed search summary into single HTTP pricing evidence only, outside settlement and recovery inputs. Attach detached message evidence to eligible usage writes after confirmed settlement or in simple mode, excluding failed and duplicate claims."
     },
     {
       "path": "backend/internal/service/openai_group_service_tier.go",
@@ -5820,10 +5829,11 @@
     {
       "path": "backend/internal/service/usage_log.go",
       "features": [
-        "group_service_tier_pricing"
+        "group_service_tier_pricing",
+        "usage_message_digest"
       ],
-      "sha256": "9c04b7ae5a40b90b27c0f48fb3824d443842a23cccdef0ee32296cbf9664204c",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages."
+      "sha256": "048a96100dc6c5570d7f07a883c5aef1a5ab110ec5cbe52cb3ef407c94ec69be",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Keep message evidence private and write-only on the existing usage row."
     },
     {
       "path": "backend/internal/service/user_group_rate.go",
@@ -17026,10 +17036,11 @@
     {
       "path": "backend/internal/handler/sources_responses_timing_test.go",
       "features": [
-        "request_diagnostics"
+        "request_diagnostics",
+        "usage_message_digest"
       ],
-      "sha256": "66d421423ee56145c07e71108989715d3cef81edfa2b4a250d29f2dd1c0dd754",
-      "reason": "Checks observed ordering across failover and ensures admission failures do not invent output observations."
+      "sha256": "43c978a2b8cf9109db086bfd206b3d1a781dc4dae3cb209ecded6c08e80bfc41",
+      "reason": "Checks observed ordering across failover and ensures admission failures do not invent output observations. Exercise authenticated native and passthrough failover, credential echoes, unsampled writes and a detached collector."
     },
     {
       "path": "backend/internal/service/sources_responses_timing.go",
@@ -17037,10 +17048,11 @@
         "request_diagnostics",
         "diagnostic_response_aliases",
         "diagnostic_result_digests",
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "usage_message_digest"
       ],
-      "sha256": "727a3c8976a2186e2ff02cb49c5823c05033f683df94c97ec57364f9a9fa0acf",
-      "reason": "Observes semantic events independently of TTFT and separates pending tools from useful output. Binds evidence to the authenticated HTTP owner, compares the parsed forward result by digest and shares terminal observations across JSON and SSE. Routes buffered SSE through the same source-aware alias dispatch guard used for live HTTP streams. Uses the existing buffered frame walk and JSON observation to check managed search evidence before constructing any fallback output. Pass original dispatch validity to search observation on timed buffered streams without changing timing interpretation."
+      "sha256": "3766846a861d24348cf5d8fe422dc45665fc9e5455e421a421dfe9681f6ae83c",
+      "reason": "Observes semantic events independently of TTFT and separates pending tools from useful output. Binds evidence to the authenticated HTTP owner, compares the parsed forward result by digest and shares terminal observations across JSON and SSE. Routes buffered SSE through the same source-aware alias dispatch guard used for live HTTP streams. Uses the existing buffered frame walk and JSON observation to check managed search evidence before constructing any fallback output. Pass original dispatch validity to search observation on timed buffered streams without changing timing interpretation. Verify the bound HTTP owner and permanently discard alias evidence on any abnormal terminal without changing delivery or metering."
     },
     {
       "path": "backend/internal/service/sources_responses_timing_test.go",
@@ -17075,10 +17087,11 @@
       "features": [
         "request_diagnostics",
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "98bd1ab9987568bc3205969ec5b5c31e6ff9f34cfd0a7d1452a67154ad6adf2a",
-      "reason": "Defines semantic timing and monotonic offsets with explicit origins. Only optional response_id_digest and message_id_digest fields carry result evidence on the final diagnostic attempt."
+      "sha256": "cee126bc6264cb6ea5280e584f148837c3df61e3ccdae0cf7444874e1bb11099",
+      "reason": "Defines semantic timing and monotonic offsets with explicit origins. Only optional response_id_digest and message_id_digest fields carry result evidence on the final diagnostic attempt. Reserve an optional internal boolean on the final diagnostic attempt to identify writers that record message decisions on usage rows."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/transport.go",
@@ -17110,10 +17123,11 @@
       "path": "backend/internal/sourcesdiagnostics/postgres_integration_test.go",
       "features": [
         "request_diagnostics",
-        "admin_usage_diagnostic_lookup"
+        "admin_usage_diagnostic_lookup",
+        "usage_message_digest"
       ],
-      "sha256": "804bfdba7f0866dd12cbd9b5acdcb321adfabdaca6318e7a6de4e13a63aff373",
-      "reason": "Checks the additive migration twice, nullable timelines, safe slot reuse, privacy and compatibility with the legacy writer. Covers group-scoped pagination, identity conflicts, diagnostic detail context and disclosure bounds."
+      "sha256": "3ed79bde987872e0eef4d21e85a52a90abf0f400303cb56bcc64541c93b9bd64",
+      "reason": "Checks the additive migration twice, nullable timelines, safe slot reuse, privacy and compatibility with the legacy writer. Covers group-scoped pagination, identity conflicts, diagnostic detail context and disclosure bounds. Install the additive usage decision columns in the isolated diagnostic fixture."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/query.go",
@@ -18928,10 +18942,11 @@
         "upstream_0232_usage",
         "usage_request_filter",
         "usage_request_aliases",
-        "usage_list_summary"
+        "usage_list_summary",
+        "usage_message_digest"
       ],
-      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections. Expose scoped lookup completeness and match revision to administrative clients. Enable the administrator summary only on explicit usage list requests after resolving lookup scope.",
-      "sha256": "474491e77f6c152ddaf3e08539ce4ede8fce936f2aeae972a6e4abd7aabfbc28"
+      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections. Expose scoped lookup completeness and match revision to administrative clients. Enable the administrator summary only on explicit usage list requests after resolving lookup scope. Use the scoped usage-first lookup for full administrator message searches while retaining restricted billing and row access.",
+      "sha256": "2c8b67609d1aba93b21cb992ebb2f0bc27f67239d2dfdeca976d9f28cbbe701a"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_postgres_test.go",
@@ -18939,10 +18954,11 @@
         "admin_usage_diagnostic_lookup",
         "usage_request_filter",
         "usage_request_aliases",
-        "usage_lookup_read_performance"
+        "usage_lookup_read_performance",
+        "usage_message_digest"
       ],
-      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL. Verify paging does not decode a malformed billing snapshot outside the requested page. Check the malformed lookahead on a full bounded probe as well as on a narrow page.",
-      "sha256": "bfb3ee637ff1fffe3c5831b6ac20b3e70ce7429b3fdfee5f4bdc33dbdf8f2cb6"
+      "reason": "Tests direct and verified matches together across pages, duplicate IDs, owner and key restrictions, exact row links, literal prefixes, overflow, restricted access and redaction on isolated PostgreSQL. Exercise revision consistency and primary-row fallback with isolated PostgreSQL. Verify paging does not decode a malformed billing snapshot outside the requested page. Check the malformed lookahead on a full bounded probe as well as on a narrow page. Check HTTP evidence labels, cross-key collisions, coverage, stable paging and restricted access against isolated PostgreSQL.",
+      "sha256": "69f9e45a8fe445ad01a45327c24bb696ff1eaa24c2a6d5cdb8cbe3ad249fd4e8"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_test.go",
@@ -18968,10 +18984,11 @@
       "path": "backend/internal/repository/usage_log_repo_lookup_test.go",
       "features": [
         "admin_usage_diagnostic_lookup",
-        "usage_lookup_read_performance"
+        "usage_lookup_read_performance",
+        "usage_message_digest"
       ],
-      "reason": "Covers exact lookup predicates, paging and unchanged ordinary filters. Verifies narrow exact pages issue only the ID-first read and ordinary pages retain the bounded probe.",
-      "sha256": "8d924b444fc24fa287d3b23181f118dc4220c5bf714d87c8b33995eba8e83fb7"
+      "reason": "Covers exact lookup predicates, paging and unchanged ordinary filters. Verifies narrow exact pages issue only the ID-first read and ordinary pages retain the bounded probe. Retain query shape checks for ordinary exact pages without a message projection.",
+      "sha256": "27ccc21027a0ec5cb1df108547f2cec4456b006faddd237dd4512f9efc19bd86"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/group_query.go",
@@ -18987,10 +19004,11 @@
         "admin_usage_diagnostic_lookup",
         "usage_request_aliases",
         "diagnostic_result_digests",
-        "usage_lookup_read_performance"
+        "usage_lookup_read_performance",
+        "usage_message_digest"
       ],
-      "reason": "Resolves client, gateway, retry and typed result evidence under owner, key, account, retention and conflict checks. Probes only valid typed digests on completed final attempts and skips the result window for other searches. Resolve bounded seeds and conflicting witnesses under one read snapshot without loading diagnostic bodies.",
-      "sha256": "fe061ea0109b00ce325a1618f92d0e9568f3b2f2d5d47260211c9df7ec0fe516"
+      "reason": "Resolves client, gateway, retry and typed result evidence under owner, key, account, retention and conflict checks. Probes only valid typed digests on completed final attempts and skips the result window for other searches. Resolve bounded seeds and conflicting witnesses under one read snapshot without loading diagnostic bodies. Allow diagnostic message fallback only for an unmarked legacy attempt and an undecided legacy usage row. Keep the other alias namespaces independent.",
+      "sha256": "c7600c72ee3c8594db8f0270ad7c9676becd5f3924f873351f038936fb8033a1"
     },
     {
       "path": "backend/internal/sourcesdiagnostics/usage_lookup_integration_test.go",
@@ -19985,47 +20003,52 @@
       "path": "backend/internal/handler/sources_usage_request_filter_test.go",
       "features": [
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_message_digest"
       ],
-      "sha256": "da12c3e1fcde3d07ae58bfae803c2dd24c7f875904fa0419f8724d080e693c57",
-      "reason": "Tests personal usage list ownership, response redaction, conflicting selectors and DST-aware prefix windows. Covers owner-bound aliases, preserved filters, invalid selectors, bounded failures and suppression of upstream data and credentials. Verify personal request lookup never disguises an unavailable source as an empty result."
+      "sha256": "c69d7502824dd3e70ac03016f0f1c1a1c231ed8a5a0c59987aeb0c875a30aaa0",
+      "reason": "Tests personal usage list ownership, response redaction, conflicting selectors and DST-aware prefix windows. Covers owner-bound aliases, preserved filters, invalid selectors, bounded failures and suppression of upstream data and credentials. Verify personal request lookup never disguises an unavailable source as an empty result. Check personal exact coverage, prefix isolation and rejection of caller-supplied evidence fields."
     },
     {
       "path": "backend/internal/handler/usage_handler.go",
       "features": [
         "usage_request_filter",
         "usage_request_aliases",
-        "usage_list_summary"
+        "usage_list_summary",
+        "usage_message_digest"
       ],
-      "sha256": "6a9d0feda5faad64de2d20fd2f64858e06cd2b8de608c4295212a2cd9460218d",
-      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows. Preserve direct personal usage matches when diagnostic enrichment fails. Use the existing owner-only key check for compact list filters and request localized labels after validating personal lookup scope."
+      "sha256": "6550740c824b69738b0344ca924c8ac5cf7d2388f467391c162ad62879d0414f",
+      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows. Preserve direct personal usage matches when diagnostic enrichment fails. Use the existing owner-only key check for compact list filters and request localized labels after validating personal lookup scope. Resolve exact message searches within the existing personal filters and deadline."
     },
     {
       "path": "backend/internal/pkg/usagestats/sources_request_filter.go",
       "features": [
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_message_digest"
       ],
-      "sha256": "0fb500d4bd862caa3d248259b78ffced63925bd3fd684c288f9de42a9824b50c",
-      "reason": "Validates personal and shared request selectors using the existing safe identifier grammar and a bounded calendar window. Rejects invalid lookup scope parameters, gates alias resolution by permissions and classifies bounded lookup errors without exposing internal details. Bound optional enrichment and seal only the authorized ordered candidate set for exports."
+      "sha256": "d3c87a1c6ecdf7401bc8b9afac0802e7659685cfc3486d157850efacb1352b49",
+      "reason": "Validates personal and shared request selectors using the existing safe identifier grammar and a bounded calendar window. Rejects invalid lookup scope parameters, gates alias resolution by permissions and classifies bounded lookup errors without exposing internal details. Bound optional enrichment and seal only the authorized ordered candidate set for exports. Restrict typed message lookup to authorized exact filters and bind export revisions to the reported search coverage."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_filter.go",
       "features": [
         "usage_request_filter",
         "usage_request_aliases",
-        "usage_lookup_read_performance"
+        "usage_lookup_read_performance",
+        "usage_message_digest"
       ],
-      "sha256": "36556ad1192f1771a0b1f7e7f109a347da3283df839cdbbab7f98f91d27486e9",
-      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row. Skip the probe if the requested page cannot hold the small batch."
+      "sha256": "e964c6b5ad4e7a08a2c841b878ec6847ede6ad328000c9d73196fb0efd9772c9",
+      "reason": "Matches billing namespaces via bytewise prefix ranges, bounds candidates and query time, and rechecks scope when loading a page. Combines indexed aliases and direct request identifiers in one predicate under the original filters and excludes upstream and diagnostic probes for restricted access. Validate bounded pages against their full candidate snapshot and mark excessive matches incomplete. Probe small authorized exact pages before the bounded ID paging fallback without decoding the extra row. Skip the probe if the requested page cannot hold the small batch. Combine exact digest, billing and authorized upstream predicates, project only a verification flag and guard legacy aliases against a final usage decision."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index.go",
       "features": [
-        "usage_request_filter"
+        "usage_request_filter",
+        "usage_message_digest"
       ],
-      "sha256": "6a30d541419ce9f99f518b22d01fd30518c763420eb2a457c21b636e900dd5dd",
-      "reason": "Checks the exact public billing ID index, key order, collation, access method, flags and readiness, allowing removal only for matching failed pending builds."
+      "sha256": "8fc5dfb514fb9c8f621ee907699c1b65e6804e3da9784bccc46e8e6c0b5edede",
+      "reason": "Checks the exact public billing ID index, key order, collation, access method, flags and readiness, allowing removal only for matching failed pending builds. Check the exact table, keys, type, collation, predicate and readiness of the partial index before recording or repairing a pending build."
     },
     {
       "path": "backend/internal/repository/sources_usage_request_index_pg_test.go",
@@ -22613,10 +22636,11 @@
       "path": "backend/internal/service/openai_sse_data.go",
       "features": [
         "diagnostic_response_aliases",
-        "usage_pricing_evidence"
+        "usage_pricing_evidence",
+        "usage_message_digest"
       ],
-      "sha256": "e07c392496163357e842c937d96ac3198dd5bbbd10b0d53dd8d770ff50578733",
-      "reason": "Validates physical event fields and blank lines for buffered alias evidence while preserving the compatibility parser and ordinary frame callbacks. Exposes the original SSE event name alongside the effective type for buffered observers while preserving the existing payload selection for all callers. Distinguish a real upstream frame delimiter from EOF fallback and split invalid frames for evidence only."
+      "sha256": "a044845798f073463852125acde73ad6c12c413e75252e6c723b6d947ea0a416",
+      "reason": "Validates physical event fields and blank lines for buffered alias evidence while preserving the compatibility parser and ordinary frame callbacks. Exposes the original SSE event name alongside the effective type for buffered observers while preserving the existing payload selection for all callers. Distinguish a real upstream frame delimiter from EOF fallback and split invalid frames for evidence only. Propagate the final physical frame verdict even when the buffered compatibility parser emits no data callback."
     },
     {
       "path": "backend/internal/service/openai_sse_json_documents.go",
@@ -22632,54 +22656,60 @@
       "path": "backend/internal/service/sources_response_aliases.go",
       "features": [
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "f742eae345c7a2cfd7d98cb9d48fed50152a2eb3cf209857ad720f570cc4edc6",
-      "reason": "Checks bounded upstream completion, message scope and incremental SSE references. Rejects credential echoes, conflicts, incomplete and rewritten evidence before passing only typed result digests to the recorder. Rejects ambiguous event names, missing raw line endings and adapter-generated SSE boundaries before confirming result digests, without changing forwarded data."
+      "sha256": "0fe7c186d9e31c0a929e793766a91796243b4925881ea6ab4e65ad27c64a62cb",
+      "reason": "Checks bounded upstream completion, message scope and incremental SSE references. Rejects credential echoes, conflicts, incomplete and rewritten evidence before passing only typed result digests to the recorder. Rejects ambiguous event names, missing raw line endings and adapter-generated SSE boundaries before confirming result digests, without changing forwarded data. Reject credential echoes, account mismatches, missing terminal data and repeated assistant items in the original response parser."
     },
     {
       "path": "backend/internal/service/sources_response_aliases_test.go",
       "features": [
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "70a74f44125065fd1fd425e45ff1cace34794c605da92b5fc7d7d7f7552e73d2",
-      "reason": "Exercises typed digest capture, credential echoes, missing and conflicting SSE IDs, prewarm, failed forwarding, invalid terminals and independent tool and reasoning items. Runs the in-memory buffered evidence tests with the explicit reader-origin parameter."
+      "sha256": "e4fae0031b70084bc86ce82020cef3ba735353f814d81d00de896511b8d1a8f4",
+      "reason": "Exercises typed digest capture, credential echoes, missing and conflicting SSE IDs, prewarm, failed forwarding, invalid terminals and independent tool and reasoning items. Runs the in-memory buffered evidence tests with the explicit reader-origin parameter. Test worker identity changes, team exclusion, settlement failures, repeated items and unchanged billing fingerprints and costs."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/response_aliases_integration_test.go",
       "features": [
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "d89f97d6a048b6d52124be002319af5d9f47d9dee3127a14e84e133534dbc9f3",
-      "reason": "Runs scripted gateway responses through sampling, real PostgreSQL and authorized lookup. Verifies that serialized snapshots and whole stored rows omit plaintext IDs and that rejected, forged, conflicting or truncated results leave no matching digest."
+      "sha256": "81481b011b6906208370390cc0e932d0315ae1550764ee8e39a36896a9a4467f",
+      "reason": "Runs scripted gateway responses through sampling, real PostgreSQL and authorized lookup. Verifies that serialized snapshots and whole stored rows omit plaintext IDs and that rejected, forged, conflicting or truncated results leave no matching digest. Check the internal marker only on stored final message attempts and preserve response and retry lookup across writer generations."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/result_aliases.go",
       "features": [
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "d44d76c9b61c73bbfe2a2bd40b97d69d9c26d5018f02d8ea7e267a1d54aede40",
-      "reason": "Derives versioned, type-separated SHA-256 match digests for valid wire IDs and tracks only those digests in an authenticated attempt. Requires a consistent, complete, confirmed final result before publishing. Validate the stored digest alphabet using explicit lowercase byte ranges."
+      "sha256": "52336cb91adb7276caa629276558bc549c19b406cc6e08561db9c7cdde443733",
+      "reason": "Derives versioned, type-separated SHA-256 match digests for valid wire IDs and tracks only those digests in an authenticated attempt. Requires a consistent, complete, confirmed final result before publishing. Validate the stored digest alphabet using explicit lowercase byte ranges. Share final attempt checks with the sampled path, detach typed worker evidence and stamp valid sampled messages with the writer generation before storage."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/timing/result_aliases_test.go",
       "features": [
         "diagnostic_response_aliases",
-        "diagnostic_result_digests"
+        "diagnostic_result_digests",
+        "usage_message_digest"
       ],
-      "sha256": "9ab9f4053da817697922d9fe0ceee0c53a646b76e8b0d6d0bfb49dfc220211b7",
-      "reason": "Checks scope, retries, cancellation and attempt rollover. Verifies that snapshots contain only typed digests, reject unsafe values and cannot reintroduce result IDs through correlation fields."
+      "sha256": "3d04120ee012ca4146b3ccd0aa4ae49466a525b848fbe17a8c5be24f0395cecf",
+      "reason": "Checks scope, retries, cancellation and attempt rollover. Verifies that snapshots contain only typed digests, reject unsafe values and cannot reintroduce result IDs through correlation fields. Verify detached final evidence across retries, cancellation, mismatched workers and recorder shutdown."
     },
     {
       "path": "backend/internal/service/sources_response_alias_boundaries_test.go",
       "features": [
-        "diagnostic_response_aliases"
+        "diagnostic_response_aliases",
+        "usage_message_digest"
       ],
-      "sha256": "db99be8d77b069369658fec59c7abe824894387d336a41cfe976fed37e612918",
-      "reason": "Runs normal and passthrough Forward paths with a scripted transport to cover reconstructed, duplicate, late and malformed SSE fields, valid LF and CRLF boundaries, preserved delivery, metering and attempt count."
+      "sha256": "c43e0a17d6edb5945bd3a9b5d7752da994d6b84a28448411809000373bde1c0a",
+      "reason": "Runs normal and passthrough Forward paths with a scripted transport to cover reconstructed, duplicate, late and malformed SSE fields, valid LF and CRLF boundaries, preserved delivery, metering and attempt count. Verify that ambiguous or abnormal buffered completions and team credentials cannot certify either result alias on native and passthrough paths."
     },
     {
       "path": "backend/internal/sourcesdiagnostics/usage_lookup_pool.go",
@@ -23126,6 +23156,46 @@
       ],
       "sha256": "22b84853ff5a3cda0c892b381c7308bab2a1c212f871410817607d6ab6908a44",
       "reason": "Reads the response timestamp in place without copying the complete output or changing timestamp synthesis."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_message_index_pg_test.go",
+      "sha256": "0cda42b2bf2398d78ad6bb47225fa47c76bcb4e6ba08da89f1cddffb8fe13191",
+      "reason": "Exercise interrupted concurrent builds in both phases, preserved prebuilt objects, recorded drift and conflicting definitions on disposable PostgreSQL.",
+      "features": [
+        "usage_message_digest"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_message_pg_test.go",
+      "sha256": "1e045468d54d64271ec30ff9b50b2af1dbdd8a0161f174f9057dbae6ee9dce19",
+      "reason": "Drive synthetic HTTP results through settlement, all usage writers, deep lookups, partial index plans and duplicate claim ordering. Verify that a newly sampled duplicate cannot identify an older unmarked row, including malformed writer markers.",
+      "features": [
+        "usage_message_digest"
+      ]
+    },
+    {
+      "path": "backend/internal/service/sources_usage_message.go",
+      "sha256": "088cf1812fcb4ca83705d2f373da10c52f9400fab83ca1d6d8d115b24ec71074",
+      "reason": "Recheck worker ownership and response identity before writing a private digest and resolve messages from authorized usage before bounded legacy diagnostics.",
+      "features": [
+        "usage_message_digest"
+      ]
+    },
+    {
+      "path": "backend/migrations/326_sources_usage_message_digest.sql",
+      "sha256": "bd684cfaa4e7187939a4d39919015f0cce128d064f01f8b563ecf9b9a717ffa0",
+      "reason": "Add nullable typed message evidence and a nullable decision marker to usage details without rewriting history.",
+      "features": [
+        "usage_message_digest"
+      ]
+    },
+    {
+      "path": "backend/migrations/327_sources_usage_message_digest_notx.sql",
+      "sha256": "111ab0b13b28902963920755b38960415dfdb57801ee86132efdfe2e35f067a8",
+      "reason": "Build a concurrent nonunique lookup index containing only verified non-NULL message digests.",
+      "features": [
+        "usage_message_digest"
+      ]
     }
   ],
   "scope": [

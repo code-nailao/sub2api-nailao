@@ -32,8 +32,10 @@ func TestPersonalUsageRequestFilter(t *testing.T) {
 		require.Zero(t, repo.listFilters.UsageLogID)
 		if strings.HasPrefix(q, "request_id=") {
 			require.Equal(t, "msg_test", repo.listFilters.PersonalRequestID)
+			require.Contains(t, rec.Body.String(), `"request_match_coverage":"usage"`)
 		} else {
 			require.Equal(t, "msg_test", repo.listFilters.RequestPrefix)
+			require.NotContains(t, rec.Body.String(), "request_match_coverage")
 		}
 		require.Contains(t, rec.Body.String(), "client:msg_test")
 		require.Contains(t, rec.Body.String(), `"request_match":"client"`)
@@ -46,7 +48,7 @@ func TestPersonalUsageRequestFilterRejectsInvalid(t *testing.T) {
 	const dates = "&start_date=2025-01-01&end_date=2025-01-02"
 	for _, q := range []string{
 		"request_lookup=fixture", "usage_log_id=1", "upstream_request_id=fixture",
-		"message_id=fixture", "response_id=fixture", "client_request_id=fixture", "request_match=gateway",
+		"message_id_digest=fixture", "request_match_coverage=usage", "message_id=fixture", "response_id=fixture", "client_request_id=fixture", "request_match=gateway",
 		"request_id=fixture&account_id=2", "request_id=fixture&api_key_id=0",
 		"request_id=fixture&api_key_id=1&api_key_id=2", "request_id=fixture&model=x&model=y",
 		"request_id=fixture&group_id=-1", "request_id=fixture&start_date=&start_date=2025-01-01",

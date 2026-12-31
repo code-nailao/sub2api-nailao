@@ -55,9 +55,9 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 
 // Keep the original SSE event name available to observers without changing
 // the effective event used for conversion, metering, or retry decisions.
-func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, bool)) {
+func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, bool)) bool {
 	if fn == nil || strings.TrimSpace(body) == "" {
-		return
+		return false
 	}
 	var parser openAICompatSSEFrameParser
 	emit := func(frame openAICompatSSEFrame, ok, dispatched bool) {
@@ -95,6 +95,8 @@ func forEachOpenAISSEFrameWithName(body string, fn func(string, string, []byte, 
 	}
 	frame, ok := parser.Finish()
 	emit(frame, ok, false)
+	// The final frame may have been empty and never reached fn.
+	return trusted && !evidence.terminal
 }
 
 func emitOpenAISSEDataPayloads(lines []string, fn func([]byte)) {

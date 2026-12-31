@@ -2513,6 +2513,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	streamID := newSourcesResponsesStreamID(ctx)
 	ttftMode := s.openAITTFTMode(ctx)
 	requestTiming := timing.From(ctx)
+	aliasScope := newResponseAliasScope(requestTiming.ResultAliases(), c, account, resp)
 	prewarm := openAICachePrewarm(ctx)
 	clientDisconnected := false
 	if requestTiming != nil {
@@ -2692,7 +2693,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			trimmedData := strings.TrimSpace(data)
 			rawEventType, delta, plain := responsesStreamData(data, pendingSSEEventType)
 			usageFrame.pending.responsesFrame(rawEventType, pendingSSEEventType, trimmedData)
-			observeAliasEvent(requestTiming.ResultAliases(), account, rawEventType, pendingSSEEventType, dataBytes)
+			observeAliasEvent(requestTiming.ResultAliases(), aliasScope, rawEventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
 				plain = false
@@ -2911,7 +2912,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					line = "data: " + trimmedData
 				}
 			}
-			observeUnclassifiedResponsesEvent(requestTiming, account, eventType, upstreamData, prewarm)
+			observeUnclassifiedResponsesEvent(requestTiming, aliasScope, eventType, upstreamData, prewarm)
 			lineStartsClientOutput = delta != ""
 			if !plain && (!clientOutputStarted || !semanticOutputSeen) {
 				lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
@@ -3106,7 +3107,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 		observer = beginUpstreamResponseModelObservation(c)
 	}
 	observer.managedSearch.checkBufferedSource(resp.Body)
-	observeBufferedResponses(ctx, account, observer, resp.Body, body)
+	observeBufferedResponses(ctx, newResponseAliasScope(timing.From(ctx).ResultAliases(), c, account, resp), observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {
 			return &openaiNonStreamingResultPassthrough{usage: meter, OpenAIUsage: meter}, failure

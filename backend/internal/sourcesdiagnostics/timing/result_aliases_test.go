@@ -86,13 +86,26 @@ func TestDiagnosticResultAliasFinalOwnership(t *testing.T) {
 			case "canceled":
 				end.StatusCode = 499
 			}
+			detached := r.UsageMessage(ctx, end)
+			require.Nil(t, r.UsageMessage(t.Context(), end))
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			require.Nil(t, r.UsageMessage(canceled, end))
 			r.Finish(ctx, end)
+			require.Nil(t, r.UsageMessage(ctx, end))
 			raw, err := json.Marshal(s)
 			require.NoError(t, err)
 			for _, private := range []string{"resp_earlier", "msg_earlier", "resp_final", "msg_final", ResultIDDigest("resp_earlier"), ResultIDDigest("msg_earlier"), `"response_id"`, `"message_id"`} {
 				require.NotContains(t, string(raw), private)
 			}
 			if tc == "ok" || tc == "failover" || tc == "overflow" || tc == "transport_retry" {
+				require.NotNil(t, detached)
+				require.Equal(t, MessageIDDigest("msg_final"), detached.Digest(1, 2, 3, billing, "resp_final"))
+				require.Empty(t, detached.Digest(2, 2, 3, billing, "resp_final"))
+				require.Empty(t, detached.Digest(1, 1, 3, billing, "resp_final"))
+				require.Empty(t, detached.Digest(1, 2, 4, billing, "resp_final"))
+				require.Empty(t, detached.Digest(1, 2, 3, "local:fixture", "resp_final"))
+				require.Empty(t, detached.Digest(1, 2, 3, billing, "resp_earlier"))
 				last := s.Attempts[len(s.Attempts)-1]
 				require.Equal(t, s.AttemptCount, last.Index)
 				require.Equal(t, ResultIDDigest("resp_final"), last.ResponseIDDigest)
@@ -100,6 +113,7 @@ func TestDiagnosticResultAliasFinalOwnership(t *testing.T) {
 				require.Equal(t, 1, strings.Count(string(raw), `"response_id_digest"`))
 				require.Equal(t, 1, strings.Count(string(raw), `"message_id_digest"`))
 			} else {
+				require.Nil(t, detached)
 				require.NotContains(t, string(raw), `"response_id_digest"`)
 				require.NotContains(t, string(raw), `"message_id_digest"`)
 			}
@@ -125,6 +139,9 @@ func TestDiagnosticResultDigestOnlyAcceptsTypedWireIDs(t *testing.T) {
 	message := ResultIDDigest("msg_final")
 	require.True(t, validResultDigest(response, responseTag))
 	require.True(t, validResultDigest(message, messageTag))
+	require.Equal(t, message, MessageIDDigest("msg_final"))
+	require.Empty(t, MessageIDDigest("resp_final"))
+	require.Empty(t, MessageIDDigest(message))
 	require.False(t, validResultDigest(response, messageTag))
 	require.False(t, validResultDigest(message, responseTag))
 	require.NotEqual(t, response, message)

@@ -156,6 +156,10 @@ const finalResultMatch = `CASE
 
 // Top-level IDs use the existing GIN and equality indexes. The unindexed
 // JSON probes use the same small, recent windows as the connection reader.
+// A diagnostic message requires both a legacy sample and a legacy usage
+// row. A newer duplicate can be the only sample for an older billing ID.
+// Only an absent writer marker counts as legacy, regardless of its value.
+// Response, gateway and attempt aliases retain their original semantics.
 // Limit by time order *before* inspecting JSON, never filter events over history.
 func usageSeedQuery(src string, personal, probeResult bool) string {
 	return usageSeedRows(src, personal, probeResult, usageWindow)
@@ -189,11 +193,18 @@ func usageSeedRows(src string, personal, probeResult bool, bound string) string 
 			" FROM (SELECT " + fields + ", attempt_count, attempts, status_code, outcome" + window +
 			` ORDER BY created_at DESC,id DESC LIMIT 256) recent
  CROSS JOIN LATERAL (SELECT attempts->-1 AS result) final
- WHERE CASE WHEN (result->>'response_id_digest'=$6::text OR result->>'message_id_digest'=$6::text)
+ WHERE CASE WHEN (result->>'response_id_digest'=$6::text OR
+                  (result->>'message_id_digest'=$6::text AND NOT (result ? 'usage_msg_writer')))
  THEN NULLIF(usage_request_id,'') IS NOT NULL AND attempt_count>0
    AND status_code BETWEEN 200 AND 299 AND outcome='completed'
    AND result->>'outcome'='completed' AND result->>'status_code' ~ '^2[0-9]{2}$'
    AND result->>'response_id_digest' ~ '^r1[$][0-9a-f]{64}$'
+   AND (result->>'response_id_digest'=$6::text OR EXISTS (
+       SELECT 1 FROM usage_logs legacy
+       WHERE legacy.api_key_id=recent.api_key_id AND legacy.account_id=recent.account_id
+         AND legacy.request_id=recent.usage_request_id
+         AND legacy.message_digest_checked IS NULL AND legacy.message_id_digest IS NULL
+   ))
    AND result->'index'=to_jsonb(attempt_count)
    AND result->'account_id'=to_jsonb(account_id)
    AND NOT (attempts - (-1)) @> jsonb_build_array(jsonb_build_object('index',attempt_count)) ELSE false END`

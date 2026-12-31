@@ -1272,9 +1272,20 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			sessionID := service.ExtractClientSessionID(c)
 			cyberBlocked := service.GetOpsCyberPolicy(c) != nil
 			channelUsageFields := clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, res.UpstreamModel)
+			// Snapshot on this goroutine only. The worker may run after Gin
+			// recycles the context and diagnostics discards the sample.
+			var message *timing.UsageMessage
+			if requestTiming != nil && err == nil && !apiKey.IsTeamKey() && !service.IsTeamRequest(c.Request.Context()) {
+				_, streamError := service.GetOpsStreamError(c)
+				message = requestTiming.UsageMessage(c.Request.Context(), timing.Final{
+					UserID: subject.UserID, APIKeyID: apiKey.ID, AccountID: c.GetInt64(opsAccountIDKey),
+					StatusCode: c.Writer.Status(), StreamError: streamError,
+				})
+			}
 			h.submitOpenAIUsageRecordTask(c.Request.Context(), res, func(ctx context.Context) {
 				if err := h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
 					Result:             res,
+					Message:            message,
 					APIKey:             apiKey,
 					User:               apiKey.User,
 					Account:            account,

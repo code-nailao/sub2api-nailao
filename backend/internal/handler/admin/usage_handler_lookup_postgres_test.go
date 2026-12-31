@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -71,7 +72,7 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 		if term == "gateway-match" {
 			return usagestats.RequestAliases{client1: "gateway"}, nil
 		}
-		if term == "gateway-unavailable" {
+		if term == "gateway-unavailable" || term == "msg_unavailable" {
 			return nil, context.DeadlineExceeded
 		}
 		return diagnostics.ResolveUsageLogID(ctx, f)
@@ -80,6 +81,7 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	type page struct {
 		Incomplete bool   `json:"request_match_incomplete"`
 		Revision   string `json:"request_match_revision"`
+		Coverage   string `json:"request_match_coverage"`
 		Items      []struct {
 			ID                int64   `json:"id"`
 			RequestID         string  `json:"request_id"`
@@ -96,6 +98,8 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.NotContains(t, rec.Body.String(), "fixture-one")
 		require.NotContains(t, rec.Body.String(), "fixture-two")
+		require.NotContains(t, rec.Body.String(), "message_id_digest")
+		require.NotContains(t, rec.Body.String(), "m1$")
 		var envelope struct{ Data page }
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &envelope))
 		got := envelope.Data
@@ -165,6 +169,49 @@ func TestAdminUsageLookupPostgres(t *testing.T) {
 	require.True(t, fallback.Incomplete)
 	require.Empty(t, fallback.Revision)
 	require.Equal(t, "client", fallback.Items[0].RequestMatch)
+
+	t.Run("message coverage and coexisting direct identifiers", func(t *testing.T) {
+		before := len(resolutions)
+		found := insertLog(key1, "local:verified", nil, "a", start)
+		sibling := insertLog(key2, "local:verified", nil, "b", start)
+		billing := insertLog(key2, "msg_shared", nil, "c", start)
+		upstream := insertLog(key1, "independent", "msg_shared", "d", start)
+		_, err := db.ExecContext(ctx, "UPDATE usage_logs SET message_id_digest=$1 WHERE id IN ($2,$3)", timing.MessageIDDigest("msg_shared"), found, sibling)
+		require.NoError(t, err)
+		raw := list("request_lookup=msg_shared", upstream, billing, sibling, found)
+		require.Equal(t, "usage", raw.Coverage)
+		require.False(t, raw.Incomplete)
+		require.Len(t, raw.Revision, 64)
+		for i, kind := range []string{"upstream", "billing", "message", "message"} {
+			require.Equal(t, kind, raw.Items[i].RequestMatch)
+		}
+		paged := list("request_lookup=msg_shared&page_size=1&page=4", found)
+		require.Equal(t, raw.Revision, paged.Revision)
+		require.Equal(t, "message", paged.Items[0].RequestMatch)
+		require.Empty(t, list("request_id=msg_shared", billing).Coverage)
+		require.Len(t, resolutions, before)
+		reduced := adminaccess.WithPrincipal(ctx, &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"usage.read"}}})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(reduced, http.MethodGet, "/api/v1/admin/usage?request_lookup=msg_shared", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.NotContains(t, rec.Body.String(), "request_match")
+		require.NotContains(t, rec.Body.String(), "upstream_request_id")
+		var env struct{ Data page }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+		require.Len(t, env.Data.Items, 1)
+		require.Equal(t, billing, env.Data.Items[0].ID)
+		require.Len(t, resolutions, before)
+		plain := insertLog(key1, "client:msg_only-billing", nil, "e", start)
+		historical := list("request_lookup=msg_only-billing", plain)
+		require.Equal(t, "client", historical.Items[0].RequestMatch)
+		require.Equal(t, "usage_and_recent_diagnostics", historical.Coverage)
+		require.Len(t, resolutions, before+1)
+		failed := insertLog(key1, "local:msg_unavailable", nil, "f", start)
+		limited := list("request_lookup=msg_unavailable", failed)
+		require.True(t, limited.Incomplete)
+		require.Equal(t, "usage", limited.Coverage)
+		require.Empty(t, limited.Revision)
+	})
 
 	t.Run("direct and verified aliases share one sorted page sequence", func(t *testing.T) {
 		at := time.Now().UTC().Add(-time.Minute)

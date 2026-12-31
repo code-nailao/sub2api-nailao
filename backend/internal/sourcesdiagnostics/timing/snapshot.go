@@ -79,6 +79,8 @@ type Attempt struct {
 	SemanticMs        *int64 `json:"semantic_ms"`
 	FirstVisibleMs    *int64 `json:"first_visible_ms"`
 	ForwardMs         *int64 `json:"forward_ms"`
+	// Identifies the writer generation, regardless of the billing outcome.
+	UsageMessageWriter bool `json:"usage_msg_writer,omitempty"`
 }
 
 type registration struct{ enqueue func(Snapshot) }

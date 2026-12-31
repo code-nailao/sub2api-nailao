@@ -49,7 +49,7 @@ func temporaryDB(t *testing.T) *sql.DB {
 	for _, name := range []string{"001_init.sql", "003_subscription.sql", "005_schema_parity.sql", "027_usage_billing_consistency.sql",
 		"033_ops_monitoring_vnext.sql", "034_ops_upstream_error_events.sql", "232_add_usage_log_upstream_request_id.sql",
 		"292_sources_request_timings.sql", "292_sources_request_timings.sql",
-		"300_sources_timing_collection.sql", "300_sources_timing_collection.sql"} {
+		"300_sources_timing_collection.sql", "300_sources_timing_collection.sql", "326_sources_usage_message_digest.sql"} {
 		sqlFile, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.Exec(string(sqlFile))

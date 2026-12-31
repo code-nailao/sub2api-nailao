@@ -162,3 +162,65 @@ func TestSourcesResponsesTimingAdmission(t *testing.T) {
 		require.Equal(t, timing.Failed, s.Outcome)
 	}
 }
+
+// The sink deliberately keeps no samples. Use the normal auth middleware,
+// failover selection and usage task instead of constructing a usage row.
+func TestSourcesUsageMessageGateway(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	opaque := strings.Repeat("a9Q", 10)
+	for _, tc := range []struct {
+		name, id               string
+		pass, registered, want bool
+	}{
+		{"native", "msg_final", false, true, true},
+		{"passthrough", "msg_final", true, true, true},
+		{"client credential echo", "msg_pre_" + opaque + "_post", false, true, false},
+		{"account credential echo", "msg_test-token", true, true, false},
+		{"collector detached", "msg_final", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.registered {
+				defer timing.Register(func(timing.Snapshot) {})()
+			}
+			data := strings.Replace(openAIPassthroughKeepaliveSuccessSSE, `"role":"assistant"`, `"role":"assistant","id":"`+tc.id+`"`, 1)
+			upstream := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
+				{StatusCode: 529, Header: http.Header{"X-Request-Id": {"attempt-a"}}, Body: io.NopCloser(strings.NewReader("synthetic-error"))},
+				{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"attempt-b"}}, Body: io.NopCloser(strings.NewReader(data))},
+			}}
+			h, logs := newOpenAIKeepaliveTestHandler(t, upstream, tc.pass)
+			repo := &timingKeys{newWSGroupPricingAPIKeyRepoStub(1)}
+			repo.apiKey.User.Concurrency = 0
+			repo.apiKey.Key = opaque
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+			router := gin.New()
+			router.Use(middleware.ClientRequestID(), InboundEndpointMiddleware(), gin.HandlerFunc(middleware.NewAPIKeyAuthMiddleware(keys, nil, cfg)), middleware.RejectConflictingRequestFields())
+			router.POST(EndpointResponses, h.Responses)
+			req := httptest.NewRequest(http.MethodPost, EndpointResponses, strings.NewReader(`{"model":"gpt-5.1","input":"fixture","stream":true}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-API-Key", repo.apiKey.Key)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			rows := logs.snapshot()
+			require.Len(t, rows, 1)
+			calls := upstream.callIDs()
+			require.Len(t, calls, 2)
+			require.NotEqual(t, calls[0], calls[1])
+			row := rows[0]
+			require.Equal(t, calls[1], row.AccountID)
+			require.Equal(t, repo.apiKey.ID, row.APIKeyID)
+			require.Equal(t, "client:"+rec.Header().Get("X-Client-Request-ID"), row.RequestID)
+			require.Equal(t, 1, row.OutputTokens)
+			if tc.want {
+				require.Equal(t, new(timing.MessageIDDigest(tc.id)), row.MessageIDDigest())
+			} else {
+				require.Nil(t, row.MessageIDDigest())
+			}
+			raw, err := json.Marshal(row)
+			require.NoError(t, err)
+			require.NotContains(t, string(raw), tc.id)
+			require.NotContains(t, string(raw), "m1$")
+		})
+	}
+}

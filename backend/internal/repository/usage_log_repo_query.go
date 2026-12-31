@@ -125,8 +125,9 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		conditions = append(conditions, fmt.Sprintf("id = $%d", len(args)+1))
 		args = append(args, filters.UsageLogID)
 	}
+	var messageMatch string
 	if filters.RequestLookup != "" || filters.PersonalRequestID != "" {
-		conditions, args = appendUsageExact(ctx, conditions, args, filters)
+		conditions, args, messageMatch = appendUsageExact(ctx, conditions, args, filters)
 	}
 	if filters.RequestPrefix != "" {
 		conditions, args = appendUsagePrefix(conditions, args, filters.RequestPrefix)
@@ -159,7 +160,7 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 	)
 	switch {
 	case filters.RequestPrefix != "" || filters.PersonalRequestID != "" || filters.RequestMatch != nil:
-		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params, filters)
+		logs, page, err = r.listUsageRequestMatches(ctx, whereClause, args, params, filters, messageMatch)
 	case filters.UsageLogID != 0:
 		// The primary key matches at most one row, so page the same result we count.
 		logs, err = r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+" FROM usage_logs "+whereClause, args...)

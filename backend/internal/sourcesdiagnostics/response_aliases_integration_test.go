@@ -178,12 +178,18 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 				require.Len(t, attempts, 2)
 				require.Empty(t, attempts[0].ResponseIDDigest)
 				require.Empty(t, attempts[0].MessageIDDigest)
+				require.False(t, attempts[0].UsageMessageWriter)
 				require.Equal(t, "earlier-trace", attempts[0].UpstreamRequestID)
 				got, err := h.ResolveUsageLogID(ctx, usagestats.UsageLogFilters{RequestLookup: "earlier-trace"})
 				require.NoError(t, err)
 				require.Equal(t, usagestats.RequestAliases{row: "attempt"}, got)
 			}
 			last := attempts[len(attempts)-1]
+			require.Equal(t, tc.message, last.UsageMessageWriter)
+			require.NotContains(t, string(raw), "usage_msg_writer", "the marker belongs to sampled storage only")
+			if !tc.message {
+				require.NotContains(t, storedAttempts, "usage_msg_writer")
+			}
 			for _, expected := range []struct {
 				id, kind, storedDigest string
 				present                bool
@@ -207,7 +213,9 @@ func TestResponseAliasesGatewayToUsage(t *testing.T) {
 				for _, f := range []usagestats.UsageLogFilters{{RequestLookup: expected.id}, {PersonalRequestID: expected.id, UserID: 1}, {PersonalRequestID: expected.id, UserID: 2}} {
 					matches, err := h.ResolveUsageLogID(ctx, f)
 					require.NoError(t, err)
-					if expected.present && f.UserID != 2 {
+					// This test inserts a legacy usage row, but the sample is
+					// current. Only the response alias may cross that boundary.
+					if expected.present && expected.kind == "response" && f.UserID != 2 {
 						require.Equal(t, usagestats.RequestAliases{row: expected.kind}, matches)
 					} else {
 						require.Empty(t, matches)

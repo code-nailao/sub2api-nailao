@@ -312,15 +312,11 @@ func (h *UsageHandler) List(c *gin.Context) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		if err := parsed.Filters.ResolveRequestAliases(ctx, h.resolveRequestAliases); err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
 	}
 	if query.Get("view") == "summary" {
 		parsed.Filters.ListSummary = &usagestats.UsageListSummary{Language: c.GetHeader("Accept-Language")}
 	}
-	records, result, err := h.usageService.ListWithFilters(ctx, params, parsed.Filters)
+	records, result, err := h.usageService.ListWithRequestAliases(ctx, params, &parsed.Filters, h.resolveRequestAliases)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

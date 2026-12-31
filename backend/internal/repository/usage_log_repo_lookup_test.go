@@ -43,7 +43,7 @@ func TestUsageLookupAvoidsExtraWideReadOnNarrowPages(t *testing.T) {
 		}
 		filters := UsageLogFilters{RequestLookup: "fixture", RequestMatch: &usagestats.RequestMatchState{}}
 		rows, page, err := repo.listUsageRequestMatches(t.Context(), "WHERE request_id = $1", []any{"fixture"},
-			pagination.PaginationParams{Page: 1, PageSize: size}, filters)
+			pagination.PaginationParams{Page: 1, PageSize: size}, filters, "")
 		require.NoError(t, err)
 		require.Empty(t, rows)
 		require.Zero(t, page.Total)
