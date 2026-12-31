@@ -110,6 +110,15 @@ python3 deploy.py --config <MAIN_CONFIG> retire-pending \
 
 证据包含 `checked_at`、`container_id`、`started_at`、当前 upstream 文件的 `upstream_sha256`，以及 `external_routes_verified`、`internal_clients_verified` 两个确认值和对应的 `external_routes_note`、`internal_clients_note`。证据须在五分钟内；它不能替代程序的代际、连接和身份检查。检查通过后只发送正常退出信号，确认退出才记为已退役；超时保留记录，不强杀、不删除容器。中断后重跑只核对同一进程，不重复发送已记录的退出信号。
 
+如果已有尝试发送退出信号的记录，可独立演练复查：
+
+```bash
+python3 deploy.py --config <MAIN_CONFIG> --dry-run retire-pending \
+  --container-id <EXACT_CONTAINER_ID>
+```
+
+复查持同一发布锁，核对实时容器身份和路由，区分同代仍在运行、同代已退出、身份变更、容器缺失和观测失败。已有停止尝试及其核查记录时，无需再次提交原证据文件，也无需旧进程继续提供 HTTP 接口。演练不发送信号、不写退役回执。正式重跑会重新检查身份和引用，确认同代退出后才登记。首次尝试停止仍须提供新鲜的私有证据。
+
 此模式保护接流实例的在途请求，不改变唯一后台的交接过程。后台交接期间仍可能出现管理写入暂停，不能据此承诺所有接口零中断。默认未启用时保留原发布行为；即使后来关闭配置，已有待退役记录仍需处理后才能复用目标槽。
 
 ## 回滚和查看状态
