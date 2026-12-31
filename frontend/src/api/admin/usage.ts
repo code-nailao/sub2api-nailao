@@ -4,7 +4,8 @@
  */
 
 import { apiClient } from '../client'
-import type { AdminUsageLog, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
+import { readInflight, type AdminInflightQuery } from '@/features/sources/usage-lookup/inflight'
+import type { AdminUsageLog, UsagePage, UsageQueryParams, PaginatedResponse, UsageRequestType } from '@/types'
 import type { EndpointStat } from '@/types'
 
 // ==================== Types ====================
@@ -119,9 +120,9 @@ function serializeLookupParams(params: AdminUsageQueryParams): string {
 export async function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal }
-): Promise<PaginatedResponse<AdminUsageLog>> {
+): Promise<UsagePage<AdminUsageLog>> {
   const lookup = params.request_lookup !== undefined || params.usage_log_id !== undefined
-  const { data } = await apiClient.get<PaginatedResponse<AdminUsageLog>>('/admin/usage', {
+  const { data } = await apiClient.get<UsagePage<AdminUsageLog>>('/admin/usage', {
     params,
     signal: options?.signal,
     ...(lookup ? { paramsSerializer: { serialize: serializeLookupParams } } : {})
@@ -225,8 +226,13 @@ export async function cancelCleanupTask(taskId: number): Promise<{ id: number; s
   return data
 }
 
+export function inflight(params: AdminInflightQuery, options?: { signal?: AbortSignal }) {
+  return readInflight(true, params, options?.signal)
+}
+
 export const adminUsageAPI = {
   list,
+  inflight,
   getStats,
   searchUsers,
   searchApiKeys,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { reactive } from 'vue'
 
 import UsageView from '../UsageView.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -8,6 +9,7 @@ import UsageTable from '@/components/admin/usage/UsageTable.vue'
 
 const {
   query,
+  inflight,
   getStats,
   getDashboardModels,
   getDashboardSnapshotV2,
@@ -20,6 +22,7 @@ const {
   showInfo,
 } = vi.hoisted(() => ({
   query: vi.fn(),
+  inflight: vi.fn(),
   getStats: vi.fn(),
   getDashboardModels: vi.fn(),
   getDashboardSnapshotV2: vi.fn(),
@@ -34,6 +37,7 @@ const {
 
 const messages: Record<string, string> = {
   inputLabel: 'Request ID',
+  pause: 'Pause updates',
   search: 'Find',
   'admin.dashboard.timeRange': 'Time range',
   'admin.dashboard.granularity': 'Granularity',
@@ -81,6 +85,7 @@ const messages: Record<string, string> = {
 vi.mock('@/api', () => ({
   usageAPI: {
     query,
+    inflight,
     getStats,
     getDashboardModels,
     getDashboardSnapshotV2,
@@ -97,6 +102,9 @@ vi.mock('@/api', () => ({
 const appStoreState = vi.hoisted(() => ({
   cachedPublicSettings: { allow_user_view_error_requests: true } as Record<string, unknown>,
 }))
+
+const auth = reactive({ user: { id: 4, role: 'user', status: 'active' }, token: 'fixture-session', isAuthenticated: true, isAdmin: false })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
@@ -121,6 +129,7 @@ const simpleStub = { template: '<div><slot /></div>' }
 
 const usageLog = {
   id: 1,
+  user_id: 4,
   request_id: 'req-user-export',
   actual_cost: 0.092883,
   total_cost: 0.092883,
@@ -176,9 +185,17 @@ function mountUsageView(attachTo?: HTMLElement, billingDate?: string) {
   })
 }
 
+enableAutoUnmount(afterEach)
 describe('user UsageView', () => {
   beforeEach(() => {
+    auth.user = { id: 4, role: 'user', status: 'active' }
+    auth.isAuthenticated = true
+    auth.isAdmin = false
+    auth.token = 'fixture-session'
+    localStorage.setItem('auth_user', JSON.stringify(auth.user))
+    localStorage.setItem('auth_token', auth.token)
     query.mockReset()
+    inflight.mockReset()
     getStats.mockReset()
     getDashboardModels.mockReset()
     getDashboardSnapshotV2.mockReset()
@@ -314,7 +331,7 @@ describe('user UsageView', () => {
       'endpoint-distribution-chart-stub', 'token-usage-trend-stub', 'pending-charges-notice-stub',
       'Request ID', 'Find', 'API Key', 'Model', 'Group', 'Type', 'Request Kind', 'Billing type', 'Billing mode',
       'Refresh', 'Reset', 'Columns', 'Export CSV', 'Usage records', 'Error records',
-      'usage-table-stub', 'pagination-stub',
+      'Pause updates', 'usage-table-stub', 'pagination-stub',
     ])
     expect(wrapper.findAll('.grid.lg\\:grid-cols-2')).toHaveLength(2)
     expect(wrapper.findAllComponents(Select).every(control => control.isVisible())).toBe(true)
@@ -371,11 +388,84 @@ describe('user UsageView', () => {
     view.unmount()
   })
 
+  it('keeps live rows separate from history, drafts, errors, pending charges and CSV', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2001, 0, 2, 14))
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-testid="usage-live"]')) this.callback([{ target, isIntersecting: true }])
+      }
+      disconnect() {}
+    })
+    const time = new Date().toISOString()
+    inflight.mockResolvedValue({
+      available: true, as_of: time, truncated: false, items: [{
+        stage: 'settling', live_id: 'live-only', api_key_id: 9, stream: true,
+        model: 'inflight-model', request_id: 'req-user-live', started_at: time, updated_at: time,
+      }],
+    })
+    const view = mountUsageView()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    let content = ''
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:usage-export', revokeObjectURL: vi.fn() })
+    vi.stubGlobal('Blob', vi.fn((parts: string[]) => { content = parts.join('') }))
+    try {
+      await flushPromises()
+      expect(inflight.mock.lastCall?.[0]).toEqual({})
+      const form = view.get('form[role="search"]')
+      await form.get('input[value="prefix"]').setValue()
+      const input = form.get('input[name="request_lookup"]')
+      await input.setValue('req-user')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(inflight.mock.lastCall?.[0]).toEqual({ request_prefix: 'req-user' })
+      expect(view.get('[data-testid="usage-live"]').text()).toContain('inflight-model')
+      expect(view.getComponent(UsageTable).props('data')).toEqual([usageLog])
+      expect(view.get('pagination-stub').attributes('total')).toBe('1')
+      expect(view.findAll('pending-charges-notice-stub')).toHaveLength(1)
+      expect(getStats).toHaveBeenCalledTimes(1)
+      const count = inflight.mock.calls.length
+      let finish!: (value: unknown) => void
+      query.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const download = (view.vm as any).exportToCSV()
+      await vi.advanceTimersByTimeAsync(35000)
+      expect(inflight).toHaveBeenCalledTimes(count)
+      await input.setValue('unsubmitted')
+      finish({ items: [usageLog], total: 1, pages: 1 })
+      await download
+      expect(content).toContain(usageLog.request_id)
+      expect(content).not.toContain('inflight-model')
+      expect(content).not.toContain('req-user-live')
+      await vi.advanceTimersByTimeAsync(35000)
+      expect(inflight).toHaveBeenCalledTimes(count)
+      await view.findAll('.tab')[1].trigger('click')
+      expect(view.find('[data-testid="usage-live"]').exists()).toBe(false)
+      expect(listMyErrorRequests.mock.lastCall?.[0]).not.toHaveProperty('request_prefix')
+      await view.findAll('.tab')[0].trigger('click')
+      expect(view.get<HTMLInputElement>('[name="request_lookup"]').element.value).toBe('unsubmitted')
+      const group = view.findAllComponents(Select).find(select => select.props('placeholder') === 'All groups')!
+      group.vm.$emit('update:modelValue', 6)
+      group.vm.$emit('change')
+      await flushPromises()
+      await view.get('[name="request_lookup"]').trigger('keydown.esc')
+      await vi.advanceTimersByTimeAsync(35000)
+      expect(inflight).toHaveBeenCalledTimes(count)
+      expect(view.get('[data-testid="usage-live"]').text()).toContain('incompatible')
+      expect(query.mock.lastCall?.[0].group_id).toBe(6)
+    } finally {
+      view.unmount()
+      click.mockRestore()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
   it('does not widen invalid prefix requests and distinguishes no matches from failures', async () => {
     const view = mountUsageView()
     await flushPromises()
     const form = view.get('form[role="search"]')
-    const input = form.get('input')
+    const input = form.get('input[name="request_lookup"]')
     query.mockClear()
     await input.setValue('^client:tiny')
     await form.trigger('submit')
@@ -540,6 +630,36 @@ describe('user UsageView', () => {
       wrapper.unmount()
       localStorage.removeItem(usageKey)
       localStorage.removeItem(errorKey)
+    }
+  })
+
+  it('keeps request ID opt-in for old preferences and restores it after clearing a lookup', async () => {
+    const saved = 'user-usage-hidden-columns'
+    localStorage.setItem(saved, JSON.stringify(['endpoint']))
+    try {
+      const first = mountUsageView()
+      await flushPromises()
+      expect(first.getComponent(UsageTable).props('columns').map(col => col.key)).not.toContain('request_id')
+      await first.get('[data-testid="usage-column-settings"]').trigger('click')
+      await first.get('[data-testid="usage-column-toggle-request_id"]').trigger('click')
+      first.unmount()
+      const view = mountUsageView()
+      await flushPromises()
+      const columns = () => view.getComponent(UsageTable).props('columns').map(col => col.key)
+      expect(columns()).toContain('request_id')
+      expect(columns()).not.toContain('endpoint')
+      const input = view.get('[name="request_lookup"]')
+      await input.setValue('fixture')
+      await view.get('form[role="search"]').trigger('submit')
+      expect(columns()[0]).toBe('request_id')
+      expect(columns().filter(key => key === 'request_id')).toHaveLength(1)
+      await input.trigger('keydown.esc')
+      expect(columns()).toContain('request_id')
+      expect(columns()[0]).toBe('api_key')
+      expect(localStorage.getItem(saved)).toBe(JSON.stringify(['endpoint']))
+    } finally {
+      localStorage.removeItem(saved)
+      localStorage.removeItem('user-usage-show-request-id')
     }
   })
 
@@ -727,7 +847,7 @@ describe('user UsageView', () => {
       sort_by: 'created_at',
       sort_order: 'desc',
       native_compaction_v2: true,
-    }))
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(clickSpy).toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalled()
     expect(csvContent.startsWith('\uFEFF')).toBe(true)
@@ -747,6 +867,165 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = originalRevokeObjectURL
     vi.unstubAllGlobals()
     clickSpy.mockRestore()
+  })
+
+  it.each([
+    [{ request_match_incomplete: true, request_match_revision: 'fixture-private' }, 'matchIncomplete'],
+    [{}, 'matchUnverified'],
+  ])('shows direct personal matches but blocks an unverified exact CSV %j', async (meta, message) => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    query.mockResolvedValueOnce({ items: [usageLog], total: 1, ...meta })
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain(message)
+    expect(wrapper.html()).not.toContain('fixture-private')
+    expect(wrapper.getComponent(UsageTable).props('data')).toEqual([usageLog])
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    query.mockClear()
+    await (wrapper.vm as any).exportToCSV()
+    expect(query).not.toHaveBeenCalled()
+    query.mockResolvedValueOnce({ items: [usageLog], total: 1, request_match_revision: 'verified' })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+  })
+
+  it.each([
+    [{ request_match_revision: 'fixture-stable' }, true],
+    [{ request_match_revision: 'fixture-stale' }, false],
+    [{ request_match_revision: 'fixture-stable', request_match_incomplete: true }, false],
+    [{}, false],
+  ])('validates each exact CSV page against the displayed revision %j', async (last, valid) => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const stable = { request_match_revision: 'fixture-stable' }
+    query.mockResolvedValueOnce({ items: [usageLog], total: 1001, ...stable })
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    query.mockClear()
+    query.mockResolvedValueOnce({ ...stable, items: Array.from({ length: 1000 }, () => usageLog), total: 1001 })
+      .mockResolvedValueOnce({ ...last, items: [usageLog], total: 1001 })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const generate = vi.fn(() => 'blob:synthetic')
+    vi.stubGlobal('URL', { createObjectURL: generate, revokeObjectURL: vi.fn() })
+    try {
+      await (wrapper.vm as any).exportToCSV()
+      expect(query.mock.calls.map(([params]) => params.page)).toEqual([1, 2])
+      expect(click).toHaveBeenCalledTimes(valid ? 1 : 0)
+      expect(generate).toHaveBeenCalledTimes(valid ? 1 : 0)
+      expect(showSuccess).toHaveBeenCalledTimes(valid ? 1 : 0)
+      if (!valid) expect(showError).toHaveBeenCalledWith('exportIncomplete')
+      expect(wrapper.html()).not.toContain('fixture-stale')
+    } finally {
+      vi.unstubAllGlobals()
+      click.mockRestore()
+    }
+  })
+
+  it.each([
+    ['complete', 2, 1002, 2, true],
+    ['short last page', 1, 1002, 2, false],
+    ['weaker bound cannot erase the exact count', 1, 1001, 2, false],
+    ['duplicate page', 2, 1002, 1, false],
+  ] as const)('checks the known personal total across CSV page sizes: %s', async (_name, length, total, page, valid) => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const revision = { request_match_revision: 'stable' }
+    query.mockResolvedValueOnce({ ...revision, items: [usageLog], total: 1002 })
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    query.mockClear()
+    query.mockResolvedValueOnce({ ...revision, items: Array.from({ length: 1000 }, () => usageLog), total: 1001, total_is_lower_bound: true })
+      .mockResolvedValueOnce({ ...revision, items: Array.from({ length }, () => usageLog), total, page })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:synthetic', revokeObjectURL: vi.fn() })
+    try {
+      await (wrapper.vm as any).exportToCSV()
+      expect(query.mock.calls.map(([params]) => params.page)).toEqual([1, 2])
+      expect(click).toHaveBeenCalledTimes(valid ? 1 : 0)
+      if (valid) expect(showSuccess).toHaveBeenCalledOnce()
+      else expect(showError).toHaveBeenCalledWith('exportIncomplete')
+    } finally {
+      click.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('starts a new exact revision only on an active sort or filter change after paging', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const result = (revision: string) => ({ items: [usageLog], total: 41, request_match_revision: revision })
+    query.mockResolvedValue(result('initial'))
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.handlePageChange(2)
+    await flushPromises()
+    query.mockResolvedValue(result('sorted'))
+    wrapper.getComponent(UsageTable).vm.$emit('sort', 'model', 'asc')
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, sort_by: 'model', sort_order: 'asc', request_id: usageLog.request_id })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+    vm.handlePageChange(2)
+    await flushPromises()
+    query.mockResolvedValue(result('drift'))
+    vm.refreshData()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    wrapper.getComponent(UsageTable).vm.$emit('sort', 'model', 'asc')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+    query.mockResolvedValue(result('filtered'))
+    const key = wrapper.findAllComponents(Select).find(select => select.props('placeholder') === 'All API Keys')!
+    key.vm.$emit('update:modelValue', 9)
+    key.vm.$emit('change')
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, api_key_id: 9, request_id: usageLog.request_id })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('blocks a first export page from a different candidate set and a subsequent unverified snapshot', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const page = { items: [usageLog], total: 1, request_match_revision: 'displayed' }
+    query.mockResolvedValueOnce(page)
+    await wrapper.get('[name="request_lookup"]').setValue(usageLog.request_id)
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    query.mockResolvedValueOnce({ ...page, request_match_revision: 'changed' })
+    await (wrapper.vm as any).exportToCSV()
+    expect(showError).toHaveBeenCalledWith('exportIncomplete')
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+    query.mockResolvedValueOnce(page)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    const panel = wrapper.getComponent({ name: 'UsageLivePanel' })
+    panel.vm.$emit('refresh', { ...page, request_match_incomplete: true })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('matchIncomplete')
+    expect(panel.props('history')).toEqual([])
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows a sanitized exact error on a diagnostic failure without a direct result', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    query.mockRejectedValueOnce({ status: 503, message: 'private-fixture-message' })
+    await wrapper.get('[name="request_lookup"]').setValue('fixture')
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('exactUnavailable')
+    expect(wrapper.html()).not.toContain('private-fixture-message')
+    expect(showError).toHaveBeenCalledWith('exactUnavailable')
+    expect(wrapper.text()).not.toContain('noPersonalMatch')
   })
 
   it('exports only the submitted request filter and its safe billing ID column', async () => {
@@ -823,8 +1102,8 @@ describe('user UsageView', () => {
     let resolveFirstPage!: (value: typeof pageResponse) => void
     const firstPage = new Promise<typeof pageResponse>((resolve) => { resolveFirstPage = resolve })
     query.mockClear()
-    query.mockImplementation((params, options) =>
-      !options && params.page === 1 ? firstPage : Promise.resolve(pageResponse)
+    query.mockImplementation(params =>
+      params.page_size === 1000 && params.page === 1 ? firstPage : Promise.resolve(pageResponse)
     )
     const originalCreateObjectURL = window.URL.createObjectURL
     const originalRevokeObjectURL = window.URL.revokeObjectURL
@@ -859,8 +1138,9 @@ describe('user UsageView', () => {
       resolveFirstPage(pageResponse)
       await flushPromises()
 
-      const exportCalls = query.mock.calls.filter((call) => call.length === 1)
-      expect.soft(exportCalls).toEqual([[initialParams], [{ ...initialParams, page: 2 }]])
+      const exportCalls = query.mock.calls.filter(([params]) => params.page_size === 1000)
+      expect.soft(exportCalls.map(([params]) => params)).toEqual([initialParams, { ...initialParams, page: 2 }])
+      expect(exportCalls[1][1].signal).toBe(exportCalls[0][1].signal)
       expect.soft(filename).toBe('usage_2026-03-01_to_2026-03-08.csv')
       expect(showSuccess).toHaveBeenCalledWith('Export success')
       expect(showError).not.toHaveBeenCalled()
@@ -869,6 +1149,92 @@ describe('user UsageView', () => {
       window.URL.revokeObjectURL = originalRevokeObjectURL
       clickSpy.mockRestore()
       wrapper.unmount()
+    }
+  })
+
+  it('discards an earlier CSV page if the owner changes while waiting to retry a 429', async () => {
+    vi.useFakeTimers()
+    const original = { items: [usageLog], total: 1001, pages: 2 }
+    query.mockResolvedValueOnce(original)
+    const wrapper = mountUsageView()
+    await flushPromises()
+    query.mockClear()
+    query.mockResolvedValueOnce(original)
+      .mockRejectedValueOnce({ status: 429, retry_after_seconds: 2 })
+      .mockResolvedValueOnce({ ...original, items: [{ ...usageLog, user_id: 5 }] })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const createObjectURL = vi.fn(() => 'blob:synthetic')
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() })
+    try {
+      const downloading = (wrapper.vm as any).exportToCSV()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(query.mock.calls.map(([params]) => params.page)).toEqual([1, 2])
+      expect(showInfo).toHaveBeenCalledWith('Rate limited')
+      // An interceptor can see a new session even before a storage event is delivered.
+      localStorage.setItem('auth_user', JSON.stringify({ ...auth.user, id: 5 }))
+      localStorage.setItem('auth_token', 'fixture-replacement')
+      await vi.advanceTimersByTimeAsync(1000)
+      await downloading
+      expect(query).toHaveBeenCalledTimes(2)
+      expect(createObjectURL).not.toHaveBeenCalled()
+      expect(click).not.toHaveBeenCalled()
+      expect(showSuccess).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('exportIdentityChanged')
+      expect((wrapper.vm as any).exporting).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+      click.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('immediately stops a pending retry on permission loss even if access is later restored', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      query.mockClear()
+      query.mockRejectedValueOnce({ status: 429, retry_after_seconds: 60 })
+      const downloading = (wrapper.vm as any).exportToCSV()
+      await vi.advanceTimersByTimeAsync(10)
+      const signal = query.mock.calls[0][1].signal
+      auth.user.status = 'disabled'
+      expect(signal.aborted).toBe(true)
+      auth.user.status = 'active'
+      await downloading
+      expect((wrapper.vm as any).exporting).toBe(false)
+      await vi.advanceTimersByTimeAsync(61000)
+      expect(query).toHaveBeenCalledTimes(1)
+      expect(showError).toHaveBeenCalledWith('exportIdentityChanged')
+      expect(showSuccess).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects a foreign row before generating a file and rechecks session ownership at download', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const revoke = vi.fn()
+    const generate = vi.fn(() => {
+      auth.user.id = 5
+      return 'blob:synthetic'
+    })
+    vi.stubGlobal('URL', { createObjectURL: generate, revokeObjectURL: revoke })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      query.mockResolvedValueOnce({ items: [{ ...usageLog, user_id: 5 }], total: 1 })
+      await (wrapper.vm as any).exportToCSV()
+      expect(generate).not.toHaveBeenCalled()
+      await (wrapper.vm as any).exportToCSV()
+      expect(generate).toHaveBeenCalledOnce()
+      expect(revoke).toHaveBeenCalledWith('blob:synthetic')
+      expect(click).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledTimes(2)
+      expect(showSuccess).not.toHaveBeenCalled()
+    } finally {
+      click.mockRestore()
+      vi.unstubAllGlobals()
     }
   })
 

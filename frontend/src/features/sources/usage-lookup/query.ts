@@ -2,7 +2,7 @@ import type { LocationQuery } from 'vue-router'
 import type { AdminUsageQueryParams } from '@/api/admin/usage'
 import { diagnosticRequestId } from '@/features/sources/diagnostics/requestId'
 
-const lookupKeys = ['request_lookup', 'usage_log_id', 'request_id'] as const
+const lookupKeys = ['request_lookup', 'usage_log_id', 'request_id', 'request_prefix'] as const
 type LookupParams = Pick<AdminUsageQueryParams, 'request_lookup' | 'usage_log_id'>
 type LookupRoute =
   | { mode: 'browse' }
@@ -11,7 +11,7 @@ type LookupRoute =
 
 export function usageRequestLookupId(value: unknown): string {
   const id = diagnosticRequestId(value)
-  return id === 'client:' || id === 'local:' ? '' : id
+  return id !== value || id === 'client:' || id === 'local:' ? '' : id
 }
 
 function isUsageLogId(value: unknown): value is string {
@@ -22,6 +22,10 @@ function isUsageLogId(value: unknown): value is string {
 
 export function readUsageLookup(query: LocationQuery): LookupRoute {
   const { request_lookup, request_id, usage_log_id } = query
+  // Prefix is an in-page filter. Never discard a conflicting URL condition.
+  if (query.request_prefix !== undefined || (request_lookup !== undefined && request_id !== undefined)) {
+    return { mode: 'invalid', message: 'invalidRequestId' }
+  }
   const requestLookup = usageRequestLookupId(request_lookup)
   const legacyRequestId = usageRequestLookupId(request_id)
   if ((request_lookup !== undefined && !requestLookup) || (request_id !== undefined && !legacyRequestId)) {
@@ -45,13 +49,13 @@ export function withoutUsageLookup(query: LocationQuery): LocationQuery {
 }
 
 export function usageDiagnosticsLink(value?: string) {
-  const id = diagnosticRequestId(value)
+  const id = usageRequestLookupId(value)
   return { path: '/admin/connections', query: id ? { request_id: id } : {} }
 }
 
-export function parseUsageSearch(value: string) {
+export function parseUsageSearch(value: string, mode: 'exact' | 'prefix' = 'exact') {
   const input = value.trim()
-  const prefix = input.startsWith('^')
+  const prefix = input.startsWith('^') || (!input.startsWith('=') && mode === 'prefix')
   const id = usageRequestLookupId(input.replace(/^[=^]/, ''))
   if (!id) return { error: 'invalidRequestId' } as const
   if (prefix && id.replace(/^(client|local):/, '').length < 8) {

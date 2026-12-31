@@ -3,16 +3,31 @@
     role="search"
     :aria-label="lookupText('inputLabel')"
     autocomplete="off"
-    class="relative min-w-0"
+    class="@container relative min-w-0"
     @submit.prevent="submit(input?.value ?? draft)"
   >
-    <div class="flex flex-wrap items-baseline justify-between gap-x-2">
-      <label :for="inputId" class="input-label">{{ lookupText('inputLabel') }}</label>
+    <div class="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      <label :for="inputId" class="input-label !mb-0">{{ lookupText('inputLabel') }}</label>
+      <div class="inline-flex rounded-[var(--su-control-radius)] bg-elevated p-0.5 text-xs" role="radiogroup" :aria-label="lookupText('matchMode')">
+        <label
+          v-for="option in modes"
+          :key="option"
+          class="relative cursor-pointer rounded px-1.5 py-0.5 leading-4 focus-within:ring-2 focus-within:ring-primary"
+          :class="mode === option ? 'bg-default font-medium text-primary shadow-sm' : 'text-muted hover:text-highlighted'"
+        >
+          <input v-model="mode" type="radio" class="sr-only" :name="inputId + '-mode'" :value="option" />
+          {{ lookupText(option) }}
+        </label>
+      </div>
       <RouterLink
         v-if="diagnosticsTo"
         :to="diagnosticsTo"
-        class="mb-1.5 rounded text-xs text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary"
-      >{{ diagnosticsLabel }}</RouterLink>
+        :title="diagnosticsLabel"
+        class="ml-auto inline-flex items-center rounded text-xs text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <Icon name="chart" size="sm" class="@min-[20rem]:hidden @min-[13rem]:[&:lang(zh)]:hidden" aria-hidden="true" />
+        <span class="sr-only @min-[20rem]:not-sr-only @min-[13rem]:[&:lang(zh)]:not-sr-only">{{ diagnosticsLabel }}</span>
+      </RouterLink>
     </div>
     <div class="relative">
       <input
@@ -25,7 +40,7 @@
         :class="[clearable ? 'pr-16' : 'pr-9', { 'input-error': invalid }]"
         :aria-describedby="messageId"
         :aria-invalid="invalid || undefined"
-        :placeholder="lookupText('placeholder')"
+        :placeholder="lookupText(mode === 'prefix' ? 'prefixPlaceholder' : 'placeholder')"
         :title="lookupText('examples')"
         @focus="showHelp = true"
         @blur="showHelp = false"
@@ -74,7 +89,7 @@
 
 <script setup lang="ts">
 import { ref, useId } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import { useUsageLookupText } from './messages'
 
@@ -86,6 +101,8 @@ defineProps<{
   message?: string
 }>()
 const draft = defineModel<string>({ required: true })
+const mode = defineModel<'exact' | 'prefix'>('mode', { default: 'exact' })
+const modes = ['exact', 'prefix'] as const
 const emit = defineEmits<{ search: [value: string]; clear: [] }>()
 const { t: lookupText } = useUsageLookupText()
 const input = ref<HTMLInputElement>()
@@ -103,9 +120,7 @@ function searchPastedId(event: ClipboardEvent) {
   const pasted = event.clipboardData?.getData('text/plain')
   if (!pasted) return
   event.preventDefault()
-  // Preserve an operator typed before pasting the ID.
-  const operator = input.value?.selectionStart === 1 && /^[=^]$/.test(draft.value) ? draft.value : ''
-  submit(operator + pasted.trim())
+  if (pasted.trim()) submit(pasted.trim())
 }
 
 function clear() {
