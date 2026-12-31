@@ -43,6 +43,7 @@ type DeepSeekUsageJournal interface {
 // and never sends another model or tool request.
 type deepSeekBillingState struct {
 	input        OpenAIRecordUsageInput
+	journalID    string
 	revision     int
 	modelCosts   []CostBreakdown
 	accountCosts []float64
@@ -70,7 +71,9 @@ func (s *OpenAIGatewayService) beginDeepSeekToolUsageUntil(ctx context.Context, 
 	if err := repo.BeginDeepSeekUsage(ctx, input.Result.RequestID, input.APIKey.ID, input.User.ID, input.Account.ID, deadline); err != nil {
 		return err
 	}
-	input.Result.deepSeekBilling = &deepSeekBillingState{input: *input}
+	// The admitted journal key belongs to the whole operation. A later turn
+	// may supply different response headers, but cannot rename its checkpoints.
+	input.Result.deepSeekBilling = &deepSeekBillingState{input: *input, journalID: input.Result.RequestID}
 	if tools := input.Result.DeepSeekTools; tools != nil {
 		input.Result.deepSeekBilling.baseRate = tools.RateMultiplier
 	}

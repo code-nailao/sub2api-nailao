@@ -599,6 +599,7 @@
             <label class="input-label">Location</label>
             <select
               v-model="editVertexLocation"
+              data-testid="edit-vertex-location"
               required
               class="input font-mono"
             >
@@ -840,11 +841,21 @@
       </div>
 
       <DeepSeekToolAccountFields v-if="account?.platform === 'deepseek' && account?.type === 'apikey'" v-model="deepSeekToolSettings" :base-url="editBaseUrl" />
-      <UpstreamRequestIdHeaderField
-        v-model="upstreamRequestIdHeader"
-        :platform="account.platform"
-        :type="account.type"
-      />
+      <div>
+        <UpstreamRequestIdHeaderField
+          :model-value="upstreamRequestIdHeader"
+          :platform="account.platform"
+          :type="account.type"
+          @update:model-value="editRequestIdHeader"
+        />
+        <RequestIdHeaderSuggestions
+          v-if="account.upstream_request_id_header_suggestion"
+          :model-value="upstreamRequestIdHeader"
+          :suggestion="account.upstream_request_id_header_suggestion"
+          :route-changed="headerRouteChanged"
+          @update:model-value="selectRequestIdHeader"
+        />
+      </div>
       <AccountNonStreamingField v-model="nonStreamingRestricted" />
 
       <AccountSchedulingFields
@@ -1928,6 +1939,7 @@ import DeepSeekToolAccountFields from '@/components/account/DeepSeekToolAccountF
 import { deepSeekToolAccountForm } from '@/utils/deepseekTools'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import AccountNonStreamingField from '@/features/sources/accounts/AccountNonStreamingField.vue'
+import RequestIdHeaderSuggestions, { type RequestIdHeaderSuggestion } from '@/features/sources/accounts/RequestIdHeaderSuggestions.vue'
 import AccountWsModeField from '@/features/sources/accounts/AccountWsModeField.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
@@ -2027,7 +2039,7 @@ import {
 
 interface Props {
   show: boolean
-  account: Account | null
+  account: (Account & { upstream_request_id_header_suggestion?: RequestIdHeaderSuggestion }) | null
   proxies: Proxy[]
   groups: AdminGroup[]
 }
@@ -3012,6 +3024,43 @@ const billingBaseUrl = computed(() => (
     : editBaseUrl.value
 ).trim())
 const savedBillingBaseUrl = ref('')
+// A response from the saved connection cannot describe an edited route.
+const headerRouteChanged = ref(false)
+let headerDraftBeforeSelection: string | undefined
+function editRequestIdHeader(name: string) {
+  headerDraftBeforeSelection = undefined
+  upstreamRequestIdHeader.value = name
+}
+function selectRequestIdHeader(name: string) {
+  if (headerRouteChanged.value) return
+  headerDraftBeforeSelection ??= upstreamRequestIdHeader.value
+  upstreamRequestIdHeader.value = name
+}
+// Observe edits only after the account has populated the form. Watching the
+// initial assignments queues a render before asynchronous fields are ready.
+const watchHeaderRouteChanges = () => watch(
+  [
+    editBaseUrl, () => !!editApiKey.value.trim(), editApiProtocol, editAdaptiveBaseUrls,
+    editAccountMode, editOpenCodeAccountMode, editOpenCodeGoProtocolRules,
+    editZhipuOrganization, editZhipuProject, antigravityProjectId,
+    editVertexProjectId, editVertexLocation, () => !!editVertexApiKey.value.trim(),
+    editBedrockRegion, editBedrockForceGlobal, editBedrockAccessKeyId,
+    () => !!editBedrockApiKeyValue.value.trim(), () => !!editBedrockSecretAccessKey.value.trim(),
+    () => !!editBedrockSessionToken.value.trim(),
+    () => oauthQuota.value.customBaseUrlEnabled, () => oauthQuota.value.customBaseUrl,
+    () => oauthQuota.value.tlsFingerprintEnabled, () => oauthQuota.value.tlsFingerprintProfileId,
+    grokOAuthBaseUrl, grokOAuthCustomBaseUrlEnabled, anthropicAPIKeyAuthScheme,
+    anthropicPassthroughEnabled, openaiPassthroughEnabled, openAIResponsesMode, openAIEndpointCapabilities,
+    headerOverrideEnabled, headerOverrideRows, () => form.proxy_id
+  ],
+  () => {
+    if (syncingForm.value) return
+    headerRouteChanged.value = true
+    // Restore only an unedited suggestion. A manually typed draft always wins.
+    if (headerDraftBeforeSelection !== undefined) editRequestIdHeader(headerDraftBeforeSelection)
+  },
+  { deep: true }
+)
 const upstreamGroupSource = computed(() => {
   const account = props.account
   if (!account) return null
@@ -3072,6 +3121,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   }
   // 进入回填窗口：抑制 CN 模式/协议 watcher 联动重置 base_url（见 syncingForm 注释）。
   syncingForm.value = true
+  headerRouteChanged.value = false
+  headerDraftBeforeSelection = undefined
   void nextTick(() => {
     syncingForm.value = false
   })
@@ -3526,12 +3577,13 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 
 watch(
   [() => props.show, () => props.account],
-  ([show, newAccount], [wasShow, previousAccount]) => {
+  ([show, newAccount], [wasShow, previousAccount], onCleanup) => {
     if (!show || !newAccount) {
       return
     }
     if (!wasShow || newAccount !== previousAccount) {
       syncFormFromAccount(newAccount)
+      onCleanup(watchHeaderRouteChanges())
       void loadTLSProfiles()
     }
   },

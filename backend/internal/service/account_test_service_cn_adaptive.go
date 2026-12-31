@@ -109,7 +109,7 @@ func (s *AccountTestService) testCNProviderAdaptiveAnthropicConnection(c *gin.Co
 		return s.sendErrorAndEnd(c, errMsg)
 	}
 
-	if err := s.processCNProviderAdaptiveAnthropicStream(c, resp.Body); err != nil {
+	if err := observeTestRequestIDHeaders(account, resp, s.processCNProviderAdaptiveAnthropicStream(c, resp.Body)); err != nil {
 		return err
 	}
 	s.sendEvent(c, TestEvent{Type: "status", Text: "已通过原生 /v1/messages 验证"})
@@ -211,7 +211,7 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 		return s.sendErrorAndEnd(c, errMsg)
 	}
 
-	if err := s.processOpenAIStream(c, resp.Body); err != nil {
+	if err := observeTestRequestIDHeaders(account, resp, s.processOpenAIStream(c, resp.Body)); err != nil {
 		return err
 	}
 	s.sendEvent(c, TestEvent{Type: "status", Text: "已通过原生 /responses 验证"})
@@ -301,7 +301,7 @@ func (s *AccountTestService) testCNProviderAnthropicConnection(c *gin.Context, a
 		return s.sendErrorAndEnd(c, errMsg)
 	}
 
-	return s.processClaudeStream(c, resp.Body)
+	return observeTestRequestIDHeaders(account, resp, s.processClaudeStream(c, resp.Body))
 }
 
 // cnAnthropicBaseURLMisconfigHint reports an actionable error when an

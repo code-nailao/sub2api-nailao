@@ -20,6 +20,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -29,6 +30,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/typesafe"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -214,6 +216,8 @@ type AccountWithConcurrency struct {
 	CurrentWindowCost *float64 `json:"current_window_cost,omitempty"` // 当前窗口费用
 	ActiveSessions    *int     `json:"active_sessions,omitempty"`     // 当前活跃会话数
 	CurrentRPM        *int     `json:"current_rpm,omitempty"`         // 当前分钟 RPM 计数
+
+	RequestIDHeaderSuggestion *service.UpstreamRequestIDHeaderSuggestion `json:"upstream_request_id_header_suggestion,omitempty"`
 }
 
 // AccountListItemWithConcurrency is the compact account-list envelope used
@@ -972,6 +976,13 @@ func (h *AccountHandler) GetByID(c *gin.Context) {
 	}
 
 	result := h.buildAccountResponseWithRuntime(c.Request.Context(), account)
+	// Keep suggestions out of lists, scoped keys and all write responses.
+	role, _ := middleware.GetUserRoleFromContext(c)
+	if role == service.RoleAdmin && c.GetString("auth_method") == service.AuditAuthMethodJWT &&
+		adminaccess.FromContext(c.Request.Context()) == nil && account != nil && account.ID == accountID {
+		c.Header("Cache-Control", "no-store")
+		result.RequestIDHeaderSuggestion = service.RequestIDHeaderSuggestion(account)
+	}
 	if h.accountTestService != nil && account != nil && account.IsGrok() {
 		result.GrokModelDiagnostics = h.accountTestService.GetGrokModelDiagnostics(c.Request.Context(), account)
 	}

@@ -17,6 +17,7 @@ import (
 // AccountProbeObservation contains no upstream diagnostics. Output is populated
 // only after an unambiguous completion; never grade a prefix of a failed stream.
 type AccountProbeObservation struct {
+	Usage        *ProbeUsage
 	Format       string
 	Model        string
 	Output       string
@@ -25,6 +26,8 @@ type AccountProbeObservation struct {
 	ErrorCode    string
 	// A fixed diagnostic code, never provider-controlled text or IDs.
 	detail string
+	// Internal to the meter transaction. Never part of the administration API.
+	receiptDigest []byte
 }
 
 const (
@@ -165,6 +168,9 @@ func (s *AccountTestService) ObserveOpenAIAccount(ctx context.Context, account *
 		return
 	}
 	obs.readProbeResponse(ctx, started, target, req, resp)
+	if obs.ErrorCode == "" && obs.Usage.valid() && obs.Output != "" {
+		obs.receiptDigest = probeReceiptDigest(account, resp.Header, target.authToken)
+	}
 	return
 }
 
@@ -224,6 +230,9 @@ func (obs *AccountProbeObservation) readProbeResponse(ctx context.Context, start
 		obs.ErrorCode = "unsafe_output"
 	default:
 		obs.Output = answer
+		// Parsing a complete answer and parsing its meter are independent.
+		// Never publish a partial count when the stream failed to terminate.
+		obs.Usage = stream.usage
 		if obs.FirstTokenMS == nil {
 			ms := time.Since(started).Milliseconds()
 			obs.FirstTokenMS = &ms

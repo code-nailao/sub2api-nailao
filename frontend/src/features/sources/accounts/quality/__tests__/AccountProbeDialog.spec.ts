@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
 import AccountProbeDialog from '../AccountProbeDialog.vue'
 import ProbeHistory from '../ProbeHistory.vue'
 import type { ProbeBank, ProbeDetails, ProbePlan, ProbeRun } from '../api'
+
+const auth = reactive({ isAdmin: true })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
 const api = vi.hoisted(() => ({
   banks: vi.fn(), details: vi.fn(), saveBank: vi.fn(), removeBank: vi.fn(),
@@ -107,6 +111,7 @@ async function typeModel(view: View, model: string) {
 afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  auth.isAdmin = true
   vi.resetAllMocks()
   api.banks.mockResolvedValue([bank])
   api.details.mockResolvedValue(details)
@@ -115,10 +120,11 @@ beforeEach(() => {
 describe('probe history disclosure', () => {
   function historyFixture(reduced = false) {
     vi.stubGlobal('matchMedia', () => ({ matches: reduced }))
+    const i18n = createI18n({ legacy: false, locale: 'en' })
     const history = mount(ProbeHistory, {
       props: { runs: [run, { ...run, id: 2 }], loading: false, disabled: false },
       global: {
-        plugins: [createI18n({ legacy: false, locale: 'en' })],
+        plugins: [i18n],
         stubs: { transition: false }
       }
     })
@@ -135,10 +141,61 @@ describe('probe history disclosure', () => {
       })
       return { node, animate }
     })
-    return { history, rows, panels }
+    return { history, rows, panels, i18n }
   }
 
   afterEach(() => vi.unstubAllGlobals())
+
+  const usage = { input_tokens: 12345, output_tokens: 80, total_tokens: 12425, cache_read_tokens: 2048, cache_write_tokens: 0 }
+
+  it('shows the reported counts only in the expanded run, without counting cache reads twice', async () => {
+    const { history, rows, i18n } = historyFixture(true)
+    const verdict = rows[0].text()
+    await history.setProps({ runs: [{ ...run, usage }, { ...run, id: 2 }] })
+    expect(history.find('.history-usage').exists()).toBe(false)
+    await rows[0].trigger('click')
+    const metrics = history.get('.history-usage')
+    expect(metrics.attributes('aria-label')).toContain('Input includes cache reads')
+    expect(metrics.findAll('dt').map(item => item.text())).toEqual(['Input tokens', 'Output', 'Total', 'Cache read', 'Cache write'])
+    expect(metrics.findAll('dd').map(item => item.text())).toEqual(['12,345', '80', '12,425', '2,048', '0'])
+    expect(rows[0].text()).toBe(verdict)
+    i18n.global.locale.value = 'zh'
+    await nextTick()
+    expect(metrics.attributes('aria-label')).toContain('输入已包含读缓存')
+    expect(metrics.findAll('dt').map(item => item.text())).toEqual(['输入 Token', '输出', '总计', '读缓存', '写缓存'])
+    await rows[1].trigger('click')
+    expect(history.find('.history-usage').exists()).toBe(false)
+    await rows[0].trigger('click')
+    await rows[0].trigger('click')
+    expect(history.find('.history-usage').exists()).toBe(false)
+  })
+
+  it('keeps missing counters distinct from zero and removes the group when a refresh omits it', async () => {
+    const { history, rows } = historyFixture(true)
+    await history.setProps({ runs: [{ ...run, usage: { input_tokens: 23, output_tokens: 0, total_tokens: 24 } }] })
+    await rows[0].trigger('click')
+    const values = () => history.findAll('.history-usage dd').map(item => item.text())
+    expect(values()).toEqual(['23', '0', '24', '—', '—'])
+    await history.setProps({ runs: [{ ...run, usage: { ...usage, cache_read_tokens: 0, cache_write_tokens: 7 } }] })
+    expect(values()).toEqual(['12,345', '80', '12,425', '0', '7'])
+    await history.setProps({ runs: [run] })
+    expect(history.find('.history-usage').exists()).toBe(false)
+    expect(rows[0].attributes('aria-expanded')).toBe('true')
+  })
+
+  it('does not mount usage for non-admins or retain it after permission loss', async () => {
+    auth.isAdmin = false
+    const { history, rows } = historyFixture(true)
+    await history.setProps({ runs: [{ ...run, usage }] })
+    await rows[0].trigger('click')
+    expect(history.find('.history-usage').exists()).toBe(false)
+    auth.isAdmin = true
+    await nextTick()
+    expect(history.get('.history-usage').isVisible()).toBe(true)
+    auth.isAdmin = false
+    await nextTick()
+    expect(history.find('.history-usage').exists()).toBe(false)
+  })
 
   it('crossfades heights and reverses both rows in place, even when stale completions arrive', async () => {
     const { history, rows, panels: [first, second] } = historyFixture()

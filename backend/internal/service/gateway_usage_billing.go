@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
@@ -303,26 +304,78 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 	// by the caller after recording the usage log.
 }
 
+// A request-local flag distinguishes a removed ID from native absence.
+type filteredUsageContextIDKey struct{}
+
+// Request context IDs have their own origin. Filter an observed echo from
+// both correlation and the payload fallback, never an incidental substring.
+func usageBillingContext(ctx context.Context, account *Account, h http.Header) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	filtered := false
+	for _, key := range []ctxkey.Key{ctxkey.ClientRequestID, ctxkey.RequestID} {
+		value, _ := ctx.Value(key).(string)
+		if id := strings.TrimSpace(value); id != "" && requestIDMatchesEcho(account, h, id, requestIDFromContext) {
+			ctx = context.WithValue(ctx, key, "")
+			filtered = true
+		}
+	}
+	if filtered {
+		ctx = context.WithValue(ctx, filteredUsageContextIDKey{}, true)
+	}
+	return ctx
+}
+
+func lostUsageContextID(ctx context.Context, resultID string) bool {
+	return ctx != nil && strings.TrimSpace(resultID) == "" &&
+		ctx.Value(filteredUsageContextIDKey{}) == true && usageBillingContextID(ctx) == ""
+}
+
+func usageBillingContextID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if client, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(client) != "" {
+		return "client:" + strings.TrimSpace(client)
+	}
+	if local, _ := ctx.Value(ctxkey.RequestID).(string); strings.TrimSpace(local) != "" {
+		return "local:" + strings.TrimSpace(local)
+	}
+	return ""
+}
+
 func resolveUsageBillingRequestID(ctx context.Context, upstreamRequestID string) string {
 	// Forced durable money-event IDs must win over client/local context IDs so
 	// standalone web_search / async video cannot collapse under a reused client id.
-	if requestID := strings.TrimSpace(upstreamRequestID); requestID != "" {
-		if isForcedUsageBillingRequestID(requestID) {
-			return requestID
-		}
+	requestID := strings.TrimSpace(upstreamRequestID)
+	if isForcedUsageBillingRequestID(requestID) {
+		return requestID
 	}
-	if ctx != nil {
-		if clientRequestID, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(clientRequestID) != "" {
-			return "client:" + strings.TrimSpace(clientRequestID)
-		}
-		if requestID, _ := ctx.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
-			return "local:" + strings.TrimSpace(requestID)
-		}
+	if id := usageBillingContextID(ctx); id != "" {
+		return id
 	}
-	if requestID := strings.TrimSpace(upstreamRequestID); requestID != "" {
+	if requestID != "" {
 		return requestID
 	}
 	return "generated:" + generateRequestID()
+}
+
+// A rejected supplier ID cannot identify a bill. Do not enter the ordinary
+// missing-ID fallback or the legacy write path without an independent ID.
+func independentUsageID(ctx context.Context, key *APIKey) (string, error) {
+	if key.IsTeamKey() {
+		// applyUsageBilling still validates the entire hold and meter binding.
+		key.team.mu.Lock()
+		id := key.team.hold.RequestID
+		key.team.mu.Unlock()
+		if strings.TrimSpace(id) != "" {
+			return id, nil
+		}
+	} else if id := usageBillingContextID(ctx); id != "" {
+		return id, nil
+	}
+	return "", ErrUsageBillingRequestIDRequired
 }
 
 func isForcedUsageBillingRequestID(requestID string) bool {
@@ -364,15 +417,7 @@ func resolveUsageBillingPayloadFingerprint(ctx context.Context, requestPayloadHa
 	if payloadHash := strings.TrimSpace(requestPayloadHash); payloadHash != "" {
 		return payloadHash
 	}
-	if ctx != nil {
-		if clientRequestID, _ := ctx.Value(ctxkey.ClientRequestID).(string); strings.TrimSpace(clientRequestID) != "" {
-			return "client:" + strings.TrimSpace(clientRequestID)
-		}
-		if requestID, _ := ctx.Value(ctxkey.RequestID).(string); strings.TrimSpace(requestID) != "" {
-			return "local:" + strings.TrimSpace(requestID)
-		}
-	}
-	return ""
+	return usageBillingContextID(ctx)
 }
 
 func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsageBillingParams) *UsageBillingCommand {
@@ -381,7 +426,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
-		Evidence:                       p.Evidence,
+		Evidence:                       accountSafeRequestIDEvidence(p.Account, p.Evidence),
 		RequestID:                      requestID,
 		APIKeyID:                       p.APIKey.ID,
 		UserID:                         p.User.ID,
@@ -965,6 +1010,17 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	user := input.User
 	account := input.Account
 	subscription := input.Subscription
+	ctx = usageBillingContext(ctx, account, result.UpstreamHeaders)
+	var requestID string
+	if requestIDWasRedacted(account, result.UpstreamHeaders, result.RequestID) || lostUsageContextID(ctx, result.RequestID) {
+		var err error
+		requestID, err = independentUsageID(ctx, apiKey)
+		if err != nil {
+			return err
+		}
+	} else {
+		requestID = resolveUsageBillingRequestID(ctx, result.RequestID)
+	}
 	// 配额平台在入口即回退到选中账号平台，保证渠道定价作用域与末尾配额扣减同源。
 	quotaPlatform := input.QuotaPlatform
 	if quotaPlatform == "" {
@@ -979,7 +1035,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		result.FixedUpstreamRequestTier = RequestSpeedServiceTierFromContext(ctx)
 	}
 	tier := ApplyForwardServiceTierBillingResolution(result)
-	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, tier)
+	logServiceTierBillingDowngrade("service.gateway", account, requestID, tier)
 	reportedTokens := result.Usage.billingUsageTokens()
 
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
@@ -1027,7 +1083,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			if responseModelBillingAdoptable(cost, responseCost, baselineChannelPriced, responseChannelPriced) {
 				// billingModel 到此为止只是定价查表的入参，后续流程只消费 cost，
 				// 因此这里不改写它，改由日志记录实际生效的计费基准。
-				logResponseModelBillingApplied("service.gateway", account, result.RequestID, billingModel, responseModel, cost, responseCost)
+				logResponseModelBillingApplied("service.gateway", account, requestID, billingModel, responseModel, cost, responseCost)
 				cost = responseCost
 			}
 		}
@@ -1042,7 +1098,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	// 创建使用日志
 	accountRateMultiplier := account.BillingRateMultiplier()
-	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
+	usageLog := s.buildRecordUsageLog(requestID, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
@@ -1070,7 +1126,6 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		return nil
 	}
 
-	requestID := usageLog.RequestID
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
 		Evidence:                   gatewayUsageEvidence(usageLog, account, result.UpstreamHeaders, reportedTokens, tier, pricingAt, input.PricingAt.IsZero(), false).withStreamUsage(usageLog, result.streamUsage),
 		Cost:                       cost,
@@ -1623,7 +1678,7 @@ func (s *GatewayService) calculateTokenCost(
 
 // buildRecordUsageLog 构建使用日志并设置计费模式。
 func (s *GatewayService) buildRecordUsageLog(
-	ctx context.Context,
+	requestID string,
 	input *recordUsageCoreInput,
 	result *ForwardResult,
 	apiKey *APIKey,
@@ -1639,7 +1694,6 @@ func (s *GatewayService) buildRecordUsageLog(
 	cost *CostBreakdown,
 ) *UsageLog {
 	durationMs := int(result.Duration.Milliseconds())
-	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
 	if result.geminiImageOutputObserved && result.ImageCount > 0 && result.Usage.ImageOutputTokens <= 0 &&
 		cost != nil && cost.BillingMode == string(BillingModeToken) {
