@@ -125,12 +125,24 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 			response.InternalError(c, "API key service not available")
 			return nil, false
 		}
-		apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return nil, false
+		var owned bool
+		if !requireRange && c.Query("view") == "summary" {
+			// An owner-scoped ID check needs no key material or related objects.
+			ids, err := h.apiKeyService.VerifyOwnership(c.Request.Context(), subject.UserID, []int64{id})
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			owned = len(ids) == 1 && ids[0] == id
+		} else {
+			apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return nil, false
+			}
+			owned = apiKey.UserID == subject.UserID
 		}
-		if apiKey.UserID != subject.UserID {
+		if !owned {
 			response.Forbidden(c, "Not authorized to access this API key's usage records")
 			return nil, false
 		}
@@ -305,6 +317,9 @@ func (h *UsageHandler) List(c *gin.Context) {
 			return
 		}
 	}
+	if query.Get("view") == "summary" {
+		parsed.Filters.ListSummary = &usagestats.UsageListSummary{Language: c.GetHeader("Accept-Language")}
+	}
 	records, result, err := h.usageService.ListWithFilters(ctx, params, parsed.Filters)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -320,7 +335,7 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 	response.Success(c, dto.UsageMatchPage{
-		PaginatedData:     response.NewPaginatedData(items, result.Total, page, pageSize),
+		PaginatedData:     response.NewPaginatedData(dto.PersonalUsageList(items, parsed.Filters.ListSummary), result.Total, page, pageSize),
 		RequestMatchState: parsed.Filters.RequestMatch,
 	})
 }

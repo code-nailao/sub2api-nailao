@@ -621,11 +621,11 @@ import CacheHitRateCell from '@/features/sources/usage/CacheHitRateCell.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
-import type { AdminUsageLog } from '@/types'
+import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import type { Column } from '@/components/common/types'
 
 interface Props {
-  data: AdminUsageLog[]
+  data: AdminUsageListRow[]
   loading?: boolean
   showRecordDetails?: boolean
   diagnostics?: boolean
@@ -659,7 +659,7 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const [DefineCell, ReuseCell] = createReusableTemplate<{
-  row: AdminUsageLog
+  row: AdminUsageListRow
   columnKey: string
   formatter?: Column['formatter']
 }>({ inheritAttrs: false })
@@ -669,8 +669,8 @@ const customCellKeys = [
   'upstream_request_id', 'user_agent', 'ip_address',
 ]
 const detailRow = computed(() => props.showRecordDetails && props.data.length === 1 ? props.data[0] : undefined)
-function getCellValue(row: AdminUsageLog, key: string, formatter?: Column['formatter']) {
-  const value = row[key as keyof AdminUsageLog]
+function getCellValue(row: AdminUsageListRow, key: string, formatter?: Column['formatter']) {
+  const value = row[key as keyof AdminUsageListRow]
   return formatter ? formatter(value, row) : value
 }
 const showAccountBilling = props.showAccountBilling
@@ -681,13 +681,13 @@ const showIpGeoToolbar = computed(() =>
   props.showIpGeoBatchAction && props.columns.some((col) => col.key === 'ip_address')
 )
 
-const hasReasoningEffortMapping = (row: AdminUsageLog): boolean => {
+const hasReasoningEffortMapping = (row: AdminUsageListRow): boolean => {
   const requested = row.reasoning_effort?.trim() || ''
   const forwarded = row.upstream_reasoning_effort?.trim() || ''
   return requested !== '' && forwarded !== '' && !reasoningEffortValuesEqual(requested, forwarded)
 }
 
-const sentUpstreamModel = (row: AdminUsageLog): string => row.upstream_model?.trim() || row.model?.trim() || ''
+const sentUpstreamModel = (row: AdminUsageListRow): string => row.upstream_model?.trim() || row.model?.trim() || ''
 
 const normalizeModelVariant = (model: string): string => model
   .trim()
@@ -710,7 +710,7 @@ const isGeminiThinkingTierBaseResponse = (sent: string, response: string): boole
   return base !== 'gemini' && base === normalizeAuditModelName(response)
 }
 
-const isLikelyModelVariant = (row: AdminUsageLog): boolean => {
+const isLikelyModelVariant = (row: AdminUsageListRow): boolean => {
   const sent = sentUpstreamModel(row)
   const response = row.upstream_response_model?.trim() || ''
   if (sent === '' || response === '') return false
@@ -718,7 +718,7 @@ const isLikelyModelVariant = (row: AdminUsageLog): boolean => {
     isGeminiThinkingTierBaseResponse(sent, response)
 }
 
-const modelAuditTitle = (row: AdminUsageLog): string => [
+const modelAuditTitle = (row: AdminUsageListRow): string => [
   `${t('usage.requestedModel')}: ${row.model || '-'}`,
   `${t('usage.sentUpstreamModel')}: ${sentUpstreamModel(row) || '-'}`,
   `${t('usage.upstreamResponseModel')}: ${row.upstream_response_model || '-'}`,
@@ -750,9 +750,9 @@ const handleBatchFetchIpGeo = async () => {
 const tooltipVisible = ref(false)
 const tooltipPosition = ref({ x: 0, y: 0 })
 const tooltipEl = ref<HTMLElement | null>(null)
-const tooltipData = ref<AdminUsageLog | null>(null)
-const isRejectionCharge = (row: AdminUsageLog | null | undefined) => isContentRejectionKind(row?.billing_snapshot?.charge_kind)
-const isMeteredTool = (row: AdminUsageLog | null | undefined) => {
+const tooltipData = ref<AdminUsageListRow | null>(null)
+const isRejectionCharge = (row: AdminUsageListRow | null | undefined) => isContentRejectionKind(row?.billing_snapshot?.charge_kind)
+const isMeteredTool = (row: AdminUsageListRow | null | undefined) => {
   const tools = row?.billing_snapshot?.deepseek_tools
   return tools?.standalone && tools.rate_multiplier != null
 }
@@ -762,9 +762,9 @@ const isRejectionTooltip = computed(() => isRejectionCharge(tooltipData.value))
 const tokenTooltipVisible = ref(false)
 const tokenTooltipPosition = ref({ x: 0, y: 0 })
 const tokenTooltipEl = ref<HTMLElement | null>(null)
-const tokenTooltipData = ref<AdminUsageLog | null>(null)
+const tokenTooltipData = ref<AdminUsageListRow | null>(null)
 
-const getRequestTypeLabel = (row: AdminUsageLog): string => {
+const getRequestTypeLabel = (row: AdminUsageListRow): string => {
   const requestType = resolveUsageRequestType(row)
   if (requestType === 'cyber') return t('usage.cyber')
   if (requestType === 'live') return t('usage.live')
@@ -774,7 +774,7 @@ const getRequestTypeLabel = (row: AdminUsageLog): string => {
   return t('usage.unknown')
 }
 
-const getRequestTypeBadgeClass = (row: AdminUsageLog): string => {
+const getRequestTypeBadgeClass = (row: AdminUsageListRow): string => {
   const requestType = resolveUsageRequestType(row)
   if (requestType === 'cyber') return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
   if (requestType === 'live') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200'
@@ -826,7 +826,7 @@ const placeTooltip = async (
 }
 
 // Cost tooltip functions
-const showTooltip = (event: Event, row: AdminUsageLog) => {
+const showTooltip = (event: Event, row: AdminUsageListRow) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tooltipData.value = row
@@ -840,7 +840,7 @@ const hideTooltip = () => {
 }
 
 // Token tooltip functions
-const showTokenTooltip = (event: MouseEvent, row: AdminUsageLog) => {
+const showTokenTooltip = (event: MouseEvent, row: AdminUsageListRow) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tokenTooltipData.value = row

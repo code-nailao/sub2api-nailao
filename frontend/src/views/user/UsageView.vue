@@ -219,7 +219,7 @@
           :history="matchBlocked || (exactLookup && (pagination.totalIsLowerBound || pagination.total > usageLogs.length)) ? [] : usageLogs"
           :busy="loading || !!listError || exporting || inspecting || showColumnDropdown || requestFilter.editing()"
           :read="(params, options) => usageAPI.inflight(params, options)"
-          :read-page="signal => usageAPI.query(liveParams, { signal })"
+          :read-page="signal => readUsagePage(liveParams, signal)"
           @refresh="applyLivePage"
         />
         <div v-if="listError" role="alert" class="card p-4 text-sm text-error">{{ listError }}</div>
@@ -273,6 +273,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import type { UsageListRow } from '@/features/sources/usage/summary'
 import { useUsageLookupText } from '@/features/sources/usage-lookup/messages'
 import { useRequestFilter } from '@/features/sources/usage-lookup/useRequestFilter'
 import { guardUsageExport } from '@/features/sources/usage-lookup/usageExport'
@@ -326,7 +327,10 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 
 const usageStats = ref<UsageStatsResponse | null>(null)
-const usageLogs = ref<UsageLog[]>([])
+// Use the common usage fields for matching and live reconciliation. The
+// original label objects remain on the same rows passed to the table.
+type HistoryRow = Omit<UsageListRow, 'api_key' | 'group'>
+const usageLogs = ref<HistoryRow[]>([])
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
@@ -527,7 +531,11 @@ const buildUsageListParams = (page: number, pageSize: number): UsageQueryParams 
 const livePaused = ref(false)
 const inspecting = ref(false)
 const liveParams = computed(() => buildUsageListParams(pagination.page, pagination.page_size))
-function applyLivePage(page: UsagePage) {
+function readUsagePage(params: UsageQueryParams, signal: AbortSignal): Promise<UsagePage<HistoryRow>> {
+  return usageAPI.query(params, { signal, view: 'summary' })
+}
+
+function applyLivePage(page: UsagePage<HistoryRow>) {
   if (exactLookup.value) match.observe(page)
   usageLogs.value = reconcileHistory(usageLogs.value, page.items)
   pagination.total = page.total
@@ -566,9 +574,7 @@ const loadLogs = async () => {
   abortController = controller
   loading.value = true
   try {
-    const res = await usageAPI.query(buildUsageListParams(pagination.page, pagination.page_size), {
-      signal: controller.signal,
-    })
+    const res = await readUsagePage(buildUsageListParams(pagination.page, pagination.page_size), controller.signal)
     if (!controller.signal.aborted) {
       if (exactLookup.value) match.observe(res)
       usageLogs.value = res.items

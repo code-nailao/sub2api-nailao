@@ -425,6 +425,15 @@ describe('user UsageView', () => {
       expect(view.get('pagination-stub').attributes('total')).toBe('1')
       expect(view.findAll('pending-charges-notice-stub')).toHaveLength(1)
       expect(getStats).toHaveBeenCalledTimes(1)
+      const beforeRefresh = query.mock.calls.length
+      const updated = { ...usageLog, api_key: { id: 9, name: 'updated-label' } }
+      query.mockResolvedValueOnce({ items: [updated], page: 1, total: 1, pages: 1 })
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(query).toHaveBeenCalledTimes(beforeRefresh + 1)
+      expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, request_prefix: 'req-user' })
+      expect(query.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal), view: 'summary' })
+      expect(inflight.mock.lastCall?.[0]).toEqual({ request_prefix: 'req-user' })
+      expect(view.getComponent(UsageTable).props('data')).toEqual([updated])
       const count = inflight.mock.calls.length
       let finish!: (value: unknown) => void
       query.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
@@ -505,6 +514,7 @@ describe('user UsageView', () => {
     await flushPromises()
     expect(query.mock.calls[0][1].signal.aborted).toBe(true)
     expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }), expect.anything())
+    expect(query.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal), view: 'summary' })
     expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
     expect(getDashboardModels).toHaveBeenLastCalledWith(expect.objectContaining({ billing_type: 0 }))
 
@@ -842,6 +852,9 @@ describe('user UsageView', () => {
     await (wrapper.vm as any).exportToCSV()
 
     expect(exportedBlob).not.toBeNull()
+    expect(query.mock.lastCall?.[0]).not.toHaveProperty('view')
+    expect(query.mock.lastCall).toHaveLength(2)
+    expect(query.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal) })
     expect(query).toHaveBeenCalledWith(expect.objectContaining({
       page_size: 1000,
       sort_by: 'created_at',
@@ -1008,7 +1021,15 @@ describe('user UsageView', () => {
     await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
     const panel = wrapper.getComponent({ name: 'UsageLivePanel' })
-    panel.vm.$emit('refresh', { ...page, request_match_incomplete: true })
+    const { signal } = new AbortController()
+    query.mockResolvedValueOnce({ ...page, request_match_incomplete: true })
+    const refreshed = await panel.props('readPage')(signal)
+    expect(panel.props('params')).not.toHaveProperty('view')
+    expect(query.mock.lastCall?.[0]).toEqual(panel.props('params'))
+    expect(query.mock.lastCall?.[0]).toMatchObject({ page: 1, request_id: usageLog.request_id })
+    expect(query.mock.lastCall?.[1]).toEqual({ signal, view: 'summary' })
+    expect(query.mock.lastCall?.[1].signal).toBe(signal)
+    panel.vm.$emit('refresh', refreshed)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('matchIncomplete')
     expect(panel.props('history')).toEqual([])
@@ -1141,6 +1162,10 @@ describe('user UsageView', () => {
       const exportCalls = query.mock.calls.filter(([params]) => params.page_size === 1000)
       expect.soft(exportCalls.map(([params]) => params)).toEqual([initialParams, { ...initialParams, page: 2 }])
       expect(exportCalls[1][1].signal).toBe(exportCalls[0][1].signal)
+      for (const [params, options] of exportCalls) {
+        expect(params).not.toHaveProperty('view')
+        expect(options).not.toHaveProperty('view')
+      }
       expect.soft(filename).toBe('usage_2026-03-01_to_2026-03-08.csv')
       expect(showSuccess).toHaveBeenCalledWith('Export success')
       expect(showError).not.toHaveBeenCalled()

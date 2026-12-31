@@ -197,7 +197,7 @@
             :history="matchBlocked || (exactLookup && (pagination.totalIsLowerBound || pagination.total > usageLogs.length)) ? [] : usageLogs"
             :busy="liveBusy"
             :read="(params, options) => adminAPI.usage.inflight(params, options)"
-            :read-page="signal => adminAPI.usage.list(buildUsageListParams(1, pagination.page_size, false), { signal })"
+            :read-page="signal => readUsagePage(1, pagination.page_size, signal)"
             @refresh="applyLivePage"
           />
           <SourcesAdminLoadError v-if="logsFailed" :message="logsErrorMessage" @retry="loadLogs" />
@@ -306,6 +306,7 @@ import { guardUsageExport } from '@/features/sources/usage-lookup/usageExport'
 import { UnconfirmedUsageExport, useRequestMatch } from '@/features/sources/usage-lookup/useRequestMatch'
 import { isBroadRequestSearch, readUsageLookup, usageDiagnosticsLink, usageRequestLookupId, withoutUsageLookup } from '@/features/sources/usage-lookup/query'
 import UsageLookupBar from '@/features/sources/usage-lookup/UsageLookupBar.vue'
+import type { AdminUsageListRow } from '@/features/sources/usage/summary'
 import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort, getBrowserTimeZone } from '@/utils/format'
@@ -351,7 +352,10 @@ let lookupDraftEdited = false
 // Keep the filter controls mounted once shown so their selections survive lookup.
 const browseFiltersMounted = ref(!lookupActive.value)
 const usageStats = ref<AdminUsageStatsResponse | null>(null)
-const usageLogs = ref<AdminUsageLog[]>([])
+// Live reconciliation only needs the usage fields shared by both views.
+// The table gets the original rows, including their compact display labels.
+type HistoryRow = Omit<AdminUsageListRow, 'user' | 'api_key' | 'group'>
+const usageLogs = ref<HistoryRow[]>([])
 const diagnosticsTo = computed(() => {
   const target = lookupRoute.value
   if (target.mode !== 'lookup') return usageDiagnosticsLink()
@@ -596,12 +600,19 @@ const buildUsageListParams = (
   }
 }
 
+function readUsagePage(page: number, size: number, signal: AbortSignal): Promise<UsagePage<HistoryRow>> {
+  const params = buildUsageListParams(page, size, false)
+  // A diagnostic link to a specific record opens its full detail view.
+  if (params.usage_log_id !== undefined) return adminAPI.usage.list(params, { signal })
+  return adminAPI.usage.list(params, { signal, view: 'summary' })
+}
+
 const { loading, failed: logsFailed, load: requestLogs, cancel: cancelLogs } = useSourcesAdminList({
   request(signal) {
     const target = lookupRoute.value
     if (target.mode === 'invalid') throw new Error('Invalid usage lookup')
     const { page, page_size } = pagination
-    return adminAPI.usage.list(buildUsageListParams(page, page_size, false), { signal })
+    return readUsagePage(page, page_size, signal)
   },
   onError(error) {
     logsError.value = isBroadRequestSearch(error) ? 'tooBroad'
@@ -1263,7 +1274,7 @@ const liveBusy = computed(() => loading.value || logsFailed.value || exporting.v
   showColumnDropdown.value || showBalanceHistoryModal.value || showErrorModal.value || cleanupDialogVisible.value ||
   requestFilter.editing(liveParams.value?.request_lookup ?? applied.value))
 
-function applyLivePage(page: UsagePage<AdminUsageLog>) {
+function applyLivePage(page: UsagePage<HistoryRow>) {
   if (exactLookup.value) match.observe(page)
   usageLogs.value = reconcileHistory(usageLogs.value, page.items)
   pagination.total = page.total

@@ -219,11 +219,54 @@ describe('admin UsageView route filters', () => {
     const pagination = wrapper.getComponent({ name: 'Pagination' })
     expect(pagination.props('totalIsLowerBound')).toBe(true)
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ exact_total: false }), expect.anything())
+    expect(list.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal), view: 'summary' })
 
     pagination.vm.$emit('update:page', 2)
     await flushPromises()
     expect(pagination.props('total')).toBe(37)
     expect(pagination.props('totalIsLowerBound')).toBe(false)
+  })
+
+  it('uses compact exact pages on refresh and checks their candidate revision', async () => {
+    routeQuery.request_lookup = 'fixture'
+    const row = { id: 1, request_id: 'fixture', request_match: 'client', account: { id: 2, name: 'label' } }
+    const page = { items: [row], page: 1, total: 1, request_match_revision: 'initial' }
+    list.mockResolvedValueOnce(page).mockResolvedValueOnce({ ...page, request_match_revision: 'changed' })
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      const panel = wrapper.getComponent({ name: 'UsageLivePanel' })
+      expect(panel.props('history')).toEqual([row])
+      expect(panel.props('params')).not.toHaveProperty('view')
+      expect(list.mock.lastCall?.[1].view).toBe('summary')
+      const { signal } = new AbortController()
+      const refreshed = await panel.props('readPage')(signal)
+      expect(list.mock.lastCall?.[0]).toEqual(panel.props('params'))
+      expect(list.mock.lastCall?.[0]).toMatchObject({ request_lookup: 'fixture', page: 1 })
+      expect(list.mock.lastCall?.[1]).toEqual({ signal, view: 'summary' })
+      expect(list.mock.lastCall?.[1].signal).toBe(signal)
+      panel.vm.$emit('refresh', refreshed)
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('matchChanged')
+      expect(panel.props('history')).toEqual([])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps linked record details full even with an exact request filter', async () => {
+    Object.assign(routeQuery, { usage_log_id: '42', request_lookup: 'fixture' })
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      expect(list).toHaveBeenCalledTimes(1)
+      expect(list.mock.lastCall?.[0]).toMatchObject({ usage_log_id: '42', request_lookup: 'fixture' })
+      expect(list.mock.lastCall?.[0]).not.toHaveProperty('view')
+      expect(list.mock.lastCall?.[1]).toEqual({ signal: expect.any(AbortSignal) })
+      expect(wrapper.find('[data-testid="usage-live"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('shows the routed user while applying user_id to usage requests', async () => {
@@ -1150,7 +1193,10 @@ describe('admin UsageView Excel export', () => {
 				.mockResolvedValueOnce({ ...revision, items: full.slice(0, 1), total: 201 })
 			await (wrapper.vm as any).exportToExcel()
 			expect(exportList.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 3])
-			for (const [params] of exportList.mock.calls) {
+			for (const [params, options] of exportList.mock.calls) {
+				expect(options).not.toHaveProperty('view')
+				expect(options.signal).toBeInstanceOf(AbortSignal)
+				expect(params).not.toHaveProperty('view')
 				expect(params.request_lookup).toBe('msg_fixture')
 				expect(params).not.toHaveProperty('user_id')
 				expect(params).not.toHaveProperty('start_date')

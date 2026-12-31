@@ -2665,10 +2665,11 @@
         "group_service_tier_pricing",
         "upstream_0232_usage",
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_list_summary"
       ],
-      "sha256": "2daf362e959d303ca4278495a0df3c32dfac611d0242f9940b90a2ded152b403",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows. Route verified lookups through the bounded candidate path."
+      "sha256": "6af8412073e3304f0aadc51d177ad9c09be96a8c80fd7e91f5792236a75fb0a3",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Uses indexed exact IDs and a primary-key path for drill-down without counting the full usage table. Carries the lookahead lower bound through the existing scoped usage query and exact diagnostic lookup. Intersects billing ID filters with existing usage conditions and dispatches bounded searches separately from administrative diagnostic lookups. Uses the shared exact-match predicate before sorting, counting and loading usage rows. Route verified lookups through the bounded candidate path. Load compact associations after pagination, skip unused restricted associations and omit account credentials and private user authentication columns from full usage list hydration."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_request_type_test.go",
@@ -6255,10 +6256,11 @@
       "features": [
         "user_dashboard_rollups",
         "usage_live_lookup",
-        "usage_lookup_integrity"
+        "usage_lookup_integrity",
+        "usage_list_summary"
       ],
-      "sha256": "3a2eb5b21bc386ed96c9fb2bf30c8c56d80467ccc60546981c5344e398a268b9",
-      "reason": "Uses a dedicated two-minute timeout and cancellation for user overview and trend requests. Exposes the personal in-flight reader with user-only query and response types. Carries exact match coverage and revision metadata through personal usage queries."
+      "sha256": "0d3db64d56f7128617a2477364549eb0cfb51d5b2f5fba9ba1ba266a7e8b6f2a",
+      "reason": "Uses a dedicated two-minute timeout and cancellation for user overview and trend requests. Exposes the personal in-flight reader with user-only query and response types. Carries exact match coverage and revision metadata through personal usage queries. Type personal summary responses and keep the list view option separate from reusable filters. The compact page retains all exact match and pagination metadata."
     },
     {
       "path": "frontend/src/components/account/AccountRequestSpeedFields.vue",
@@ -6476,10 +6478,11 @@
         "group_service_tier_pricing",
         "sources_ui_v2",
         "upstream_030_compatibility",
-        "usage_live_lookup"
+        "usage_live_lookup",
+        "usage_list_summary"
       ],
-      "sha256": "4b955f3399eec2aed6e6ba54c68d54010ddccffab67c9c6b278159a5a08af781",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Display the localized usage-specific empty state with compact mobile spacing. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Reuses the existing cells for responsive single-record results and ordinary tabular views. Shows metered standalone charges in the quote currency at settlement precision and wraps long receipts. Uses shared identifier cells and signals when a tooltip or batch action needs the current rows to remain still."
+      "sha256": "3beff78ba4ef1b849af198edf28411e1dbdc5fdc15518e865931a8b5471e43e2",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Display the localized usage-specific empty state with compact mobile spacing. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Reuses the existing cells for responsive single-record results and ordinary tabular views. Shows metered standalone charges in the quote currency at settlement precision and wraps long receipts. Uses shared identifier cells and signals when a tooltip or batch action needs the current rows to remain still. Type shared table cells, detail and tooltip state against the narrow usage row contract."
     },
     {
       "path": "frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts",
@@ -8146,10 +8149,11 @@
         "usage_request_filter",
         "usage_live_lookup",
         "usage_lookup_integrity",
-        "usage_lookup_paging"
+        "usage_lookup_paging",
+        "usage_list_summary"
       ],
-      "sha256": "f465b27791e07d3298762e2a3bbe20e8a916fbf48216fbd363a839ea1348ba9f",
-      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns. Tracks the initial staggered chart load from mount, cancels superseded timers and keeps same-filter plots visible during refresh. Applies the shared toolbar sizing to date controls and administrator usage filters. Applies the shared toolbar behavior and dark check colors to the column menu. Separate failures and retries across usage summaries, charts, requests and error logs while retaining ranking drill-down. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Separates exact record navigation from date-bound charts and normal admin actions. Shows minimum totals in the local pagination component, including translated labels, while keeping scoped request lookup and cancellation. Places request search before the user filter and preserves precise lookup links, restored filters, diagnostics, mixed prefix paging and scoped spreadsheet exports. Adds the scoped admin live panel and safe diagnostic links, preserves linked and paginated views and pins export parameters across pages. Keeps partial exact results visible without auto-expansion, checks revisions during paging and binds workbook generation to the initiating administrator. Starts a new match revision on an explicit change of ordering and reports the verified export total across page sizes."
+      "sha256": "ca06dc5d9f06c75a5a7e236b4c633a2c3b098eeac38d4401665600817461da0c",
+      "reason": "Replaces the performance column of the admin usage table with a cache-hit ratio (cache reads over all input tokens) that shows a dash when data is missing; the upstream table only gains a slot and locale strings. Reserves summary space during initial loading and uses responsive chart pairs for usage breakdowns. Tracks the initial staggered chart load from mount, cancels superseded timers and keeps same-filter plots visible during refresh. Applies the shared toolbar sizing to date controls and administrator usage filters. Applies the shared toolbar behavior and dark check colors to the column menu. Separate failures and retries across usage summaries, charts, requests and error logs while retaining ranking drill-down. Integrate usage filter and cleanup scope feedback with localized controls and the existing admin table. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Separates exact record navigation from date-bound charts and normal admin actions. Shows minimum totals in the local pagination component, including translated labels, while keeping scoped request lookup and cancellation. Places request search before the user filter and preserves precise lookup links, restored filters, diagnostics, mixed prefix paging and scoped spreadsheet exports. Adds the scoped admin live panel and safe diagnostic links, preserves linked and paginated views and pins export parameters across pages. Keeps partial exact results visible without auto-expansion, checks revisions during paging and binds workbook generation to the initiating administrator. Starts a new match revision on an explicit change of ordering and reports the verified export total across page sizes. Opt into display labels for the usage table, including exact lookups, while keeping full export requests. Refresh the first page with the same projection and keep linked record details complete."
     },
     {
       "path": "frontend/src/views/admin/__tests__/AccountsView.priorityColumn.spec.ts",
@@ -8296,10 +8300,11 @@
         "user_usage_cache_display",
         "usage_live_lookup",
         "usage_lookup_integrity",
-        "usage_lookup_paging"
+        "usage_lookup_paging",
+        "usage_list_summary"
       ],
-      "sha256": "c40adbedd27f4c311ea5eddb71b7932dfc42b70cf0f514812f15fd247a047305",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width. Retains the current summary while a same-filter refresh is pending and clears it on filter changes or failed reads. Applies the shared toolbar sizing to date controls and user usage filters. Restores the upstream chart and table layout with always-visible filters, persisted column preferences and independent error-request resets. Keep usage and error filters visible in a responsive grid and position the column menu within the viewport with keyboard focus restoration. Displays signed personal balance changes and opens the associated order, invoice, activity date or origin page. Adds a personal ID filter before API keys, including scoped detail rows, pagination, safe CSV output and distinct failures and empty results. Adds scoped live status beside personal history, keeps ID columns opt-in during browsing and excludes unsafe IDs from CSV. Warns on unverified matches and checks the initiating session, personal row owner and exact match revision through CSV retries and download. Resets the match baseline on an actual sort change and uses verified coverage to finish personal CSV pagination."
+      "sha256": "fad0c18f65de53e3856a26b30c1024fd3a5c4a92577882b2e5a4b164c73bd26e",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Adds request-speed tier controls to the key, group and account editors and their API clients, keeping upstream entries such as Use Key and the CC Switch import. Registers the existing cache-hit ratio column in the user request list, visible by default and controlled by the existing persisted column preferences without changing user API or account-detail visibility. Keeps summary cells mounted during initial reads and errors. Adapts chart pairs and filter fields to the available width. Retains the current summary while a same-filter refresh is pending and clears it on filter changes or failed reads. Applies the shared toolbar sizing to date controls and user usage filters. Restores the upstream chart and table layout with always-visible filters, persisted column preferences and independent error-request resets. Keep usage and error filters visible in a responsive grid and position the column menu within the viewport with keyboard focus restoration. Displays signed personal balance changes and opens the associated order, invoice, activity date or origin page. Adds a personal ID filter before API keys, including scoped detail rows, pagination, safe CSV output and distinct failures and empty results. Adds scoped live status beside personal history, keeps ID columns opt-in during browsing and excludes unsafe IDs from CSV. Warns on unverified matches and checks the initiating session, personal row owner and exact match revision through CSV retries and download. Resets the match baseline on an actual sort change and uses verified coverage to finish personal CSV pagination. Request compact labels only for the personal usage table. Use the same projection on automatic history refresh without changing live filters."
     },
     {
       "path": "frontend/src/views/user/__tests__/ChannelStatusV2View.cards.spec.ts",
@@ -8361,10 +8366,11 @@
         "user_usage_cache_display",
         "usage_live_lookup",
         "usage_lookup_integrity",
-        "usage_lookup_paging"
+        "usage_lookup_paging",
+        "usage_list_summary"
       ],
-      "sha256": "01feb939b765c4778abe891414d2d3247f71fd05f7ba7df2dfe29a9e8f29a987",
-      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states. Checks same-filter summary retention and replacement with a zero result. Tests the restored chart order, exposed filters, original columns with cache ratio, error permissions and independent filter resets. Verify filter placeholders, column visibility feedback, edge positioning and Escape focus restoration. Tests the following behavior. Displays signed personal balance changes and opens the associated order, invoice, activity date or origin page. Covers personal filter placement, mixed queries, reset, stale responses, validation, empty and failed searches, and scoped CSV output. Verifies personal live polling stays separate from errors, pending charges, pagination and export, and preserves earlier column settings. Reproduces an account switch during rate-limit backoff with fake time and covers personal export cancellation, revision drift and scoped warnings. Tests personal CSV page-size differences, missing final records, repeated pages, active sort and filter changes and refresh consistency."
+      "sha256": "faada4012172923b3585a830ac58bc25171f7602b2b11c48f0c535849bdc334f",
+      "reason": "Adds an optional fixed charge for requests the upstream rejects on content grounds, mainly Grok media: balance and key quota are reserved before the request, each request settles once and unresolved outcomes are held for reconciliation. This needs group policy fields, schema, gateway, billing and recovery hooks. Shows customers only a neutral description and the fixed amount of a content-rejection charge in pricing, usage and billing views, while administrators keep the internal evidence; ordinary usage snapshots stay compatible. Tests for this behaviour. Verifies the initial user request table includes the cache-hit ratio while retaining hidden account billing and upstream endpoint details. Checks the mounted summary receives distinct initial loading, unavailable and populated states. Checks same-filter summary retention and replacement with a zero result. Tests the restored chart order, exposed filters, original columns with cache ratio, error permissions and independent filter resets. Verify filter placeholders, column visibility feedback, edge positioning and Escape focus restoration. Tests the following behavior. Displays signed personal balance changes and opens the associated order, invoice, activity date or origin page. Covers personal filter placement, mixed queries, reset, stale responses, validation, empty and failed searches, and scoped CSV output. Verifies personal live polling stays separate from errors, pending charges, pagination and export, and preserves earlier column settings. Reproduces an account switch during rate-limit backoff with fake time and covers personal export cancellation, revision drift and scoped warnings. Tests personal CSV page-size differences, missing final records, repeated pages, active sort and filter changes and refresh consistency. Verify personal list opt-in and the complete CSV request contract. Cover automatic label refresh, incomplete exact results and cancellation across full export pages."
     },
     {
       "path": "frontend/tailwind.config.js",
@@ -11377,10 +11383,11 @@
         "usage_request_filter",
         "usage_live_lookup",
         "usage_lookup_integrity",
-        "usage_lookup_paging"
+        "usage_lookup_paging",
+        "usage_list_summary"
       ],
-      "sha256": "0d1d0e251009a7bb6167325027737744ffd37d7987001c9d45fadec7f136fcaf",
-      "reason": "Tests the initial delay, leaving or refreshing during the delay, switching granularity and replacing populated charts with fresh or empty results. Test isolated refresh recovery, previous statistics and stale error-log responses. Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Shows minimum totals in the local pagination component, including translated labels, while keeping scoped request lookup and cancellation. Checks multi-page spreadsheet export when exact lookup totals advance one page at a time. Tests invalid route handling, stable multi-page export sorting and omission of unsafe identifiers. Tests revocation during workbook reads and saving, changing match revisions, premature pagination and confirmed lower-bound traversal. Exercises workbook export from the last screen page and after paging back, including short, missing and inconsistent pages."
+      "sha256": "18f151398a75bc13cd06f2e18f16bcf6d6b20a520f5a5fb75541d51c5684dbd3",
+      "reason": "Tests the initial delay, leaving or refreshing during the delay, switching granularity and replacing populated charts with fresh or empty results. Test isolated refresh recovery, previous statistics and stale error-log responses. Tests the following behavior. Synchronizes administrator usage filters with user navigation and links eligible request IDs to diagnostics while keeping copy actions. Shows minimum totals in the local pagination component, including translated labels, while keeping scoped request lookup and cancellation. Checks multi-page spreadsheet export when exact lookup totals advance one page at a time. Tests invalid route handling, stable multi-page export sorting and omission of unsafe identifiers. Tests revocation during workbook reads and saving, changing match revisions, premature pagination and confirmed lower-bound traversal. Exercises workbook export from the last screen page and after paging back, including short, missing and inconsistent pages. Verify administrator table opt-in and the separate complete export path. Check compact refresh revisions and full linked details."
     },
     {
       "path": "frontend/src/views/admin/ops/components/OpsDashboardHeader.vue",
@@ -18875,10 +18882,11 @@
         "admin_usage_diagnostic_lookup",
         "upstream_0232_usage",
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_list_summary"
       ],
-      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections. Expose scoped lookup completeness and match revision to administrative clients.",
-      "sha256": "9829b0851e945f5006ad2fab0cf7830d7e420cf570dd594c3b0440b6f1dd3b76"
+      "reason": "Validates historical request selectors, resolves permitted aliases before the existing list query and preserves lookahead pagination, prefix limits and primary-key intersections. Expose scoped lookup completeness and match revision to administrative clients. Enable the administrator summary only on explicit usage list requests after resolving lookup scope.",
+      "sha256": "474491e77f6c152ddaf3e08539ce4ede8fce936f2aeae972a6e4abd7aabfbc28"
     },
     {
       "path": "backend/internal/handler/admin/usage_handler_lookup_postgres_test.go",
@@ -18905,10 +18913,11 @@
       "features": [
         "admin_usage_diagnostic_lookup",
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_list_summary"
       ],
-      "reason": "Keeps verified alias row IDs and source labels internal to the existing admin and personal list filters. Provide request-local match metadata without exposing the resolver inputs.",
-      "sha256": "ef6d601720d9b818503cb220350cb90569a90c5914eaf099e107414a7a112bcf"
+      "reason": "Keeps verified alias row IDs and source labels internal to the existing admin and personal list filters. Provide request-local match metadata without exposing the resolver inputs. Carry an optional page projection separately from the serialized filter and exact lookup revision.",
+      "sha256": "59a61859451003b15190e5e867816a5e4fffeafe5d3cb71fc74e4bc75154faa0"
     },
     {
       "path": "backend/internal/repository/usage_log_repo_lookup_test.go",
@@ -18953,10 +18962,11 @@
       "features": [
         "admin_usage_diagnostic_lookup",
         "usage_live_lookup",
-        "usage_lookup_integrity"
+        "usage_lookup_integrity",
+        "usage_list_summary"
       ],
-      "reason": "Restricts precise administrative lookup requests to identifiers and paging or sorting parameters. Adds a cancellable read for admin in-flight usage with the supported account and group filters. Returns the administrative usage page type with optional exact match coverage and revision metadata.",
-      "sha256": "cda941a35cddd5c1cb0ffe7e1b91854acc2178daf9abbdc1dad639bbc8f8f279"
+      "reason": "Restricts precise administrative lookup requests to identifiers and paging or sorting parameters. Adds a cancellable read for admin in-flight usage with the supported account and group filters. Returns the administrative usage page type with optional exact match coverage and revision metadata. Opt into compact list responses per call and carry the view through the exact lookup serializer without changing default or export requests.",
+      "sha256": "dc9c9e83fafb19ea956bd21919111d1fbc9c8058ded197ebf958ff775ed75a7c"
     },
     {
       "path": "frontend/src/components/admin/usage/UsageGroupBadge.vue",
@@ -19938,10 +19948,11 @@
       "path": "backend/internal/handler/usage_handler.go",
       "features": [
         "usage_request_filter",
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_list_summary"
       ],
-      "sha256": "08979efc31c36fc9a8956cdae2920e02f39fbaa759d2e543aa57b4b8b99910f6",
-      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows. Preserve direct personal usage matches when diagnostic enrichment fails."
+      "sha256": "6a9d0feda5faad64de2d20fd2f64858e06cd2b8de608c4295212a2cd9460218d",
+      "reason": "Uses the authenticated subject and the existing user projection for exact and prefix usage list filters, rejecting malformed or privileged selectors. Resolves owner-scoped aliases within the existing personal query deadline and attaches evidence only to filtered usage rows. Preserve direct personal usage matches when diagnostic enrichment fails. Use the existing owner-only key check for compact list filters and request localized labels after validating personal lookup scope."
     },
     {
       "path": "backend/internal/pkg/usagestats/sources_request_filter.go",
@@ -22529,10 +22540,11 @@
     {
       "path": "backend/internal/handler/admin/scoped_admin_usage_response.go",
       "features": [
-        "usage_request_aliases"
+        "usage_request_aliases",
+        "usage_list_summary"
       ],
-      "sha256": "b00ac33c23f3745ee6257f95b43588ddc3d1f001b4ce45dbaef29c623517b23e",
-      "reason": "Keeps lookup results on the restricted usage allowlist and suppresses upstream IDs and alias explanations for limited administrators. Applies the filtered projection to full administrator results."
+      "sha256": "5c96f22dbff2879ffc70a67f34d872cc31a3cee900f9d8c72f9d58518e617c6a",
+      "reason": "Keeps lookup results on the restricted usage allowlist and suppresses upstream IDs and alias explanations for limited administrators. Applies the filtered projection to full administrator results. Project compact labels after normal administrator mapping and keep the restricted response allowlist unchanged."
     },
     {
       "path": "backend/internal/handler/dto/sources_usage_request_match.go",
@@ -22711,6 +22723,62 @@
       ],
       "reason": "Tracks exact lookup coverage and opaque revisions in memory. Rejects incomplete, inconsistent or prematurely terminated exports. Keeps exact totals and the strongest page lower bound for each ordered result set, and verifies contiguous export coverage before completion.",
       "sha256": "c83292964d82ce7f0ed5478096f238da74b8fae22f8f13ae963aeed8c4b251e5"
+    },
+    {
+      "path": "backend/internal/handler/dto/sources_usage_list_summary.go",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "57d02786fdd45e812629559f8f5121f2d621af5702950c96f1634aa157ab6a5f",
+      "reason": "Retain the authorized usage and price fields while restricting nested resources to display labels for each list audience."
+    },
+    {
+      "path": "backend/internal/handler/dto/sources_usage_list_summary_test.go",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "c075ab0caa1ba55d37cca4613b11a5005874d97ad5ded24fd741be45ce54dfec",
+      "reason": "Guard against accidentally including full nested resources in compact responses, including missing labels."
+    },
+    {
+      "path": "backend/internal/pkg/usagestats/sources_usage_list_summary.go",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "201a7926e70857a7b60532dbc8b5cbd45689ce0b3e00d0b46e825e5442a15f97",
+      "reason": "Define request-local lookup maps and the limited user and name fields needed for usage rows."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_list_summary.go",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "74fea3c274a23721a14975be99b1f741a7fba6c47d5167e2a61fc0bd400066c0",
+      "reason": "Read labels for distinct references from the authorized page in one bounded statement. Preserve historical user attribution and localize personal group names."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_list_summary_pg_test.go",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "7bc97e1c71269625c06bb7aacc0196ab664306717232accde1cc46b323ff89ec",
+      "reason": "Verify indexed label plans, column permissions, pagination and lookup parity, missing associations and deleted users against a migrated synthetic PostgreSQL database."
+    },
+    {
+      "path": "frontend/src/features/sources/usage/__tests__/summary.spec.ts",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "282f978978b149a29108e3fcda3cf25b104c6c3ee3af5886c1328f0bafcdea3c",
+      "reason": "Check the actual list URL parameters for personal, administrative and exact queries and verify filter reuse does not affect exports."
+    },
+    {
+      "path": "frontend/src/features/sources/usage/summary.ts",
+      "features": [
+        "usage_list_summary"
+      ],
+      "sha256": "7b01d6ce00394316e449490eb0794fe89da3408fd0dece5442cde4753073d9cf",
+      "reason": "Describe compact association fields while preserving the existing usage and price field types."
     }
   ],
   "scope": [

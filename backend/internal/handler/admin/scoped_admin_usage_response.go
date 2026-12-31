@@ -108,5 +108,5 @@ func adminUsageLogResponses(c *gin.Context, records []service.UsageLog, filters 
 		}
 		out = append(out, *item)
 	}
-	return out
+	return dto.AdminUsageList(out, filters.ListSummary)
 }
