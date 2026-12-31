@@ -286,9 +286,12 @@ type UsageLogFilters struct {
 	UpstreamModelMismatch *bool
 	StartTime             *time.Time
 	EndTime               *time.Time
-	// These list-only filters match stored billing IDs, never diagnostic data.
+	// Only an exact list lookup can supply verified aliases. They are never
+	// parsed from the URL, used for statistics or passed to billing.
 	PersonalRequestID string
 	RequestPrefix     string
+	RequestAliases    RequestAliases     `json:"-"`
+	RequestMatch      *RequestMatchState `json:"-"`
 	// UsageLogID and RequestLookup apply only to the administrator usage list.
 	UsageLogID    int64
 	RequestLookup string
