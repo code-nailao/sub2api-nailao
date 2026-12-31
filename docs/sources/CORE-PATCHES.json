@@ -3505,6 +3505,22 @@
       "reason": "Makes the V1 channel-monitor yellow threshold and total timeout configurable and hot-reloadable through existing settings (defaults 20 and 60 seconds), with validation, an immutable per-probe snapshot and preservation of values that older clients omit. Parses a monitor probe as SSE when its overriding request body sets stream to true, checking for a terminal success event, in-stream errors, truncation and size limits for OpenAI-compatible Chat and Responses. Merges the reviewed upstream v0.2.28 increment while preserving the registered fork behavior."
     },
     {
+      "path": "backend/internal/service/channel_monitor_checker_body_test.go",
+      "features": [
+        "channel_monitor_test_capture"
+      ],
+      "sha256": "3955a4eddcedfb396d771fb34680fa528a42cbee817eca329824108f64b12dd5",
+      "reason": "Synchronizes captured probe request snapshots and chooses each fixture response from its own request, allowing primary and extra probes to run concurrently."
+    },
+    {
+      "path": "backend/internal/service/channel_monitor_ollama_cloud_test.go",
+      "features": [
+        "channel_monitor_test_capture"
+      ],
+      "sha256": "54f57ba9803433ee228d308c8805f94cbc7a08a1f35ca1eaade9d00e9961222b",
+      "reason": "Reads the captured probe path, headers and body together through the synchronized snapshot."
+    },
+    {
       "path": "backend/internal/service/channel_monitor_const.go",
       "features": [
         "monitor_timing"
