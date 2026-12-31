@@ -3643,7 +3643,6 @@ class Deployer:
                             continue
                         if retirement_module().exposed(self, target.view()):
                             retirement_module().defer(self, target.view(), "failed release may have received traffic")
-                            self.log(f"   {name} is retained pending explicit serving retirement")
                             continue
                         result = self.ops.run(["docker", "rm", "-f", name], mutate=True, check=False,
                                               timeout=self.recovery_timeout(deadline, 600))
