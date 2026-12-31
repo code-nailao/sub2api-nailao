@@ -123,6 +123,15 @@ func TestModelHubCatalogPostgres(t *testing.T) {
 	require.Nil(t, projected.DiscoveredParams)
 	require.Equal(t, 64, projected.Params.MaxInput)
 	require.Equal(t, map[string]string{"prompt": ""}, projected.Pricing)
+	require.Empty(t, projected.ReferencePrices)
+	quoted, err := m.VisibleForPlaza(ctx, group.ID, 0.5)
+	require.NoError(t, err)
+	require.Len(t, quoted.Models, 1)
+	require.Equal(t, map[string]string{"prompt": ""}, quoted.Models[0].Pricing)
+	require.Equal(t, []hub.ReferencePrice{{
+		Unit: "million_tokens", Variant: "input", USD: "1000000", Credit: "500000",
+	}}, quoted.Models[0].ReferencePrices)
+	require.Empty(t, visible(1).Models[0].ReferencePrices)
 	_, err = m.SaveHubCatalog(ctx, group.ID, snapshot.Revision, true, edits)
 	require.ErrorIs(t, err, errHubCatalogChanged)
 	visible(1)

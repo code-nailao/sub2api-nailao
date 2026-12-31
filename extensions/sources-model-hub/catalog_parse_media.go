@@ -1,6 +1,9 @@
 package hub
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The general catalog has price metadata but lacks typed media constraints.
 // Only a matching detail record on the corresponding endpoint is actionable.
@@ -75,8 +78,20 @@ func catalogFormats(kind string, values []string) []string {
 	return result
 }
 
+func positiveVideoRate(raw any) bool {
+	v, _ := raw.(string)
+	return catalogNumber.MatchString(v) && strings.Trim(v, "0.") != ""
+}
+
+func videoReferenceProfile(p Params) bool {
+	return slices.Contains(p.Inputs, Text) && slices.Contains(p.Inputs, Image) &&
+		slices.Contains(p.Inputs, Video) && slices.Contains(p.Inputs, "audio") &&
+		slices.Contains(p.Frames, "first_frame") && slices.Contains(p.Frames, "last_frame")
+}
+
 func (d catalogDetail) parameters(kind string) (Params, bool) {
 	var p Params
+	var framePair bool
 	output := d.Outputs[0].Parameters
 	for _, input := range d.Inputs {
 		switch input.Type {
@@ -84,8 +99,9 @@ func (d catalogDetail) parameters(kind string) (Params, bool) {
 			p.MaxInput = min(max(input.MaxCharacters, 0), 32000)
 		case Image:
 			// A frame slot alone doesn't authorize arbitrary reference images.
-			if kind == Video && len(input.Supported.Role.Values) > 0 &&
-				!slices.Contains(input.Supported.Role.Values, "reference") {
+			if roles := input.Supported.Role.Values; kind == Video && len(roles) > 0 &&
+				!slices.Contains(roles, "reference") {
+				framePair = len(roles) == 2 && slices.Contains(roles, "first_frame") && slices.Contains(roles, "last_frame")
 				continue
 			}
 			if kind == Image {
@@ -117,16 +133,32 @@ func (d catalogDetail) parameters(kind string) (Params, bool) {
 		if len(d.Tasks) > 0 && !slices.Contains(d.Tasks, "generate") {
 			return p, false
 		}
+		p.Frames = catalogSubset(d.Frames, "first_frame", "last_frame")
+		// Here the role enum describes frame placement. The multimodal
+		// token tariff also accepts independent reference assets.
+		profile := p
+		if framePair {
+			profile.Inputs = append(slices.Clone(p.Inputs), Image)
+		}
+		references := videoReferenceProfile(profile) && positiveVideoRate(d.SKUs["video_tokens"]) &&
+			positiveVideoRate(d.SKUs["video_tokens_with_video_input"])
+		if references {
+			p.Inputs = profile.Inputs
+		}
+		auto := references && slices.Contains(d.Durations, -1)
 		for _, seconds := range d.Durations {
-			// Variable durations do not provide a fixed reservation bound.
 			if seconds > 0 && seconds <= 120 {
 				p.Durations = append(p.Durations, seconds)
+			} else if seconds != -1 {
+				auto = false // The fixed choices do not bound automatic duration.
 			}
 		}
 		if len(p.Durations) == 0 {
 			return p, false
 		}
-		p.Frames = catalogSubset(d.Frames, "first_frame", "last_frame")
+		if auto {
+			p.Durations = append(p.Durations, -1) // Never make it the implicit default.
+		}
 		p.RequiredInputs = catalogSubset(d.Required, Text, Image, Video, "audio")
 		if len(p.RequiredInputs) != len(d.Required) {
 			return p, false

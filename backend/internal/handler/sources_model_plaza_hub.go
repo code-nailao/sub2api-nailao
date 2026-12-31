@@ -17,23 +17,28 @@ type modelPlazaHub struct {
 }
 
 type modelPlazaHubModel struct {
-	ID                 string   `json:"id"`
-	Name               string   `json:"name,omitempty"`
-	Capability         string   `json:"capability"`
-	Enabled            bool     `json:"enabled"`
-	Verified           bool     `json:"verified"`
-	Available          bool     `json:"available"`
-	MaxCost            string   `json:"max_cost"`
-	EstimatedMaxCredit float64  `json:"estimated_max_credit"`
-	Units              []string `json:"units,omitempty"`
+	ReferencePrices    []hub.ReferencePrice `json:"reference_prices,omitempty"`
+	ID                 string               `json:"id"`
+	Name               string               `json:"name,omitempty"`
+	Capability         string               `json:"capability"`
+	Enabled            bool                 `json:"enabled"`
+	Verified           bool                 `json:"verified"`
+	Available          bool                 `json:"available"`
+	MaxCost            string               `json:"max_cost"`
+	EstimatedMaxCredit float64              `json:"estimated_max_credit"`
+	Units              []string             `json:"units,omitempty"`
 }
 
 // Only the already authorized groups reach this lookup. A bound group never
 // falls back to channel models or tools, even if every model was withdrawn.
-func projectModelPlazaHubs(ctx context.Context, groups []modelPlazaGroup, visible func(context.Context, int64) (*hub.Public, error), ratesUnavailable bool) ([]modelPlazaGroup, error) {
+func projectModelPlazaHubs(ctx context.Context, groups []modelPlazaGroup, visible func(context.Context, int64, float64) (*hub.Public, error), ratesUnavailable bool) ([]modelPlazaGroup, error) {
 	out := make([]modelPlazaGroup, 0, len(groups))
 	for _, group := range groups {
-		catalog, err := visible(ctx, group.ID)
+		rate := group.RateMultiplier
+		if group.UserRateMultiplier != nil {
+			rate = *group.UserRateMultiplier
+		}
+		catalog, err := visible(ctx, group.ID, rate)
 		if err != nil {
 			return nil, err
 		}
@@ -45,10 +50,6 @@ func projectModelPlazaHubs(ctx context.Context, groups []modelPlazaGroup, visibl
 		// reservation ceiling must agree with the authenticated rate.
 		if ratesUnavailable {
 			continue
-		}
-		rate := group.RateMultiplier
-		if group.UserRateMultiplier != nil {
-			rate = *group.UserRateMultiplier
 		}
 		list := modelPlazaHub{Icon: catalog.Icon}
 		for _, model := range catalog.Models {
@@ -68,6 +69,7 @@ func projectModelPlazaHubs(ctx context.Context, groups []modelPlazaGroup, visibl
 				ID: model.ID, Name: model.Name, Capability: model.Capability,
 				Enabled: true, Available: true, Verified: true, MaxCost: model.MaxCost,
 				EstimatedMaxCredit: estimate, Units: modelPlazaHubUnits(model),
+				ReferencePrices: model.ReferencePrices,
 			})
 		}
 		if len(list.Models) == 0 {
@@ -86,6 +88,13 @@ func projectModelPlazaHubs(ctx context.Context, groups []modelPlazaGroup, visibl
 // Pricing describes metering dimensions only. Never publish raw prices,
 // unknown field names or a guessed unit based on the model's capability.
 func modelPlazaHubUnits(model hub.Model) []string {
+	if model.Capability == hub.Speech || model.Capability == hub.Transcription {
+		for _, row := range model.ReferencePrices {
+			if row.Unit == "million_characters" || row.Unit == "second" {
+				return []string{"audio"}
+			}
+		}
+	}
 	var units []string
 	for key := range model.Pricing {
 		var unit string

@@ -44,11 +44,14 @@
               <div class="flex max-h-32 flex-wrap gap-x-3 gap-y-2 overflow-y-auto">
                 <label v-for="option in field.options" :key="option" class="flex min-w-0 items-center gap-1">
                   <input type="checkbox" :checked="values(field.key).includes(option)"
-                    :disabled="field.key === 'inputs' && option === 'text' && values('inputs').includes('text')"
+                    :disabled="optionLocked(field.key, option)"
                     @change="toggleOption(field.key, option, field.options)" />
-                  {{ option }}
+                  {{ field.key === 'durations' && option === -1 ? automaticDuration.label : option }}
                 </label>
               </div>
+              <p v-if="field.key === 'durations' && field.options.includes(-1)" class="mt-1 text-muted">
+                {{ automaticDuration.hint }}
+              </p>
             </fieldset>
             <label v-else-if="field.kind === 'number'" class="block">
               {{ label(field.key) }} ({{ field.min }}–{{ field.max }})
@@ -85,7 +88,10 @@ import { paramFields, validCeiling, validField, validParams } from './settings'
 
 defineProps<{ busy: boolean }>()
 const model = defineModel<HubModel>({ required: true })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const automaticDuration = computed(() => locale.value === 'zh'
+  ? { label: '自动时长', hint: '开启自动时长时，请至少保留一个固定时长。未指定时长时，默认使用勾选的第一个固定时长。' }
+  : { label: 'Automatic duration', hint: 'Keep at least one fixed duration when allowing automatic duration. The first selected fixed duration is the default.' })
 const raw = reactive<Record<string, string>>({})
 const prices = computed(() => Object.entries(model.value.pricing ?? {}).filter(([key]) => !key.startsWith('_')))
 const costError = computed(() => !!model.value.max_cost && !validCeiling(model.value.max_cost))
@@ -110,6 +116,14 @@ function update(key: string, value: unknown) {
   if (value == null) delete params[key]
   else params[key] = value
   model.value = { ...model.value, verified: false, params }
+}
+
+function optionLocked(key: string, option: string | number) {
+  if (key === 'inputs') return option === 'text' && values(key).includes('text')
+  if (key !== 'durations') return false
+  const selected = model.value.params?.durations ?? []
+  if (option === -1) return !selected.length
+  return selected.length === 2 && selected.includes(-1) && selected.includes(Number(option))
 }
 
 function toggleOption(key: string, option: string | number, options: (string | number)[]) {

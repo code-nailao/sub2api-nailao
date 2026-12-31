@@ -18,6 +18,17 @@ const video: HubModel = {
   discovered_params: { durations: [3, 6], max_images: 3, generate_audio: true },
   pricing: { _digest: 'not-a-price', per_second: 'synthetic' }
 }
+const extended: HubModel = {
+  ...video, enabled: true, verified: true, max_cost: ceiling,
+  discovered_params: {
+    durations: [3, 6, -1], inputs: ['text', 'image', 'audio', 'video'], frames: ['first_frame', 'last_frame']
+  },
+  params: {
+    durations: [3, -1], inputs: ['text', 'image'], frames: ['first_frame'],
+    max_images: 30, max_videos: 10, max_audios: 10
+  },
+  pricing: { video_tokens: '1', video_tokens_with_video_input: '1' }
+}
 const text: HubModel = {
   capability: 'text', id: 'fixture', name: 'Writer', available: true,
   enabled: false, verified: false, max_cost: '', params: {}
@@ -135,6 +146,55 @@ describe('model hub group administration', () => {
     expect(group.models[0].enabled).toBe(false)
   })
 
+  it.each([['zh', '自动时长'], ['en', 'Automatic duration']] as const)(
+    'keeps a fixed default and requires a new review after choosing automatic duration (%s)',
+    async (locale, label) => {
+      const offer = {
+        ...video, enabled: true, verified: true, max_cost: ceiling,
+        discovered_params: { ...video.discovered_params, durations: [3, 6, -1] }
+      }
+      const panel = await open([{ ...group, models: [offer, text] }], locale)
+      const option = (name: string) => panel.get('details').findAll('label')
+        .find(el => el.text() === name)!.get<HTMLInputElement>('input')
+      expect(option(label).element.checked).toBe(false)
+      await option('3').setValue(false)
+      await option('6').setValue(false)
+      expect(option(label).element.disabled).toBe(true)
+      await option('6').setValue(true)
+      await panel.get(verify).setValue(true)
+      await option(label).setValue(true)
+      expect(option('6').element.disabled).toBe(true)
+      expect(panel.get<HTMLInputElement>(verify).element.checked).toBe(false)
+      expect(panel.get(save).attributes('disabled')).toBeDefined()
+      await panel.get(verify).setValue(true)
+      await panel.get('input[type=search]').setValue('Writer')
+      const selected = { ...offer, params: { ...offer.params, durations: [6, -1] } }
+      api.put.mockResolvedValueOnce({ data: { ...group, revision: 3, models: [selected, text] } })
+      await panel.get(save).trigger('click')
+      await flushPromises()
+      expect(api.put).toHaveBeenCalledWith(endpoint + '/7', expect.objectContaining({
+        models: [expect.objectContaining({ params: selected.params, verified: true }), expect.objectContaining({ enabled: false })]
+      }))
+    }
+  )
+
+  it('preserves an approved extended reference model during an unrelated full-catalog save', async () => {
+    const catalog = { ...group, models: [extended, text] }
+    const panel = await open([catalog])
+    expect(panel.get('[name=max_images]').attributes('max')).toBe('30')
+    expect(panel.get('[name=max_videos]').attributes('max')).toBe('10')
+    expect(panel.get('[name=max_audios]').attributes('max')).toBe('10')
+    await panel.get('input[type=search]').setValue('Writer')
+    await panel.get('[role=switch]').trigger('click')
+    api.put.mockResolvedValueOnce({ data: { ...catalog, revision: 3, paused: false } })
+    await panel.get(save).trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(endpoint + '/7', expect.objectContaining({
+      paused: false,
+      models: [expect.objectContaining({ params: extended.params, verified: true }), expect.objectContaining({ id: text.id })]
+    }))
+  })
+
   it('blocks save when a filtered-out selection is invalid and locates that item', async () => {
     const panel = await open()
     await panel.get(first).setValue(true)
@@ -198,6 +258,46 @@ describe('model hub group administration', () => {
 })
 
 describe('model hub parameter review', () => {
+  it('accepts automatic duration only as an advertised, non-default option', () => {
+    const check = (durations: number[], source?: number[]) => validParams({
+      ...video, params: { durations }, discovered_params: source && { durations: source }
+    })
+    const options = [3, 6, -1]
+    for (const durations of [[3, -1], [6, -1, 3], [3, 6]]) expect(check(durations, options)).toBe(true)
+    for (const durations of [[-1], [-1, 3], [3, -1, -1], [0, -1], [3, -2]]) expect(check(durations, options)).toBe(false)
+    expect(check([3, -1], [3, 6])).toBe(false)
+    expect(check([3, -1])).toBe(false)
+    expect(check([3, 120])).toBe(true)
+    expect(check([121])).toBe(false)
+    const all = [...Array.from({ length: 120 }, (_, i) => i + 1), -1]
+    expect(check(all, all)).toBe(true)
+  })
+
+  it('keeps ordinary reference limits unless discovery and both rates support the expanded limits', () => {
+    const source = extended.discovered_params
+    const limits = (model: HubModel) => paramFields(model)
+      .filter(field => ['max_images', 'max_videos', 'max_audios'].includes(field.key)).map(field => field.max)
+    expect(limits(extended)).toEqual([30, 10, 10])
+    expect(limits({ ...extended, discovered_params: { ...source, max_images: 6 } })).toEqual([6, 10, 10])
+    expect(limits({ ...extended, capability: 'image' })).toEqual([8])
+    for (const change of [
+      { discovered_params: undefined },
+      { discovered_params: { ...source, frames: ['first_frame'] } },
+      { discovered_params: { ...source, inputs: ['text', 'image', 'video'] } },
+      { pricing: { video_tokens: '1' } },
+      { pricing: { ...extended.pricing, video_tokens: '0.0' } },
+      { pricing: { ...extended.pricing, video_tokens_with_video_input: 'invalid' } }
+    ]) {
+      const model = { ...extended, ...change }
+      expect(limits(model)).toEqual([8, 4, 4])
+      expect(validParams(model)).toBe(false)
+    }
+    expect(validParams(extended)).toBe(true)
+    for (const params of [{ max_images: 31 }, { max_videos: 11 }, { max_audios: 11 }]) {
+      expect(validParams({ ...extended, params })).toBe(false)
+    }
+  })
+
   it('limits decimal precision without rounding or scientific notation', () => {
     expect(validCeiling(ceiling)).toBe(true)
     for (const invalid of ['0', '1e3', '1000000.000000000001', '.1', '1.', '+1', '1'.repeat(25)]) {

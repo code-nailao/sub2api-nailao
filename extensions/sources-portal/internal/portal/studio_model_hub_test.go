@@ -30,7 +30,7 @@ func newCanvasHubFixture(t *testing.T) *canvasHubFixture {
 		return &group.ModelHub.Models[len(group.ModelHub.Models)-1]
 	}
 	add("still", "image", canvasHubOptions{Sizes: []string{"square"}, MaxImages: 1, Inputs: []string{"image"}})
-	add("clip", "video", canvasHubOptions{Durations: []int{4, 6}, Frames: []string{"first_frame"}, RequiredInputs: []string{"image"}})
+	add("clip", "video", canvasHubOptions{Durations: []int{4, 6}, Frames: []string{"first_frame"}, RequiredInputs: []string{"image"}}).AllowAdaptiveAspect = true
 	add("read", "speech", canvasHubOptions{Voices: []string{"demo: a"}, Formats: []string{"wav"}, MinSpeed: 0.5, MaxSpeed: 2, MaxInput: 32})
 	add("writer", "text", canvasHubOptions{})
 	add("listen", "transcription", canvasHubOptions{})
@@ -166,7 +166,7 @@ func TestCanvasHubAuthorizesOneKeyAcrossMediaAndRestoresOnlyThatKey(t *testing.T
 		}
 		switch tc.kind {
 		case "video":
-			if c.Task.StatusPathTemplate != "/v1/videos/{id}" || !slices.Equal(p.Durations, []int{4, 6}) || !slices.Equal(p.RequiredInputs, []string{"image"}) || !slices.Contains(c.InputModes, "image") {
+			if !p.AllowAdaptiveAspect || c.Task.StatusPathTemplate != "/v1/videos/{id}" || !slices.Equal(p.Durations, []int{4, 6}) || !slices.Equal(p.RequiredInputs, []string{"image"}) || !slices.Contains(c.InputModes, "image") {
 				t.Fatal("missing video constraints")
 			}
 		case "image":

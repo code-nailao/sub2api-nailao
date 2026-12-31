@@ -29,6 +29,18 @@ interface Field {
   max?: number
 }
 
+// Only the original discovery snapshot can authorize higher reference counts.
+function supportsExtendedReferences(model: HubModel) {
+  const source = model.discovered_params
+  return model.capability === 'video' &&
+    ['text', 'image', 'video', 'audio'].every(kind => source?.inputs?.includes(kind)) &&
+    ['first_frame', 'last_frame'].every(frame => source?.frames?.includes(frame)) &&
+    ['video_tokens', 'video_tokens_with_video_input'].every(key => {
+      const value = model.pricing?.[key]
+      return typeof value === 'string' && /^\d{1,16}(?:\.\d{1,32})?$/.test(value) && /[1-9]/.test(value)
+    })
+}
+
 export function paramFields(model: HubModel): Field[] {
   const known = model.discovered_params ?? {}
   const options: Record<string, string[]> = {
@@ -37,8 +49,9 @@ export function paramFields(model: HubModel): Field[] {
     formats: formats[model.capability],
     qualities: model.capability === 'video' ? ['low', 'high'] : ['auto', 'low', 'medium', 'high', 'xhigh', 'max']
   }
+  const extended = supportsExtendedReferences(model)
   const numeric: Record<string, number> = {
-    max_images: 8, max_videos: 4, max_audios: 4, max_tokens: 131072,
+    max_images: extended ? 30 : 8, max_videos: extended ? 10 : 4, max_audios: extended ? 10 : 4, max_tokens: 131072,
     max_input: model.capability === 'transcription' ? 25 * 1024 * 1024
       : ['speech', 'image', 'video'].includes(model.capability) ? 32000 : 1000000
   }
@@ -71,11 +84,15 @@ export function validField(model: HubModel, field: Field) {
       value >= field.min! && value <= field.max!
   }
   const allowed = new Set(field.options)
-  const limits: Record<string, number> = { durations: 120, sizes: 128, voices: 2048 }
+  const limits: Record<string, number> = { durations: 121, sizes: 128, voices: 2048 }
   return Array.isArray(value) && value.length > 0 && value.length <= (limits[field.key] ?? 64) &&
-    new Set(value).size === value.length && value.every(v => {
+    new Set(value).size === value.length && value.every((v, index) => {
       if (allowed.size && !allowed.has(v)) return false
-      if (field.key === 'durations') return Number.isInteger(v) && v > 0 && v <= 120
+      if (field.key === 'durations') {
+        // The first entry is used when a request omits duration. It must be fixed.
+        if (v === -1) return index > 0 && allowed.has(-1)
+        return Number.isInteger(v) && v > 0 && v <= 120
+      }
       if (typeof v !== 'string') return false
       if (field.key === 'sizes') {
         return /^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(v) && v.split('x').every(d => Number(d) <= 8192)
