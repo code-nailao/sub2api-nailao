@@ -92,7 +92,14 @@
       @cancel="confirmation = null"
     />
 
+    <ModelHubGuide
+      v-if="guideGroup?.model_hub"
+      :group="guideGroup"
+      :base-url="publicSettings?.api_base_url || ''"
+      @close="guideKey = null"
+    />
     <UseKeyModal
+      v-else
       :show="!!guideKey"
       :api-key="guideKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
@@ -106,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -115,6 +122,8 @@ import Pagination from '@/components/common/Pagination.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
 import CcSwitchImport from '@/features/sources/keys/CcSwitchImport.vue'
+import ModelHubGuide from '@/features/sources/keys/guide/ModelHubGuide.vue'
+import { keyGroup } from '@/features/sources/keys/keyGroups'
 import KeyEditorDialog from '@/features/sources/keys/KeyEditorDialog.vue'
 import KeyFilters from '@/features/sources/keys/KeyFilters.vue'
 import KeyTable from '@/features/sources/keys/KeyTable.vue'
@@ -137,5 +146,6 @@ const {
 
 const showBulkEditModal = ref(false)
 const guideKey = ref<ApiKey | null>(null)
+const guideGroup = computed(() => guideKey.value && keyGroup(guideKey.value, groups.value))
 const ccsImport = useTemplateRef('ccsImport')
 </script>

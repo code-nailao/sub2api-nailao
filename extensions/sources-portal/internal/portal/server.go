@@ -33,6 +33,7 @@ type Server struct {
 	AuthClient        *http.Client
 	Content           *ContentStore
 	HomeFiles         fs.FS
+	modelHubIcon      []byte
 	Intelligence      *IntelligenceService
 }
 

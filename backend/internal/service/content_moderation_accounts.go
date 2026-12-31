@@ -142,7 +142,7 @@ func (s *ContentModerationService) ShouldDeferForAccountExclusion(ctx context.Co
 	if s == nil || s.settingRepo == nil || s.repo == nil {
 		return false
 	}
-	if input.AccountID > 0 {
+	if input.AccountID > 0 || IsMemoryOnlyModeration(ctx) {
 		return false
 	}
 	snapshot, err := s.loadRuntimeSnapshot(ctx)

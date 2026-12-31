@@ -178,6 +178,10 @@ func (s *StudioService) mediaEngineGroup(id int64) bool {
 	return false
 }
 
+func (key studioKey) modelHubGroup() bool {
+	return key.Group != nil && key.Group.ModelHub != nil
+}
+
 // studioOwnKey reads one key through Main with the caller's session, so Main
 // decides ownership; the result is checked again before it is used.
 func (s *Server) studioOwnKey(r *http.Request, id int64) (studioKey, error) {
@@ -186,7 +190,7 @@ func (s *Server) studioOwnKey(r *http.Request, id int64) (studioKey, error) {
 	if e := s.mainAPI(r, "GET", "/api/v1/keys/"+strconv.FormatInt(id, 10), nil, "", &key); e != nil {
 		return studioKey{}, e
 	}
-	if key.ID != id || key.UserID != user.ID || key.GroupID < 1 || key.Key == "" || key.Status != "active" || key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now()) || s.Studio.mediaEngineGroup(key.GroupID) {
+	if key.ID != id || key.UserID != user.ID || key.GroupID < 1 || key.Key == "" || key.Status != "active" || key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now()) || s.Studio.mediaEngineGroup(key.GroupID) || key.modelHubGroup() {
 		return studioKey{}, ErrCredential
 	}
 	return key, nil
@@ -235,13 +239,7 @@ type studioCustomKey struct {
 func (s *Server) studioCustomKeys(r *http.Request) ([]studioCustomKey, error) {
 	user := r.Context().Value(identityKey{}).(Identity)
 	var list struct {
-		Items []struct {
-			studioKey
-			Group *struct {
-				Name     string `json:"name"`
-				Platform string `json:"platform"`
-			} `json:"group"`
-		} `json:"items"`
+		Items []studioKey `json:"items"`
 	}
 	if e := s.mainAPI(r, "GET", "/api/v1/keys?page=1&page_size=100", nil, "", &list); e != nil {
 		return nil, e
@@ -264,6 +262,8 @@ func (s *Server) studioCustomKeys(r *http.Request) ([]studioCustomKey, error) {
 		switch {
 		case item.GroupID < 1:
 			key.Blocker = "no_group"
+		case item.modelHubGroup():
+			key.Blocker = "model_hub_group"
 		case s.Studio.mediaEngineGroup(item.GroupID):
 			key.Blocker = "media_engine_group"
 		}

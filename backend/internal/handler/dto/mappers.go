@@ -191,6 +191,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 
 func groupFromServiceBase(g *service.Group) Group {
 	return Group{
+		ModelHub:                        modelHubMarker(g.ID),
 		RequestSpeedSelectionEnabled:    g.RequestSpeedSelectionEnabled,
 		DefaultRequestSpeedTier:         g.DefaultRequestSpeedTier,
 		AvailableRequestSpeedTiers:      append([]string{}, g.AvailableRequestSpeedTiers...),

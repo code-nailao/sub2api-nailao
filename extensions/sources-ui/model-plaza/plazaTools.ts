@@ -41,7 +41,7 @@ export function plazaToolCurl(tool: PlazaTool): string {
 
 /** Keep tool quantities out of the token-model price and export pipeline. */
 export function buildPlazaToolRows(groups: ModelPlazaGroup[]): PlazaToolRow[] {
-  return groups.flatMap((group) => (group.tool_pricing ?? [])
+  return groups.flatMap((group) => (group.model_hub ? [] : group.tool_pricing ?? [])
     .filter((pricing) =>
       pricing.currency === 'CNY' &&
       Object.prototype.hasOwnProperty.call(toolUnits, pricing.tool) &&

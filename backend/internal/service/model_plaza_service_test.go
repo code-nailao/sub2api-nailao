@@ -669,3 +669,20 @@ func TestListGroups_TimePricingPassthrough(t *testing.T) {
 	// 展示单价为标准时段价
 	require.InDelta(t, 0.28e-6, *m.Pricing.InputPrice, 1e-15)
 }
+
+func TestListPlazaGroupCandidatesKeepChannelFreeGroups(t *testing.T) {
+	groups := []Group{{ID: 3, Platform: PlatformOpenAI}, {ID: 1, Platform: PlatformOpenAI, IsExclusive: true}, {ID: 2, Platform: PlatformOpenAI}}
+	channel := plazaPricedChannel(1, "channel", []int64{1}, PlatformOpenAI, "sample")
+	svc := newPlazaService([]Channel{channel}, groups, nil)
+	modelHub := &ModelHub{bindings: map[int64]HubBinding{3: {GroupID: 3}, 1: {GroupID: 1}}}
+	candidates, err := svc.ListGroupCandidates(t.Context(), modelHub)
+	require.NoError(t, err)
+	require.Len(t, candidates, 2, "a regular empty group still stays hidden")
+	require.Equal(t, []int64{3, 1}, []int64{candidates[0].ID, candidates[1].ID})
+	require.True(t, candidates[1].IsExclusive)
+	require.Empty(t, candidates[1].Models, "dedicated groups must not reuse a channel price")
+	ordinary, err := svc.ListGroups(t.Context())
+	require.NoError(t, err)
+	require.Len(t, ordinary, 1)
+	require.Equal(t, "sample", ordinary[0].Models[0].Name)
+}

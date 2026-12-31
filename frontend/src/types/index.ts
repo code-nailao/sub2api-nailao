@@ -2,6 +2,9 @@
  * Core Type Definitions for Sub2API Frontend
  */
 
+import type { ModelHubGroup } from '../../../extensions/sources-ui/model-plaza/hubTypes'
+export type { ModelHubGroup, ModelHubModel, ModelHubParams } from '../../../extensions/sources-ui/model-plaza/hubTypes'
+
 // ==================== Common Types ====================
 
 export interface SelectOption {
@@ -623,6 +626,8 @@ export interface DeepSeekToolsConfig {
 export type RequestSpeedTier = 'fast' | 'ultrafast'
 
 export interface Group {
+  /** Presence marks a bound group, including when its published catalog is empty. */
+  model_hub?: ModelHubGroup
   // Optional, viewer-specific hints on available groups. Not pricing inputs.
   recent_rate_change?: { previous_rate: number; current_rate: number; changed_at: string } | null
   is_new?: boolean

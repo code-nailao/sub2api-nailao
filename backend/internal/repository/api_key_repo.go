@@ -331,6 +331,11 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 			return service.ErrRequestSpeedConflict
 		}
 		changedGroup := fields.GroupID && !nullableGroupIDEqual(existing, key.GroupID)
+		if changedGroup || (fields.RouteGroupIDs && len(key.RouteGroupIDs) > 0) {
+			if err := guardHubKeyRebind(txCtx, client, ownerID, key.ID); err != nil {
+				return err
+			}
+		}
 		if changedGroup || fields.RequestSpeedTier {
 			if changedGroup && !fields.RequestSpeedTier {
 				key.RequestSpeedTier = nil

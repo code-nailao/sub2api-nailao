@@ -64,8 +64,9 @@ func (v canvasTextVisibility) filter(available []StudioGroup) []StudioGroup {
 // only describes models attached to those groups. Never infer a capability
 // from the group name, its marketing copy, or the user's other keys.
 type canvasPlazaGroup struct {
-	ID       int64  `json:"id"`
-	Platform string `json:"platform"`
+	ModelHub *struct{} `json:"model_hub,omitempty"`
+	ID       int64     `json:"id"`
+	Platform string    `json:"platform"`
 	Models   []struct {
 		Name     string `json:"name"`
 		Platform string `json:"platform"`
@@ -111,7 +112,7 @@ func (s *Server) canvasTextCatalog(r *http.Request, available []StudioGroup, opt
 	out := studioCatalog{Groups: []StudioGroup{}, ByID: map[int64]StudioCapability{}}
 	candidates := make(map[int64]string)
 	for _, g := range available {
-		if g.Status == "active" && g.ID > 0 && g.ID < studioReservedGroupID && !g.ClaudeCodeOnly &&
+		if g.ModelHub == nil && g.Status == "active" && g.ID > 0 && g.ID < studioReservedGroupID && !g.ClaudeCodeOnly &&
 			(g.Platform == "composite" || canvasResponsesPlatform(g.Platform)) && !s.Studio.mediaEngineGroup(g.ID) {
 			candidates[g.ID] = g.Platform
 		}
@@ -136,7 +137,7 @@ func (s *Server) canvasTextCatalog(r *http.Request, available []StudioGroup, opt
 		return out, ErrResponse
 	}
 	for _, group := range plaza.Groups {
-		if platform, ok := candidates[group.ID]; !ok || platform != group.Platform {
+		if platform, ok := candidates[group.ID]; !ok || group.ModelHub != nil || platform != group.Platform {
 			continue
 		}
 		if models := group.textModels(); len(models) > 0 {
