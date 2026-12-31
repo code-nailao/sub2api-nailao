@@ -194,6 +194,17 @@ func (h *OpenAIGatewayHandler) DeepSeekTool(c *gin.Context) {
 	if release != nil {
 		defer release()
 	}
+	if operation == service.DeepSeekToolFetch {
+		req.OnFetch404 = func(status int, targetFailed bool) {
+			category := "fetch_http_404"
+			if targetFailed {
+				// Keep target failures request-scoped even with upstream evidence.
+				service.MarkOpsRequestScopedError(c, "not_found_error")
+				category = "fetch_target_failed"
+			}
+			service.SetOpsUpstreamError(c, status, category, "")
+		}
+	}
 	meta := service.OpenAIRecordUsageInput{InboundEndpoint: c.Request.URL.Path, UserAgent: c.GetHeader("User-Agent"), IPAddress: ip.GetClientIP(c), APIKeyService: h.apiKeyService, PricingAt: started}
 	if err = h.gatewayService.ServeDeepSeekTool(c.Request.Context(), c.Writer, key, req, meta); err != nil {
 		status, _, message, _ := billingErrorDetails(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 )
 
 var _ service.DeepSeekUsageJournal = (*usageBillingRepository)(nil)
+var _ service.DeepSeekUsageRecoverySource = (*usageBillingRepository)(nil)
 
 func (r *usageBillingRepository) BeginDeepSeekUsage(ctx context.Context, requestID string, keyID, userID, accountID int64, deadline time.Time) error {
 	if !strings.HasPrefix(requestID, "deepseek-tools:") || keyID <= 0 || userID <= 0 || accountID <= 0 {
@@ -174,44 +176,79 @@ func (r *usageBillingRepository) SaveDeepSeekUsage(ctx context.Context, checkpoi
 // and the journal transition commit together. An ambiguous commit is safe to
 // retry; model/tool operations are never part of recovery.
 func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, requestID string, keyID int64) (*service.DeepSeekUsageSettlement, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	var state string
-	var deadline time.Time
+	var due, tracked, held bool
+	var revision int
 	var command, row []byte
 	var userID, accountID int64
-	err = tx.QueryRowContext(ctx, `SELECT state, deadline, command, usage_log, user_id, account_id
-		FROM deepseek_usage_journal WHERE request_id=$1 AND api_key_id=$2 FOR UPDATE`, requestID, keyID).
-		Scan(&state, &deadline, &command, &row, &userID, &accountID)
+	err = tx.QueryRowContext(ctx, `SELECT j.state, j.deadline <= NOW(), j.revision, j.command, j.usage_log, j.user_id, j.account_id,
+		r.event_id IS NOT NULL, COALESCE(r.revision=j.revision AND r.retry_at IS NULL AND NOT r.recheck_requested, FALSE)
+		FROM deepseek_usage_journal j LEFT JOIN sources_deepseek_usage_review r ON r.event_id=`+deepSeekReviewEvent+`
+		WHERE j.request_id=$1 AND j.api_key_id=$2 FOR UPDATE OF j`, requestID, keyID).
+		Scan(&state, &due, &revision, &command, &row, &userID, &accountID, &tracked, &held)
 	if err != nil {
 		return nil, err
 	}
-	if state == "pending" && time.Now().Before(deadline) {
+	if state == "pending" && !due {
 		return nil, nil
 	}
+	// An old listing cannot authorize a charge after a review hold. A
+	// transient scan delay never blocks a live caller's normal settlement.
+	if state != "settled" && held {
+		return nil, service.ErrUsageBillingRequestConflict
+	}
 	out := &service.DeepSeekUsageSettlement{Result: &service.UsageBillingApplyResult{}}
-	if len(command) > 0 {
+	alreadySettled := func() (*service.DeepSeekUsageSettlement, error) {
+		// Only a validated terminal record may retire stale scheduling state.
+		if tracked {
+			if err := finishDeepSeekReview(ctx, tx, requestID, keyID, revision, true); err != nil {
+				return nil, err
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	if command == nil || row == nil {
+		// A listing is only a hint. Recheck both SQL NULLs and the original
+		// revision under the same row lock used by SaveDeepSeekUsage.
+		if command != nil || row != nil || revision != 0 || !due {
+			return nil, deepSeekReviewError{"incomplete_checkpoint", service.ErrUsageBillingRequestConflict}
+		}
+		if state == "settled" {
+			return alreadySettled()
+		}
+		if state != "pending" {
+			return nil, deepSeekReviewError{"incomplete_checkpoint", service.ErrUsageBillingRequestConflict}
+		}
+	} else {
 		out.Command, out.Usage = &service.UsageBillingCommand{}, &service.UsageLog{}
 		stored := deepSeekJournalCommand{UsageBillingCommand: out.Command}
 		if err = json.Unmarshal(command, &stored); err != nil {
-			return nil, err
+			return nil, deepSeekReviewError{"invalid_checkpoint", err}
 		}
 		if err = json.Unmarshal(row, out.Usage); err != nil {
-			return nil, err
+			return nil, deepSeekReviewError{"invalid_checkpoint", err}
 		}
 		if out.Command.RequestID != requestID || out.Command.APIKeyID != keyID || out.Command.UserID != userID ||
 			out.Command.AccountID != accountID || !matchesDeepSeekUsage(out.Command, out.Usage) {
-			return nil, service.ErrUsageBillingRequestConflict
+			return nil, deepSeekReviewError{"identity_conflict", service.ErrUsageBillingRequestConflict}
 		}
 		if state == "settled" {
-			return out, nil
+			return alreadySettled()
 		}
 		out.Command.RestoreUsageEvidence(out.Usage)
 		applied, err := r.claimUsageBillingKey(ctx, tx, out.Command)
 		if err != nil {
+			if errors.Is(err, service.ErrUsageBillingRequestConflict) {
+				return nil, deepSeekReviewError{"dedup_conflict", err}
+			}
 			return nil, err
 		}
 		out.Result.Applied = applied
@@ -220,12 +257,18 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 				return nil, err
 			}
 			if err = stored.linkDispatch(ctx, tx, state, out.Usage); err != nil {
+				if errors.Is(err, service.ErrUsageBillingRequestConflict) {
+					return nil, deepSeekReviewError{"dispatch_conflict", err}
+				}
 				return nil, err
 			}
 		}
 		if err = execUsageLogInsertNoResult(ctx, tx, prepareUsageLogInsert(out.Usage)); err != nil {
 			return nil, err
 		}
+	}
+	if err = finishDeepSeekReview(ctx, tx, requestID, keyID, revision, false); err != nil {
+		return nil, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE deepseek_usage_journal SET state='settled', updated_at=NOW() WHERE request_id=$1 AND api_key_id=$2`, requestID, keyID); err != nil {
 		return nil, err
@@ -234,6 +277,58 @@ func (r *usageBillingRepository) SettleDeepSeekUsage(ctx context.Context, reques
 		return nil, err
 	}
 	return out, nil
+}
+
+// Ready rows are due on save. Intermediate checkpoints become due at the
+// request deadline, even if no final checkpoint was written. Damaged rows
+// must go through the normal evidence checks, never placeholder cleanup.
+func (r *usageBillingRepository) ListDeepSeekUsageRecoveryPage(ctx context.Context, q service.DeepSeekUsageRecoveryQuery) ([]service.DeepSeekUsageCursor, error) {
+	if q.Limit <= 0 || q.Limit > 512 {
+		return nil, service.ErrUsageBillingRequestConflict
+	}
+	query, args := deepSeekUsageRecoveryPageSQL(q)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []service.DeepSeekUsageCursor
+	for rows.Next() {
+		var item service.DeepSeekUsageCursor
+		if err = rows.Scan(&item.RequestID, &item.APIKeyID, &item.Revision, &item.DueAt, &item.Through); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func deepSeekUsageRecoveryPageSQL(q service.DeepSeekUsageRecoveryQuery) (string, []any) {
+	kind := "checkpoint"
+	if q.Placeholders {
+		kind = "placeholder"
+	}
+	// PostgreSQL LEAST ignores NULL, so the first page sets the cutoff and
+	// no continuation can include a deadline beyond the database clock.
+	query := `SELECT request_id, api_key_id, revision, due_at, LEAST($3::timestamptz, NOW())
+		FROM (
+			SELECT request_id, api_key_id, revision,
+				CASE WHEN state='ready' THEN updated_at ELSE deadline END AS due_at,
+				CASE WHEN state='pending' AND revision=0 AND command IS NULL AND usage_log IS NULL
+					THEN 'placeholder' ELSE 'checkpoint' END AS kind
+			FROM deepseek_usage_journal WHERE state <> 'settled'
+		) AS j
+		WHERE kind=$1 AND due_at <= LEAST($3::timestamptz, NOW())
+		AND NOT EXISTS (SELECT 1 FROM sources_deepseek_usage_review r
+			WHERE r.event_id=` + deepSeekReviewEvent + ` AND r.revision=j.revision
+			  AND NOT r.recheck_requested AND (r.retry_at IS NULL OR r.retry_at>NOW()))`
+	args := []any{kind, q.Limit, nil}
+	if after := q.After; after != nil {
+		query += ` AND (due_at, request_id, api_key_id) > ($4, $5, $6)`
+		args[2] = after.Through
+		args = append(args, after.DueAt, after.RequestID, after.APIKeyID)
+	}
+	return query + ` ORDER BY due_at, request_id, api_key_id LIMIT $2`, args
 }
 
 func (r *usageBillingRepository) ListPendingDeepSeekUsage(ctx context.Context, limit int) ([]service.DeepSeekUsageIdentity, error) {
