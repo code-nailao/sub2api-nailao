@@ -45,23 +45,32 @@ func forEachOpenAISSEDataPayload(body string, fn func([]byte)) {
 }
 
 func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
+	if fn != nil {
+		forEachOpenAISSEFrameWithBoundary(body, func(event, _ string, data []byte, _ bool) { fn(event, data) })
+	}
+}
+
+// Preserve the existing EOF and malformed-frame callbacks. Diagnostic
+// identities additionally require a valid event closed by a real blank line.
+func forEachOpenAISSEFrameWithBoundary(body string, fn func(string, string, []byte, bool)) {
 	if fn == nil || strings.TrimSpace(body) == "" {
 		return
 	}
 	var parser openAICompatSSEFrameParser
-	emit := func(frame openAICompatSSEFrame, ok bool) {
+	emit := func(frame openAICompatSSEFrame, ok, closed bool) {
 		if !ok {
 			return
 		}
+		valid := gjson.Valid(frame.Data)
 		emitData := func(value string) {
 			value = strings.TrimSpace(value)
 			if value == "" || value == "[DONE]" {
 				return
 			}
 			data := []byte(value)
-			fn(effectiveOpenAISSEEventType(data, frame.EventType), data)
+			fn(effectiveOpenAISSEEventType(data, frame.EventType), frame.EventType, data, closed && valid)
 		}
-		if gjson.Valid(frame.Data) {
+		if valid {
 			emitData(frame.Data)
 			return
 		}
@@ -69,10 +78,18 @@ func forEachOpenAISSEFrame(body string, fn func(string, []byte)) {
 			emitData(value)
 		}
 	}
-	for _, line := range strings.Split(body, "\n") {
-		emit(parser.AddLine(strings.TrimRight(line, "\r")))
+	lines := strings.Split(body, "\n")
+	var evidence aliasSSEFrame
+	trusted := true
+	for i, line := range lines {
+		// Preserve the compatibility parser's normalization below. Evidence
+		// requires a real LF or CRLF and an unambiguous physical event.
+		trusted = trusted && evidence.accept(strings.TrimSuffix(line, "\r"))
+		frame, ok := parser.AddLine(strings.TrimRight(line, "\r"))
+		emit(frame, ok, trusted && i < len(lines)-1)
 	}
-	emit(parser.Finish())
+	frame, ok := parser.Finish()
+	emit(frame, ok, false)
 }
 
 func emitOpenAISSEDataPayloads(lines []string, fn func([]byte)) {

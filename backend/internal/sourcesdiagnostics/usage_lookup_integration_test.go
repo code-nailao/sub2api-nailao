@@ -9,6 +9,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/Wei-Shaw/sub2api/internal/sourcesdiagnostics/timing"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
@@ -82,8 +83,11 @@ func TestUsageAliasProbeBounds(t *testing.T) {
  ANALYZE ops_error_logs; ANALYZE sources_timing_samples;`)
 	require.NoError(t, err)
 	for _, src := range []string{trace, ops} {
-		rows, err := db.QueryContext(t.Context(), "EXPLAIN (COSTS OFF) "+usageSeedQuery(src, false),
-			24, 0, 0, pq.Array([]string{"missing-identity"}), maxCandidates+1)
+		args := []any{24, 0, 0, pq.Array([]string{"resp_missing"}), maxCandidates + 1}
+		if src == trace {
+			args = append(args, timing.ResultIDDigest("resp_missing"))
+		}
+		rows, err := db.QueryContext(t.Context(), "EXPLAIN (COSTS OFF) "+usageSeedQuery(src, false, src == trace), args...)
 		require.NoError(t, err)
 		var plan []string
 		for rows.Next() {
@@ -144,26 +148,50 @@ func TestUsageAliasesKeepVerifiedScopes(t *testing.T) {
 	check(usagestats.UsageLogFilters{UserID: 1, APIKeyID: 3, PersonalRequestID: "gateway-id"}, nil)
 	check(usagestats.UsageLogFilters{UserID: 1, PersonalRequestID: "early-hop"}, nil)
 	check(usagestats.UsageLogFilters{UserID: 1, PersonalRequestID: "last-hop"}, nil)
-	// Only separately recorded scalar fields on the verified final attempt
-	// identify message/response aliases. An earlier attempt is not the result.
-	exec(`UPDATE sources_timing_samples SET attempts=jsonb_set(jsonb_set(attempts,
- '{1,message_id}','"answer-identity"'),'{1,response_id}','"completion-identity"') WHERE slot=1;
- UPDATE sources_timing_samples SET attempts=jsonb_set(attempts,'{0,message_id}','"answer-identity"') WHERE slot=2;
- UPDATE sources_timing_samples SET attempts=jsonb_set(attempts,'{1,message_id}','["answer-identity","other"]') WHERE slot=3`)
-	check(usagestats.UsageLogFilters{UserID: 1, PersonalRequestID: "answer-identity"}, usagestats.RequestAliases{1: "message"})
-	check(usagestats.UsageLogFilters{RequestLookup: "answer-identity"}, usagestats.RequestAliases{1: "message"})
-	check(usagestats.UsageLogFilters{RequestLookup: "completion-identity"}, usagestats.RequestAliases{1: "response"})
+	// Only the typed scalar digests on the successful final attempt count.
+	// Do not accept historical fixture plaintext, arrays, or a copied digest.
+	const msg, resp = "msg_answer", "resp_completion"
+	md, rd := timing.ResultIDDigest(msg), timing.ResultIDDigest(resp)
+	exec(`UPDATE sources_timing_samples SET status_code=200,
+ attempts=jsonb_set(attempts,'{1}',(attempts->1)||'{"status_code":200,"outcome":"completed"}'::jsonb);
+ UPDATE sources_timing_samples SET attempts=jsonb_set(jsonb_set(attempts,
+ '{1,message_id}','"msg_answer"'),'{1,response_id}','"resp_completion"') WHERE slot=2`)
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, nil)
+	check(usagestats.UsageLogFilters{RequestLookup: resp}, nil)
+	_, err := db.Exec(`UPDATE sources_timing_samples SET attempts=CASE slot
+ WHEN 1 THEN jsonb_set(attempts,'{1}',(attempts->1)||jsonb_build_object('message_id_digest',$1::text,'response_id_digest',$2::text))
+ WHEN 2 THEN jsonb_set(attempts,'{0}',(attempts->0)||jsonb_build_object('message_id_digest',$1::text,'response_id_digest',$2::text))
+ ELSE jsonb_set(attempts,'{1}',(attempts->1)||jsonb_build_object('message_id_digest',jsonb_build_array($1::text),'response_id_digest',$3::text))
+ END`, md, rd, timing.ResultIDDigest("resp_other"))
+	require.NoError(t, err)
+	check(usagestats.UsageLogFilters{UserID: 1, PersonalRequestID: msg}, usagestats.RequestAliases{1: "message"})
+	check(usagestats.UsageLogFilters{UserID: 1, APIKeyID: 2, PersonalRequestID: msg}, nil)
+	check(usagestats.UsageLogFilters{UserID: 2, PersonalRequestID: resp}, nil)
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, usagestats.RequestAliases{1: "message"})
+	check(usagestats.UsageLogFilters{RequestLookup: resp}, usagestats.RequestAliases{1: "response"})
+	restricted := adminaccess.WithPrincipal(t.Context(), &adminaccess.Principal{})
+	for _, term := range []string{msg, resp} {
+		got, err := h.ResolveUsageLogID(restricted, usagestats.UsageLogFilters{RequestLookup: term})
+		require.NoError(t, err)
+		require.Empty(t, got)
+	}
+	for _, term := range []string{md, rd, "msg_" + md, "resp_" + rd, "answer", "completion", "msg_completion", "resp_answer", "msg_Answer"} {
+		check(usagestats.UsageLogFilters{RequestLookup: term}, nil)
+	}
+	exec(`UPDATE sources_timing_samples SET outcome='incomplete' WHERE slot=1`)
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, nil)
+	check(usagestats.UsageLogFilters{RequestLookup: resp}, nil)
+	exec(`UPDATE sources_timing_samples SET outcome='completed' WHERE slot=1`)
 	exec(`UPDATE sources_timing_samples SET attempts=jsonb_set(attempts,'{1,account_id}','7') WHERE slot=1`)
-	check(usagestats.UsageLogFilters{RequestLookup: "answer-identity"}, nil)
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, nil)
 	check(usagestats.UsageLogFilters{RequestLookup: "early-hop", APIKeyID: 1}, nil)
 	exec(`UPDATE sources_timing_samples SET attempts=jsonb_set(jsonb_set(attempts,'{1,account_id}','1'),'{0,index}','2') WHERE slot=1`)
-	check(usagestats.UsageLogFilters{RequestLookup: "answer-identity"}, nil)
-	exec(`UPDATE sources_timing_samples SET attempts=jsonb_set(jsonb_set(attempts,'{0,index}','1'),'{1,response_id}','"answer-identity"') WHERE slot=1`)
-	check(usagestats.UsageLogFilters{RequestLookup: "answer-identity"}, nil)
-	_, err := h.ResolveUsageLogID(t.Context(), usagestats.UsageLogFilters{PersonalRequestID: "gateway-id"})
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, nil)
+	exec(`UPDATE sources_timing_samples SET attempts=jsonb_set(jsonb_set(attempts,'{0,index}','1'),'{1,response_id_digest}',attempts->1->'message_id_digest') WHERE slot=1`)
+	check(usagestats.UsageLogFilters{RequestLookup: msg}, nil)
+	_, err = h.ResolveUsageLogID(t.Context(), usagestats.UsageLogFilters{PersonalRequestID: "gateway-id"})
 	require.Error(t, err)
-	ctx := adminaccess.WithPrincipal(t.Context(), &adminaccess.Principal{})
-	matches, err := h.ResolveUsageLogID(ctx, usagestats.UsageLogFilters{RequestLookup: "gateway-id"})
+	matches, err := h.ResolveUsageLogID(restricted, usagestats.UsageLogFilters{RequestLookup: "gateway-id"})
 	require.NoError(t, err)
 	require.Empty(t, matches)
 

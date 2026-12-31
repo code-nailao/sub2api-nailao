@@ -2624,9 +2624,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	}
 	scanBuf := getSSEScannerBuf64K()
 	scanner.Buffer(scanBuf[:0], maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
 	defer putSSEScannerBuf64K(scanBuf)
-	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
+	documentScanner := newAliasAwareSSEScanner(scanner, newBoundedSSESplit(s.cfg, maxLineSize, nil), requestTiming.ResultAliases() != nil)
 
 	needModelReplace := strings.TrimSpace(originalModel) != "" && strings.TrimSpace(mappedModel) != "" && strings.TrimSpace(originalModel) != strings.TrimSpace(mappedModel)
 	resultWithUsage := func() *openaiStreamingResultPassthrough {
@@ -2642,6 +2641,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 
 	for documentScanner.Scan() {
 		line := documentScanner.Text()
+		if line == "" {
+			dispatchAliasEvent(requestTiming.ResultAliases(), documentScanner, resp.Body)
+		}
 		rejectionObserver.ObserveLine(line)
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
@@ -2660,6 +2662,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			dataBytes := streamEventBytes(data)
 			trimmedData := strings.TrimSpace(data)
 			rawEventType := effectiveOpenAISSEEventType(dataBytes, pendingSSEEventType)
+			observeAliasEvent(requestTiming.ResultAliases(), account, rawEventType, pendingSSEEventType, dataBytes)
 			if failure := toolLimit.streamFailure(rawEventType, dataBytes); failure != nil {
 				dataBytes = failure
 				rawEventType = "response.failed"
@@ -2864,7 +2867,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					line = "data: " + trimmedData
 				}
 			}
-			observeUnclassifiedResponsesEvent(requestTiming, eventType, upstreamData, prewarm)
+			observeUnclassifiedResponsesEvent(requestTiming, account, eventType, upstreamData, prewarm)
 			lineStartsClientOutput = forceFlushFailedEvent || openAIStreamDataStartsClientOutput(trimmedData, eventType)
 			if lineStartsClientOutput && trimmedData != "[DONE]" && !openAIStreamEventTypeIsTerminal(eventType) {
 				semanticOutputSeen = true
@@ -3048,7 +3051,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	observeBufferedResponses(ctx, observer, body)
+	observeBufferedResponses(ctx, account, observer, resp.Body, body)
 	if rejection == nil {
 		if meter, failure := s.toolLimitBufferedFailure(ctx, c, account, resp, body, true); failure != nil {
 			return &openaiNonStreamingResultPassthrough{usage: meter, OpenAIUsage: meter}, failure

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -28,6 +29,12 @@ func ObserveResponsesForward(ctx context.Context, r *timing.Recorder, result *Op
 		usageID = resolveUsageBillingRequestID(ctx, result.RequestID)
 	}
 	output := result.Usage.OutputTokens > 0 || result.Usage.ImageOutputTokens > 0 || result.ImageCount > 0 || result.SearchCount > 0
+	if err == nil && !result.OpenAIWSMode && result.UpstreamRejection == nil && !result.ClientDisconnect {
+		aliases := r.ResultAliases()
+		if digest := aliases.PendingResponseDigest(); digest != "" && digest == timing.ResultIDDigest(result.ResponseID) {
+			aliases.Confirm()
+		}
+	}
 	r.EndForward(usageID, output, err != nil || result.UpstreamRejection != nil, result.ClientDisconnect)
 }
 
@@ -53,6 +60,12 @@ func (s *OpenAIGatewayService) doTimedResponsesUpstream(c *gin.Context, req *htt
 			}
 		}
 		r.EndHTTP(status, id, ms)
+		if err == nil && resp != nil && c != nil && account != nil {
+			raw, _ := c.Get(openAIHTTPResponseOwnerContextKey)
+			if owner, ok := raw.(openAIHTTPResponseOwner); ok {
+				r.BindResponseOwner(owner.userID, owner.apiKeyID, account.ID)
+			}
+		}
 	}
 	return resp, err
 }
@@ -63,7 +76,7 @@ const maxTimingFrameBytes = 256 << 10
 
 // Read the original terminal shape before the gateway normalizes missing output
 // into an empty array. Only boolean evidence and fixed outcome codes survive.
-func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, prewarm bool, at time.Time) {
+func observeResponsesTerminal(r *timing.Recorder, account *Account, event string, payload []byte, prewarm bool, at time.Time) {
 	if r == nil {
 		return
 	}
@@ -122,6 +135,9 @@ func observeResponsesTerminal(r *timing.Recorder, event string, payload []byte, 
 	if status != "completed" && (event == "json" || status != "") {
 		return
 	}
+	if !prewarm {
+		observeTerminalAliases(r.ResultAliases(), account, event, root, reply)
+	}
 	if event != "json" && root.IsObject() {
 		r.SemanticAt(at)
 	}
@@ -159,7 +175,7 @@ func timingItemVisible(item gjson.Result, final bool) bool {
 	return openAIStreamItemHasVisibleOutput(item)
 }
 
-func observeResponsesEvent(r *timing.Recorder, event string, data []byte, visible bool, prewarm bool) {
+func observeResponsesEvent(r *timing.Recorder, account *Account, event string, data []byte, visible bool, prewarm bool) {
 	if r == nil {
 		return
 	}
@@ -172,7 +188,7 @@ func observeResponsesEvent(r *timing.Recorder, event string, data []byte, visibl
 		r.VisibleAt(at)
 	}
 	if terminal {
-		observeResponsesTerminal(r, event, data, prewarm, at)
+		observeResponsesTerminal(r, account, event, data, prewarm, at)
 		return
 	}
 	needsVisible := r.NeedsVisible()
@@ -214,18 +230,18 @@ func observeResponsesEvent(r *timing.Recorder, event string, data []byte, visibl
 }
 
 // Passthrough and buffered responses have no precomputed visible-output flag.
-func observeUnclassifiedResponsesEvent(r *timing.Recorder, event string, data []byte, prewarm bool) {
+func observeUnclassifiedResponsesEvent(r *timing.Recorder, account *Account, event string, data []byte, prewarm bool) {
 	if r == nil {
 		return
 	}
 	visible := r.NeedsVisible() && len(data) <= maxTimingFrameBytes && !openAIStreamEventTypeIsTerminal(event) &&
 		!openAIStreamEventIsMetadata(event) && openAIStreamDataStartsVisibleOutput(openAIWSPayloadStringView(data), event)
-	observeResponsesEvent(r, event, data, visible, prewarm)
+	observeResponsesEvent(r, account, event, data, visible, prewarm)
 }
 
 // Buffered Responses can also be SSE. Share the model observer's existing
 // frame walk, and record visibility at the time the buffered body is available.
-func observeBufferedResponses(ctx context.Context, observer *upstreamResponseModelObserver, body []byte) {
+func observeBufferedResponses(ctx context.Context, account *Account, observer *upstreamResponseModelObserver, source io.Reader, body []byte) {
 	r := timing.From(ctx)
 	if bodyHasSSEFraming(body) {
 		if r == nil {
@@ -233,14 +249,21 @@ func observeBufferedResponses(ctx context.Context, observer *upstreamResponseMod
 			return
 		}
 		prewarm := openAICachePrewarm(ctx)
-		forEachOpenAISSEFrame(string(body), func(event string, data []byte) {
+		forEachOpenAISSEFrameWithBoundary(string(body), func(event, header string, data []byte, closed bool) {
+			aliases := r.ResultAliases()
+			observeAliasEvent(aliases, account, event, header, data)
 			observer.ObserveOpenAI(data, event)
-			observeUnclassifiedResponsesEvent(r, event, data, prewarm)
+			observeUnclassifiedResponsesEvent(r, account, event, data, prewarm)
+			if closed {
+				dispatchAliasEvent(aliases, nil, source)
+			} else if aliases != nil {
+				aliases.Reject()
+			}
 		})
 	} else {
 		observer.ObserveOpenAI(body, strings.TrimSpace(gjson.GetBytes(body, "type").String()))
 		if r != nil {
-			observeResponsesTerminal(r, "json", body, openAICachePrewarm(ctx), time.Now())
+			observeResponsesTerminal(r, account, "json", body, openAICachePrewarm(ctx), time.Now())
 		}
 	}
 }

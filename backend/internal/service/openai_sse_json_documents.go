@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -57,6 +58,9 @@ type openAISSEJSONDocumentScanner struct {
 	current  string
 	buffered []string
 	inEvent  bool
+	// A reader running ahead on another goroutine can detect ambiguous
+	// framing or synthesize blank lines when repairing concatenated data.
+	unsafeAliasBoundary atomic.Bool
 }
 
 func newOpenAISSEJSONDocumentScanner(scanner *bufio.Scanner) *openAISSEJSONDocumentScanner {
@@ -144,6 +148,7 @@ func (s *openAISSEJSONDocumentScanner) Scan() bool {
 		return true
 	}
 
+	s.unsafeAliasBoundary.Store(true)
 	expanded := make([]string, 0, len(documents)*3)
 	for i, document := range documents {
 		if i > 0 {
