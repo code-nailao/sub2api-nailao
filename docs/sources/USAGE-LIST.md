@@ -20,8 +20,12 @@
 
 先按原有授权、筛选、排序和分页规则选出要返回的行。排除仅用于判断下一页的记录后，按本页关联标识去重，通过[一条参数化查询](../../backend/internal/repository/sources_usage_list_summary.go)分支读取所需字段，按标识回填名称。空页不查关联。完整格式也只读取账号编号和名称，并排除与用户展示无关的认证列。没有新增表、持久缓存或计费写入。回退时去掉列表请求的 `view` 选项即可。
 
-[隔离数据库回归](../../backend/internal/repository/sources_usage_list_summary_pg_test.go)使用新建的本机 PostgreSQL 套接字实例与合成记录，对照完整和精简响应，验证不同授权范围的列权限、分页边界与历史归属，并检查关联查询的执行计划。可在已安装 PostgreSQL 工具链的环境下从 `backend/` 运行。
+应用内的用量仓储与数据库连接池同寿命。只有分页查询直接使用该连接池时，才按需为个人和完整管理员各保留一条预处理语句。并发首次准备时，未被采用的语句立即关闭。准备失败或取消后，后续请求可重新准备。底层连接关闭时由 `database/sql` 释放该连接上的语句，沿用原有 Ent 关闭流程。
+
+每次读取都重新绑定当页标识和个人归属参数，并按本次请求语言处理分组名。权限、查询结果和资料不跨请求保存。分页查询使用事务或包装执行器时，名称查询沿用同一执行器。受限管理密钥仍跳过关联查询。
+
+[隔离数据库回归](../../backend/internal/repository/sources_usage_list_summary_pg_test.go)使用新建的本机 PostgreSQL 套接字实例与合成记录，对照完整和精简响应，验证不同授权范围的列权限、分页边界与历史归属，并检查语句复用、角色切换、更名、软删除和事务内读取。另用[模拟驱动](../../backend/internal/repository/sources_usage_list_summary_test.go)检查并发首次准备、取消重试和关闭期间的资源释放。可在已安装 PostgreSQL 工具链的环境下从 `backend/` 运行。
 
 ```sh
-GOMAXPROCS=2 nice -n 15 go test -p 1 -tags=dashboardpg ./internal/repository -run '^TestSourcesUsageListSummaryPostgres$' -count=1
+GOMAXPROCS=2 GOPROXY=off nice -n 15 go test -p 1 -race -tags=dashboardpg ./internal/repository -run '^Test(UsageListLabels.*|SourcesUsageListSummaryPostgres)$' -count=1
 ```

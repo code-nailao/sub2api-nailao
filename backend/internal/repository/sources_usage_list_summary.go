@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
@@ -66,17 +67,15 @@ func (r *usageLogRepository) loadUsageListSummary(ctx context.Context, logs []se
 			view.Accounts[row.AccountID] = nil
 		}
 	}
-	query := personalUsageListLabelsSQL
 	args := make([]any, 0, 4)
 	args = append(args, usageLabelIDs(view.Keys), usageLabelIDs(view.Groups))
 	if view.Admin {
-		query = adminUsageListLabelsSQL
 		args = append(args, usageLabelIDs(view.Users), usageLabelIDs(view.Accounts))
 	} else {
 		args = append(args, owner)
 	}
 
-	rows, err := r.sql.QueryContext(ctx, query, args...)
+	rows, err := r.queryUsageListLabels(ctx, view.Admin, args...)
 	if err != nil {
 		return err
 	}
@@ -116,4 +115,43 @@ func (r *usageLogRepository) loadUsageListSummary(ctx context.Context, logs []se
 		}
 	}
 	return rows.Err()
+}
+
+// The application repository and its two fixed statements share the pool's
+// lifetime. database/sql releases driver statements with their connections,
+// including on Ent shutdown. No request data or context is retained.
+type usageListLabelStatements struct {
+	personal, admin atomic.Pointer[sql.Stmt]
+}
+
+func (r *usageLogRepository) queryUsageListLabels(ctx context.Context, admin bool, args ...any) (*sql.Rows, error) {
+	query, slot := personalUsageListLabelsSQL, &r.listLabels.personal
+	if admin {
+		query, slot = adminUsageListLabelsSQL, &r.listLabels.admin
+	}
+	// Use exactly the page executor. A transaction or wrapper (even one
+	// embedding *sql.DB) must keep its scope, permissions and instrumentation.
+	if r.db == nil || r.sql != r.db {
+		return r.sql.QueryContext(ctx, query, args...)
+	}
+	stmt := slot.Load()
+	if stmt == nil {
+		next, err := r.db.PrepareContext(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			_ = next.Close()
+			return nil, err
+		}
+		// Cold readers can race without waiting on another caller's context.
+		// Once published the slot is immutable, even during pool shutdown.
+		if slot.CompareAndSwap(nil, next) {
+			stmt = next
+		} else {
+			_ = next.Close()
+			stmt = slot.Load()
+		}
+	}
+	return stmt.QueryContext(ctx, args...)
 }

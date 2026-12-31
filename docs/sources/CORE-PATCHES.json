@@ -2574,10 +2574,11 @@
     {
       "path": "backend/internal/repository/usage_log_repo.go",
       "features": [
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "usage_list_summary"
       ],
-      "sha256": "dd3bbf0dc6b052d38da72e04bff49d85a01f025083fd861534aa2d654abcae71",
-      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance."
+      "sha256": "a8f2747fdb5189447153640e48a71064c0ad97fcd982cba2a448f70c4bf73ca9",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Keep independent personal and administrator label statement slots on each usage repository."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
@@ -22551,16 +22552,16 @@
       "features": [
         "usage_list_summary"
       ],
-      "sha256": "74fea3c274a23721a14975be99b1f741a7fba6c47d5167e2a61fc0bd400066c0",
-      "reason": "Read labels for distinct references from the authorized page in one bounded statement. Preserve historical user attribution and localize personal group names."
+      "sha256": "00bc34f3e141b1c584aad3c2d04fa31baf2248ba5dba31c32994b93e3e4245b5",
+      "reason": "Read labels for distinct references from the authorized page in one bounded statement. Preserve historical user attribution and localize personal group names. Reuse only the two fixed label statements on the exact page pool and close unused preparations. Keep transaction and wrapper execution on the original page executor."
     },
     {
       "path": "backend/internal/repository/sources_usage_list_summary_pg_test.go",
       "features": [
         "usage_list_summary"
       ],
-      "sha256": "7bc97e1c71269625c06bb7aacc0196ab664306717232accde1cc46b323ff89ec",
-      "reason": "Verify indexed label plans, column permissions, pagination and lookup parity, missing associations and deleted users against a migrated synthetic PostgreSQL database."
+      "sha256": "16e97fd040b88aa6042dc45cd232427a03d4d6c8c444fe8a887a385234015476",
+      "reason": "Verify indexed label plans, column permissions, pagination and lookup parity, missing associations and deleted users against a migrated synthetic PostgreSQL database. Verify statement reuse, fresh labels after renaming or changing key ownership, role changes, localization and transaction visibility on isolated PostgreSQL."
     },
     {
       "path": "frontend/src/features/sources/usage/__tests__/summary.spec.ts",
@@ -22577,6 +22578,14 @@
       ],
       "sha256": "7b01d6ce00394316e449490eb0794fe89da3408fd0dece5442cde4753073d9cf",
       "reason": "Describe compact association fields while preserving the existing usage and price field types."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_list_summary_test.go",
+      "sha256": "4f976bbdf1f096fdd421a2c124c3d1e3d7c67990129fec2ea6bdd4fa3b09e6fa",
+      "reason": "Exercise concurrent first preparation for both label queries, release of losing statements, cancellation and retry, and closure with the underlying connection pool.",
+      "features": [
+        "usage_list_summary"
+      ]
     }
   ],
   "scope": [
