@@ -56,6 +56,7 @@ class FakeOps(deploy.Ops):
         self.loaded_upstreams: str | None = None
         self.oneoffs: list[list[str]] = []
         self.local_images: set[str] = set()
+        self.image_refs: dict[str, str] = {}
         self.busy_ports: set[int] = set()
         # Status of the public health URL; when set, the second value replaces
         # it at the next Nginx reload (i.e. once traffic switches).
@@ -85,6 +86,7 @@ class FakeOps(deploy.Ops):
             "State": {"Running": running, "Status": "running" if running else "exited", "ExitCode": 0,
                       "OOMKilled": False, "StartedAt": "t0"},
             "Config": {"Image": image, "User": "1001:1001", "Env": env or []},
+            "Image": image,
             "HostConfig": {"Memory": 24 * GIB, "NanoCpus": 12_000_000_000, "PidsLimit": 4096,
                            "RestartPolicy": {"Name": "unless-stopped"},
                            "PortBindings": {"8080/tcp": [{"HostPort": str(port)}]},
@@ -99,22 +101,39 @@ class FakeOps(deploy.Ops):
             return subprocess.CompletedProcess(args, 0, "", "")
         self.commands.append(list(args))
         out, rc = "", 0
+        ref = self.container_name(args[-1])
         if args[:2] == ["docker", "create"]:
             name = args[args.index("--name") + 1]
             port = 0
             if "--publish" in args:
                 port = int(args[args.index("--publish") + 1].split(":")[1])
             role = next((a.split("=", 1)[1] for a in args if a.startswith("SOURCES_PROCESS_ROLE=")), "serving")
-            self.add(name, port, running=False, image=args[-1] if "oneoff" not in name else "x")
+            oneoff = "oneoff" in name
+            image = args[-1] if not oneoff else next(
+                args[i - 1] for i, arg in enumerate(args) if arg in
+                ("-list-pending-migrations", "-migrate-only", "-check-startup", "-export-web-assets"))
+            self.add(name, port, running=False, image=self.image_refs.get(image, image))
+            self.containers[name]["Image"] = image
             self.containers[name]["role"] = role
             # One-off command flags use a single dash (-check-startup ...); docker's
             # own flags here are "--long" or "-e".
             start = next((i for i, a in enumerate(args)
                           if i > 2 and a.startswith("-") and not a.startswith("--") and a != "-e"
                           and not args[i - 1] == "-e"), len(args))
-            self.containers[name]["cmd"] = args[start:] if "oneoff" in name else []
+            self.containers[name]["cmd"] = args[start:] if oneoff else []
+            if oneoff:
+                c = self.containers[name]
+                c["Id"] = hashlib.sha256(name.encode()).hexdigest()
+                c["State"].update(Status="created", StartedAt="0001-01-01T00:00:00Z")
+                c["HostConfig"]["RestartPolicy"]["Name"] = "no"
+                c["Config"].update(Entrypoint=[args[args.index("--entrypoint") + 1]],
+                                   Cmd=c["cmd"],
+                                   Labels=dict(args[i + 1].split("=", 1) for i, arg in enumerate(args)
+                                               if arg == "--label"))
+                c["NetworkSettings"]["Networks"] = {args[args.index("--network") + 1]: {}}
+            out = self.containers[name]["Id"] + "\n"
         elif args[:2] == ["docker", "start"]:
-            name = args[-1]
+            name = ref
             c = self.containers[name]
             if "--attach" in args:
                 cmd = c["cmd"]
@@ -128,6 +147,8 @@ class FakeOps(deploy.Ops):
                     out, rc = (("", 1) if refuses else (f"{deploy.CHECK_PREFIX} {{}}\n", 0))
                 elif cmd[0] == "-export-web-assets":
                     out = f"{deploy.ASSETS_PREFIX} 3\n"
+                c["State"].update(Running=False, Status="exited", ExitCode=rc, StartedAt=f"t{self.clock}")
+                c["logs"] = out
             else:
                 c.pop("draining_until", None)
                 c["State"].update(Running=True, Status="running", StartedAt=f"t{self.clock}")
@@ -138,7 +159,11 @@ class FakeOps(deploy.Ops):
             elif c:
                 c["State"].update(Running=False, Status="exited", ExitCode=0)
         elif args[:2] == ["docker", "rm"]:
-            self.containers.pop(args[-1], None)
+            self.containers.pop(ref, None)
+        elif args[:2] == ["docker", "logs"]:
+            out = self.containers[ref].get("logs", "")
+        elif args[:3] == ["docker", "network", "connect"] and "oneoff" in ref:
+            self.containers[ref]["NetworkSettings"]["Networks"][args[-2]] = {}
         elif args[:2] == ["docker", "update"]:
             c = self.containers.get(args[-1])
             if c:
@@ -160,6 +185,12 @@ class FakeOps(deploy.Ops):
             out = json.dumps(networks)
         elif args[:4] == ["docker", "container", "inspect", "--"]:
             out = json.dumps([info for info in self.containers.values() if info["Id"] in args[4:]])
+        elif args[:4] == ["docker", "image", "inspect", "--format"]:
+            candidate = args[-1]
+            image = candidate if re.fullmatch(r"sha256:[0-9a-f]{64}", candidate) else (
+                "sha256:" + hashlib.sha256(candidate.encode()).hexdigest())
+            self.image_refs[image] = candidate
+            out = image + "\n"
         elif args[:3] == ["docker", "image", "inspect"]:
             rc = 0 if args[3] in self.local_images else 1
         elif args[1:] == ["-T"]:
@@ -175,6 +206,9 @@ class FakeOps(deploy.Ops):
         if check and rc != 0:
             raise deploy.DeployError(f"command failed: {args[:3]}")
         return subprocess.CompletedProcess(args, rc, out, "")
+
+    def container_name(self, ref):
+        return next((name for name, info in self.containers.items() if info["Id"] == ref), ref)
 
     def settle_drain(self, c):
         if c and "draining_until" in c and self.clock >= c["draining_until"]:
@@ -217,6 +251,8 @@ class FakeOps(deploy.Ops):
             return self.files[path]
         if path.endswith("runtime.token"):
             return "tok\n"
+        if path.endswith(("serving.env", "background.env")):
+            return "SETTING=placeholder\n"
         if path.endswith("memory.current"):
             cid = path.split("docker-")[1].split(".scope")[0]
             name = cid[: -len("-id")]
@@ -2244,34 +2280,6 @@ class DeployTest(unittest.TestCase):
 
     # -- review round: probe ordering, retirement and admin evidence ----------
     BASE_SUCCESS_COMMANDS = """\
-docker image inspect new@sha256:2
-docker pull new@sha256:2
-/usr/sbin/nginx -T
-inspector sources-main-a-serving
-inspector sources-main-a-background
-docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2 -list-pending-migrations
-docker network connect app-upstream sources-main-oneoff-<pid>-<t>
-docker start --attach sources-main-oneoff-<pid>-<t>
-docker rm -f sources-main-oneoff-<pid>-<t>
-docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2 -migrate-only 001_add.sql
-docker network connect app-upstream sources-main-oneoff-<pid>-<t>
-docker start --attach sources-main-oneoff-<pid>-<t>
-docker rm -f sources-main-oneoff-<pid>-<t>
-docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/serving.env -e SOURCES_PROCESS_ROLE=serving --mount type=bind,source=/state/main,target=/app/data new@sha256:2 -check-startup
-docker network connect app-upstream sources-main-oneoff-<pid>-<t>
-docker start --attach sources-main-oneoff-<pid>-<t>
-docker rm -f sources-main-oneoff-<pid>-<t>
-docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/background.env -e SOURCES_PROCESS_ROLE=background --mount type=bind,source=/state/main,target=/app/data new@sha256:2 -check-startup
-docker network connect app-upstream sources-main-oneoff-<pid>-<t>
-docker start --attach sources-main-oneoff-<pid>-<t>
-docker rm -f sources-main-oneoff-<pid>-<t>
-rm -rf <tmp>/work/assets-staging
-install -d -o 1001 -m 0755 <tmp>/work/assets-staging
-docker create --name sources-main-oneoff-<pid>-<t> --user 1001:1001 --entrypoint /app/sub2api --network app-data --label com.sources.deploy.role=oneoff --env-file /opt/x/serving.env -e SOURCES_PROCESS_ROLE=serving --mount type=bind,source=/state/main,target=/app/data --mount type=bind,source=<tmp>/work/assets-staging,target=/export new@sha256:2 -export-web-assets /export
-docker network connect app-upstream sources-main-oneoff-<pid>-<t>
-docker start --attach sources-main-oneoff-<pid>-<t>
-docker rm -f sources-main-oneoff-<pid>-<t>
-publish-assets <tmp>/work/assets-staging <assets> 3
 docker rm -f sources-main-a-serving
 docker rm -f sources-main-a-background
 rm -rf <tmp>/work/containers/sources-main-a-serving/pricing-cache
@@ -2320,7 +2328,8 @@ docker kill --signal=TERM old-serving
         lines = []
         for cmd in self.ops.commands:
             text = " ".join(cmd)
-            text = __import__("re").sub(r"sources-main-oneoff-\d+-\d+", "sources-main-oneoff-<pid>-<t>", text)
+            for image_id, ref in self.ops.image_refs.items():
+                text = text.replace(image_id, ref)
             text = text.replace(str(self.tmp), "<tmp>").replace(self.cfg.assets_dir, "<assets>")
             text = __import__("re").sub(r"created=[0-9T:+.\-]+", "created=<ts>", text)
             lines.append(text)
@@ -2332,7 +2341,7 @@ docker kill --signal=TERM old-serving
         The route is now written as two upstream blocks - serving, then admin -
         so each block is validated and reloaded on its own. That is exactly one
         more `nginx -t` + `nginx -s reload` pair, the admin write's own
-        The baseline excludes the removed standby role; every remaining
+        Preparation is verified separately. Every remaining slot or route
         call stays in order, with no probe-specific `docker inspect`.
         """
         base = self.BASE_SUCCESS_COMMANDS.splitlines()
@@ -2342,7 +2351,9 @@ docker kill --signal=TERM old-serving
         admin_write_pair = ["/usr/sbin/nginx -t", "/usr/sbin/nginx -s reload"]
         expected = base[:index] + admin_write_pair + base[index:]
         actual = self.normalised_commands()
-        self.assertEqual(expected, actual, "the successful release command sequence changed")
+        first_slot_write = actual.index("docker rm -f sources-main-a-serving")
+        self.assertEqual(expected, actual[first_slot_write:],
+                         "the release command sequence changed after preparation")
 
     def stop_during_probe(self, stop, *, port, path="/internal/sources/runtime", step=None):
         """Stop containers while a chosen probe is in flight, then answer it.
@@ -2718,7 +2729,7 @@ docker kill --signal=TERM old-serving
 
         def time_out(args, **kwargs):
             if args[:3] == ["docker", "start", "--attach"] and (
-                "-migrate-only" in self.ops.containers[args[-1]].get("cmd", [])
+                "-migrate-only" in self.ops.containers[self.ops.container_name(args[-1])].get("cmd", [])
             ):
                 # Inject the subprocess failure at the real command wrapper.
                 with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(args, 900)):
@@ -2732,33 +2743,40 @@ docker kill --signal=TERM old-serving
         self.assertEqual(state["current"], self.state()["current"])
         self.assertEqual(previous, self.state()["previous"])
         self.assertIn(previous_serving, self.ops.containers)
-        self.assertIsNone(self.state()["in_progress"])
+        progress = self.state()["in_progress"]
+        self.assertEqual("preparing", progress["phase"])
+        operation = progress["operations"]["apply migrations"]
+        self.assertEqual("starting", operation["stage"])
+        self.assertIn(operation["container"], self.ops.containers)
         self.assertEqual("failed", self.history()[-1]["result"])
         self.assertIn("timed out", self.history()[-1]["error"])
-        self.assertFalse(any("oneoff" in name for name in self.ops.containers))
+        for action in ("resume", "abort"):
+            with self.assertRaisesRegex(deploy.DeployError, "outcome is unknown"):
+                getattr(deploy.Deployer(self.cfg, self.ops), action)()
 
-    def test_migration_timeout_with_unconfirmed_one_off_removal_keeps_failed_progress(self):
+    def test_migration_with_unconfirmed_one_off_removal_keeps_receipt(self):
         self.deploy()
         self.deploy(image="newer@sha256:3")
         before = self.state()
         run = self.ops.run
 
-        def timeout_and_leave_one_off(args, **kwargs):
-            if "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", []):
-                if args[:3] == ["docker", "start", "--attach"]:
-                    raise deploy.CommandTimedOut("fixture migration timed out")
-                if args[:3] == ["docker", "rm", "-f"]:
-                    return subprocess.CompletedProcess(args, 1)
+        self.ops.pending = "fixture.sql"
+
+        def leave_one_off(args, **kwargs):
+            name = self.ops.container_name(args[-1])
+            if args[:2] == ["docker", "rm"] and "-migrate-only" in self.ops.containers.get(name, {}).get("cmd", []):
+                raise deploy.CommandTimedOut("fixture cleanup timed out")
             return run(args, **kwargs)
 
-        with mock.patch.object(self.ops, "run", side_effect=timeout_and_leave_one_off):
+        with mock.patch.object(self.ops, "run", side_effect=leave_one_off):
             with self.assertRaisesRegex(deploy.FallbackFailed, "cleanup could not be confirmed.*timed out"):
                 self.deploy()
         progress = self.state()["in_progress"]
-        self.assertEqual("failed", progress["phase"])
-        self.assertEqual("migrate", progress["step"])
-        self.assertEqual("cleanup", progress["one_off"]["stage"])
-        self.assertIn(progress["one_off"]["container"], self.ops.containers)
+        self.assertEqual("preparing", progress["phase"])
+        self.assertEqual("apply migrations", progress["step"])
+        operation = progress["operations"]["apply migrations"]
+        self.assertEqual("cleanup", operation["stage"])
+        self.assertIn(operation["container"], self.ops.containers)
         self.assertEqual("failed", self.history()[-1]["result"])
         for key in ("current", "previous"):
             self.assertEqual(before[key], self.state()[key])
@@ -2781,9 +2799,11 @@ docker kill --signal=TERM old-serving
             with self.assertRaisesRegex(deploy.FallbackFailed, "creation could not be confirmed.*timed out"):
                 self.deploy(hold_before_switch=True)
         progress = self.state()["in_progress"]
-        self.assertEqual("preflight", progress["step"])
-        self.assertEqual("create", progress["one_off"]["stage"])
-        self.assertEqual(created[0], progress["one_off"]["container"])
+        self.assertEqual("preparing", progress["phase"])
+        self.assertEqual("list migrations", progress["step"])
+        operation = progress["operations"]["list migrations"]
+        self.assertEqual("creating", operation["stage"])
+        self.assertEqual(created[0], operation["container"])
         self.assertIn(created[0], self.ops.containers)
         self.assertNotIn(["docker", "start", "--attach", created[0]], self.ops.commands)
         self.assertNotIn(["docker", "rm", "-f", created[0]], self.ops.commands)
@@ -2795,9 +2815,8 @@ docker kill --signal=TERM old-serving
         run = self.ops.run
 
         def remove_with_lost_result(args, **kwargs):
-            if args[:3] == ["docker", "rm", "-f"] and (
-                "-migrate-only" in self.ops.containers.get(args[-1], {}).get("cmd", [])
-            ):
+            name = self.ops.container_name(args[-1])
+            if args[:2] == ["docker", "rm"] and "-migrate-only" in self.ops.containers.get(name, {}).get("cmd", []):
                 run(args, **kwargs)
                 raise deploy.CommandTimedOut("fixture removal timed out")
             return run(args, **kwargs)
@@ -3437,6 +3456,7 @@ docker kill --signal=TERM old-serving
                 for role, name in LEGACY["containers"].items():
                     ops.add(name, LEGACY["ports"][role])
                     ops.containers[name]["role"] = "background" if role == "background" else "serving"
+                ops.files[cfg.upstream_file] = self.upstreams_for(LEGACY)
                 deploy.save_state(cfg, {"current": LEGACY, "previous": None, "in_progress": None})
                 old = LEGACY["containers"]["background"]
                 successor = cfg.container("a", "background")
@@ -3763,6 +3783,7 @@ docker kill --signal=TERM old-serving
                 for role, name in LEGACY["containers"].items():
                     ops.add(name, LEGACY["ports"][role])
                     ops.containers[name]["role"] = "background" if role == "background" else "serving"
+                ops.files[cfg.upstream_file] = self.upstreams_for(LEGACY)
                 deploy.save_state(cfg, {"current": LEGACY, "previous": None, "in_progress": None})
                 old = LEGACY["containers"]["background"]
                 successor = cfg.container("a", "background")
@@ -4533,7 +4554,8 @@ class HoldOps(FakeOps):
     def run(self, args, *, mutate, timeout=600, check=True):
         if args[:4] == ["docker", "image", "inspect", "--format"]:
             self.commands.append(list(args))
-            return subprocess.CompletedProcess(args, 0, self.tag_image_id + "\n", "")
+            image = self.tag_image_id if args[-1] == self.image else args[-1]
+            return subprocess.CompletedProcess(args, 0, image + "\n", "")
         if mutate and not self.dry_run:
             self.mutations.append(list(args))
         name = next((name for name, c in self.containers.items() if c["Id"] == args[-1]), args[-1])
@@ -4961,7 +4983,8 @@ class HoldTest(unittest.TestCase):
         result, error = self.cli("main", self.ops.image, "--hold-before-switch", "--allow-contract")
         self.assertEqual(1, result)
         self.assertIn("contract migrations are not allowed", error)
-        self.assertEqual([], self.ops.mutations)
+        self.assertEqual([["-list-pending-migrations"]], self.ops.oneoffs)
+        self.assertEqual(set(LEGACY["containers"].values()), set(self.ops.containers))
         self.assertIsNone(self.state()["in_progress"])
 
 

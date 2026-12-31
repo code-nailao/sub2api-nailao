@@ -5,8 +5,8 @@ One command replaces Main serving and the unique background with one image:
 
     deploy.py main <image>     preflight, migrate, check, start, hand off,
                                switch, guard (auto-rollback), retire
-    deploy.py resume           validate a held release, then finish switching
-    deploy.py abort            discard the held serving containers
+    deploy.py resume           verify and continue interrupted preparation or a pause
+    deploy.py abort            discard confirmed preparation or paused containers
     deploy.py route [--sync]   preview or reconcile the current serving route
     deploy.py rollback         return to the previous slot's containers
     deploy.py status           current/previous slot and container health
@@ -127,6 +127,10 @@ class OneOffUnconfirmed(FallbackFailed):
         operation = "creation" if stage == "create" else "cleanup"
         super().__init__(f"one-off {name} {operation} could not be confirmed: {error}. "
                          "Verify the container before clearing in_progress.")
+
+
+class TargetReuseUnconfirmed(FallbackFailed):
+    """A preparation resumed but safe removal of the old slot was not confirmed."""
 
 
 class ServingCleanupFailed(FallbackFailed):
@@ -883,6 +887,7 @@ class Deployer:
         self._view_index: dict[str, dict[str, Any]] = {}
         self._retiring_alias: dict[str, str] | None = None
         self._alias_candidate: dict[str, str] | None = None
+        self._preparation = None
 
     # helpers ---------------------------------------------------------------
     def log(self, msg: str) -> None:
@@ -1256,6 +1261,8 @@ class Deployer:
                 timeout: float = 600, mutate: bool = False) -> str:
         """Run the image once with the role's env and mounts; returns stdout.
         Read-only commands also run in dry-run mode; mutating ones are printed."""
+        if self._preparation is not None:
+            return self._preparation.one_off(image, role, command, extra_mounts, timeout)
         if mutate and self.ops.dry_run:
             self.ops.log(f"DRY-RUN one-off {image} {' '.join(command)}")
             return ""
@@ -2152,7 +2159,7 @@ class Deployer:
 
     # steps ------------------------------------------------------------------
     def preflight(self, state: dict[str, Any], target: Target, reuse: bool,
-                  allow_public_health_failure: bool = False) -> list[str]:
+                  allow_public_health_failure: bool = False) -> None:
         retirement_module().preflight(self, target)
         problems = nginx_ready_for_fixed_upstreams(
             self.ops.run([self.cfg.nginx_bin, "-T"], mutate=False, timeout=60).stdout)
@@ -2190,16 +2197,22 @@ class Deployer:
                                 "pass --allow-public-health-failure to deploy anyway")
         if problems:
             raise DeployError("preflight failed, nothing changed:\n  - " + "\n  - ".join(problems))
-        pending = self.result_line(self.one_off(target.image_id or target.image, "background",
-                                                ["-list-pending-migrations"]), PENDING_PREFIX)
-        return [p for p in pending.split(",") if p]
 
     def export_assets(self, image: str) -> dict[str, Any]:
         staging = os.path.join(self.cfg.work_dir, "assets-staging")
-        self.ops.run(["rm", "-rf", staging], mutate=True)
-        self.ops.run(["install", "-d", "-o", self.cfg.user.split(":")[0], "-m", "0755", staging], mutate=True)
+        if self._preparation is None or not self._preparation.has_export_intent():
+            if self.ops.dry_run:
+                self.ops.run(["rm", "-rf", staging], mutate=True)
+            else:
+                # Do this in the release process. A separate rm could survive a
+                # hard interrupt and race a new export into the same directory.
+                with contextlib.suppress(FileNotFoundError):
+                    shutil.rmtree(staging)
+            self.ops.run(["install", "-d", "-o", self.cfg.user.split(":")[0], "-m", "0755", staging], mutate=True)
         out = self.one_off(image, "serving", ["-export-web-assets", "/export"],
                            extra_mounts=[Mount(staging, "/export", readonly=False)], mutate=True)
+        if self._preparation is not None:
+            return self._preparation.asset_receipt()
         count = 0
         if not self.ops.dry_run:
             raw = self.result_line(out, ASSETS_PREFIX)
@@ -3007,75 +3020,16 @@ class Deployer:
                 present = self.ops.run(["docker", "image", "inspect", image], mutate=False, check=False, timeout=30)
                 if present.returncode != 0:
                     self.ops.run(["docker", "pull", image], mutate=False, timeout=1800)
-                if hold_before_switch:
+                if hold_before_switch or not self.ops.dry_run:
                     target.image_id = self.ops.run(["docker", "image", "inspect", "--format", "{{.Id}}", image],
                                                    mutate=False, timeout=30).stdout.strip()
-                    if not target.image_id:
-                        raise DeployError("could not resolve the image for a held release")
-            run_image = target.image_id or image
-            with self.step("preflight"):
-                pending = self.preflight(state, target, reuse=False,
-                                         allow_public_health_failure=allow_public_health_failure)
-                contract = [p for p in pending if "contract" in p]
-                if contract and hold_before_switch:
-                    raise DeployError("a held release requires additive migrations; contract migrations are not allowed")
-                if contract and not allow_contract:
-                    raise DeployError(f"contract migrations need --allow-contract: {contract}; nothing changed")
-                self.log(f"   pending migrations: {pending or 'none'}")
-                if hold_before_switch:
-                    if not self.background_answering(current):
-                        raise DeployError("cannot prepare a hold without a healthy current background owner")
-                    fingerprints = self.hold_fingerprints()
-            self._mark(state, target, "migrate")
-            if pending:
-                with self.step("migrate"):
-                    self.one_off(run_image, "background", ["-migrate-only", ",".join(pending)], timeout=900, mutate=True)
-            # A dry run only prints -migrate-only, and the binary's startup
-            # check refuses a database with pending migrations, so running it
-            # here would report a failure a real run would not have.
-            skip_check = self.ops.dry_run and bool(pending)
-            with self.step("startup check"):
-                if skip_check:
-                    self.log("   startup check skipped because this is a dry run: pending migrations "
-                             f"{', '.join(pending)} are not applied; a real run applies them first, then checks "
-                             "the serving and background environments before creating any container")
-                else:
-                    # Serving and background use different env files, so a wrong
-                    # value in either would otherwise only surface at the handoff,
-                    # where the background gap lasts for the readiness timeout.
-                    for role in ("serving", "background"):
-                        out = self.one_off(run_image, role, ["-check-startup"])
-                        self.log(f"   {role}: " + self.result_line(out, CHECK_PREFIX)[:120])
-            with self.step("export assets"):
-                assets = self.export_assets(run_image)
-            self._mark(state, target, "start serving")
-            with self.step("start serving"):
-                for role in ROLES:
-                    self.ops.run(["docker", "rm", "-f", target.containers[role]], mutate=True, check=False)
-                for role in SERVING_ROLES:
-                    cid = self.create(target, role, include_serving_alias=not hold_before_switch)
-                    if not hold_before_switch:
-                        retirement_module().record_alias_start(self, target.view())
-                    self.ops.run(["docker", "start", target.containers[role]], mutate=True)
-                    if not hold_before_switch:
-                        retirement_module().confirm_alias_start(self, target.view())
-                        self.record_alias_candidate(target.containers[role], cid)
-                if not self.ops.dry_run:
-                    for role in SERVING_ROLES:
-                        self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
-                                        self.cfg.ready_timeout,
-                                        container=target.containers[role] if hold_before_switch else None,
-                                        check_health=hold_before_switch)
-            if not self.ops.dry_run:
-                self.verify_assets(assets)
-            if hold_before_switch:
-                self.record_hold(state, target, record, {**fingerprints, **assets},
-                                 allow_public_health_failure, allow_running_backup)
-            else:
-                self._finish_switch(state, current, target, record, create_background=True)
-            if skip_check:
-                self.log("note: this dry run did NOT verify the serving and background environment files "
-                         "(startup check skipped because migrations are pending)")
+                    if not re.fullmatch(r"sha256:[0-9a-f]{64}", target.image_id):
+                        raise DeployError("could not resolve the candidate image ID")
+            self.prepare_and_continue(state, current, target, record,
+                                      allow_contract=allow_contract,
+                                      allow_public_health_failure=allow_public_health_failure,
+                                      allow_running_backup=allow_running_backup,
+                                      hold_before_switch=hold_before_switch)
         except DeployError as err:
             record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
             failure: FallbackFailed | None = None
@@ -3083,7 +3037,10 @@ class Deployer:
                 if isinstance(err, OneOffUnconfirmed) and not state.get("in_progress"):
                     # The migration check runs before the first normal mark.
                     self._mark(state, target, "preflight")
-                if not hold_before_switch or state.get("in_progress"):
+                progress = state.get("in_progress") or {}
+                if progress.get("phase") == "preparing":
+                    self.log(f"FAILED: {err}. Preparation retained; inspect status before retrying.")
+                elif progress or (not hold_before_switch and self._preparation is None):
                     failure = self._abort(state, target, err)
             finally:
                 # A failed dry run changed nothing; a record would read like a failed release.
@@ -3093,11 +3050,120 @@ class Deployer:
                 raise failure from err
             raise
 
+    def prepare_and_continue(self, state: dict[str, Any], current: dict[str, Any], target: Target,
+                             record: dict[str, Any], *, allow_contract: bool,
+                             allow_public_health_failure: bool, allow_running_backup: bool,
+                             hold_before_switch: bool) -> None:
+        image = target.image
+        run_image = target.image_id or image
+        with self.step("preflight"):
+            self.preflight(state, target, reuse=False,
+                           allow_public_health_failure=allow_public_health_failure)
+            if hold_before_switch and not self.background_answering(current):
+                raise DeployError("cannot prepare a hold without a healthy current background owner")
+            if not self.ops.dry_run and self._preparation is None:
+                self._preparation = preparation_module().Preparation.begin(
+                    self, state, target, allow_contract=allow_contract,
+                    allow_public_health_failure=allow_public_health_failure,
+                    allow_running_backup=allow_running_backup, hold_before_switch=hold_before_switch)
+            fingerprints = (self._preparation.progress["fingerprints"] if self._preparation
+                            else self.hold_fingerprints() if hold_before_switch else {})
+            pending_raw = self.result_line(self.one_off(run_image, "background",
+                                                       ["-list-pending-migrations"]), PENDING_PREFIX)
+            pending = [item for item in pending_raw.split(",") if item]
+            contract = [item for item in pending if "contract" in item]
+            if contract and (hold_before_switch or not allow_contract):
+                if self._preparation is not None:
+                    self._preparation.clear()
+                if hold_before_switch:
+                    raise DeployError("a held release requires additive migrations; contract migrations are not allowed")
+                raise DeployError(f"contract migrations need --allow-contract: {contract}; nothing changed")
+            self.log(f"   pending migrations: {pending or 'none'}")
+        if self._preparation is None:
+            self._mark(state, target, "migrate")
+        if pending:
+            with self.step("migrate"):
+                self.one_off(run_image, "background", ["-migrate-only", ",".join(pending)], timeout=900, mutate=True)
+        # A dry run only prints -migrate-only, and the binary's startup
+        # check refuses a database with pending migrations, so running it
+        # here would report a failure a real run would not have.
+        skip_check = self.ops.dry_run and bool(pending)
+        with self.step("startup check"):
+            if skip_check:
+                self.log("   startup check skipped because this is a dry run: pending migrations "
+                         f"{', '.join(pending)} are not applied; a real run applies them first, then checks "
+                         "the serving and background environments before creating any container")
+            else:
+                # Serving and background use different env files, so a wrong
+                # value in either would otherwise only surface at the handoff,
+                # where the background gap lasts for the readiness timeout.
+                for role in ("serving", "background"):
+                    out = self.one_off(run_image, role, ["-check-startup"])
+                    if self._preparation is not None and role in self._preparation.completed_checks:
+                        out = self._preparation.refresh_check(run_image, role)
+                    self.log(f"   {role}: " + self.result_line(out, CHECK_PREFIX)[:120])
+        with self.step("export assets"):
+            assets = self.export_assets(run_image)
+        prior_targets = None
+        if self._preparation is not None:
+            # Recheck the staged digest and the public files before crossing
+            # into the existing serving and ownership recovery path.
+            recovering = self._preparation.recovering
+            self._preparation.verify_context(recovery=recovering)
+            if recovering:
+                self.verify_assets(assets)
+                prior_targets = self._preparation.progress["target_containers"]
+            self._preparation = None
+        self._mark(state, target, "start serving")
+        with self.step("start serving"):
+            for role in ROLES:
+                if prior_targets is None:
+                    self.ops.run(["docker", "rm", "-f", target.containers[role]], mutate=True, check=False)
+                elif identity := prior_targets[role]:
+                    try:
+                        self.ops.run(["docker", "rm", identity["id"]], mutate=True,
+                                     timeout=DOCKER_STATUS_TIMEOUT_SECONDS)
+                    except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+                        raise TargetReuseUnconfirmed(
+                            f"could not confirm removal of the recorded target {role}; inspect the retained slot") from err
+            for role in SERVING_ROLES:
+                try:
+                    cid = self.create(target, role, include_serving_alias=not hold_before_switch)
+                except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+                    if prior_targets is None:
+                        raise
+                    raise TargetReuseUnconfirmed(
+                        f"could not confirm creation of the resumed target {role}; inspect the retained slot") from err
+                if not hold_before_switch:
+                    retirement_module().record_alias_start(self, target.view())
+                self.ops.run(["docker", "start", target.containers[role]], mutate=True)
+                if not hold_before_switch:
+                    retirement_module().confirm_alias_start(self, target.view())
+                    self.record_alias_candidate(target.containers[role], cid)
+            if not self.ops.dry_run:
+                for role in SERVING_ROLES:
+                    self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
+                                    self.cfg.ready_timeout,
+                                    container=target.containers[role] if hold_before_switch else None,
+                                    check_health=hold_before_switch)
+        if not self.ops.dry_run:
+            self.verify_assets(assets)
+        if hold_before_switch:
+            self.record_hold(state, target, record, {**fingerprints, **assets},
+                             allow_public_health_failure, allow_running_backup)
+        else:
+            self._finish_switch(state, current, target, record, create_background=True)
+        if skip_check:
+            self.log("note: this dry run did NOT verify the serving and background environment files "
+                     "(startup check skipped because migrations are pending)")
+
     @staticmethod
     def require_no_hold(state: dict[str, Any]) -> None:
         phase = (state.get("in_progress") or {}).get("phase")
         if phase == "route-sync":
             raise DeployError("route sync requires manual verification; inspect 'status' before recovery")
+        if phase == "preparing":
+            raise DeployError("release preparation is incomplete. Inspect status, then run 'resume' or 'abort'")
         if phase == "held":
             raise DeployError("a release is paused. Run 'resume' or 'abort' first")
         if phase == "aborting":
@@ -3255,6 +3321,9 @@ class Deployer:
     def resume(self) -> None:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
+        if (state.get("in_progress") or {}).get("phase") == "preparing":
+            self.resume_preparation(state)
+            return
         held, target = self.held_target(state)
         current = state["current"]
         try:
@@ -3301,9 +3370,39 @@ class Deployer:
         except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             raise DeployError(f"resume interrupted ({type(err).__name__}). Inspect 'status' before continuing") from err
 
+    def resume_preparation(self, state: dict[str, Any]) -> None:
+        try:
+            preparation = preparation_module().Preparation.reopen(self, state)
+            preparation.verify_context(recovery=True)
+            preparation.review_resume()
+        except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            raise DeployError("could not verify interrupted preparation; inspect status") from err
+        current, target = state["current"], preparation.target
+        options = preparation.progress["options"]
+        if self.ops.dry_run:
+            return
+        self.check_running_backup(current, options["allow_running_backup"])
+        self._preparation = preparation
+        record = {"started_at": now(), "action": "resume preparation", "image": target.image, "slot": target.slot}
+        try:
+            self.prepare_and_continue(state, current, target, record, **options)
+        except (DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            progress = state.get("in_progress") or {}
+            if progress and progress.get("phase") != "preparing" and isinstance(err, DeployError):
+                self._abort(state, target, err)
+            record.update(result="failed", error=str(err), steps=self.timings, finished_at=now())
+            self.record_hold_history(record)
+            raise DeployError(f"preparation resume failed: {err}. Inspect status before continuing") from err
+
     def abort(self) -> None:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
+        if (state.get("in_progress") or {}).get("phase") == "preparing":
+            try:
+                preparation_module().Preparation.reopen(self, state).abort()
+            except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+                raise DeployError("could not confirm preparation discard; inspect status and retry 'abort'") from err
+            return
         held, target = self.held_target(state, aborting=True)
         if self.upstream_fingerprint() != held["upstream_fingerprint"]:
             raise DeployError("upstream file changed during pause. Confirm the current routing before aborting")
@@ -3598,6 +3697,10 @@ class Deployer:
         if self.ops.dry_run:
             self.log(f"FAILED: {err}")
             return None
+        if isinstance(err, TargetReuseUnconfirmed):
+            self._record_unrestored(state, err, refresh_route_issues=False)
+            self.log(f"FAILED: {err}")
+            return None
         if retirement_module().exposed(self, target.view()):
             retirement_module().defer(self, target.view(), "interrupted or failed release exposed this serving")
         if isinstance(err, FallbackFailed):
@@ -3727,6 +3830,12 @@ class Deployer:
             if self._retiring_alias is not None:
                 fresh["shared_alias_retiring"] = self._retiring_alias
             save_state(self.cfg, fresh)
+
+
+def preparation_module():
+    sys.modules.setdefault("deploy", sys.modules[__name__])
+    import preparation
+    return preparation
 
 
 def retirement_module():
@@ -3995,6 +4104,8 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     elif progress and progress.get("phase") == "route-sync":
         report["in_progress"] = {**progress, "warning": ROUTE_SYNC_INTERRUPTED if
                                  lock_free or progress.get("failed") else None}
+    elif progress and progress.get("phase") == "preparing":
+        report["in_progress"] = {**progress, "warning": preparation_module().INTERRUPTED if lock_free else None}
     elif progress and lock_free and not progress.get("failed"):
         report["in_progress"] = {**progress, "phase": "interrupted", "warning": RELEASE_INTERRUPTED}
     for key in ("current", "previous"):
@@ -4051,6 +4162,9 @@ def watch_once(cfg: Config, ops: Ops, history: dict[str, list[tuple[float, int]]
         if reason:
             alerts.append({"alert": ["abort_incomplete"], "at": now(), "phase": "aborting",
                            "slot": progress["target"]["slot"], "reason": reason})
+    elif progress.get("phase") == "preparing" and lock_free:
+        alerts.append({"alert": ["release_incomplete"], "at": now(), "phase": "preparing",
+                       "step": progress.get("step"), "reason": preparation_module().INTERRUPTED})
     elif progress.get("failed"):
         alerts.append({"alert": ["release_incomplete"], "at": now(), "step": progress.get("step"),
                        "reason": progress["failed"]})
@@ -4287,8 +4401,8 @@ def main(argv: list[str] | None = None) -> int:
     p_rollback = sub.add_parser("rollback", help="switch back to the previous slot")
     p_rollback.add_argument("--allow-running-backup", action="store_true",
                             help="roll back while a scheduled backup is running")
-    sub.add_parser("resume", help="verify a paused release and continue switching")
-    sub.add_parser("abort", help="stop and remove the paused release's serving instance")
+    sub.add_parser("resume", help="verify and continue interrupted preparation or a paused release")
+    sub.add_parser("abort", help="discard confirmed preparation or a paused release")
     sub.add_parser("status", help="show current and previous release")
     sub.add_parser("migrate-state", help="explicitly migrate old standby state without changing containers")
     p_retire = sub.add_parser("retire-legacy", help="drain and stop one recorded legacy standby; retain by default")
