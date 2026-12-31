@@ -1182,7 +1182,7 @@ describe('admin UsageView Excel export', () => {
 	it('exports every exact match when fast pagination reports only one extra row', async () => {
 		const previous = currentRoute
 		currentRoute = reactive({ path: '/admin/usage', query: { request_lookup: 'msg_fixture', user_id: '7' }, hash: '' })
-		const revision = { request_match_revision: 'fixture-stable' }
+		const revision = { request_match_revision: 'fixture-stable', request_match_coverage: 'usage' }
 		list.mockResolvedValueOnce({ ...revision, items: [], total: 21, total_is_lower_bound: true })
 		const wrapper = mountRouteFilteredUsageView()
 		try {
@@ -1210,6 +1210,7 @@ describe('admin UsageView Excel export', () => {
 
 	it.each([
 		[{ request_match_revision: 'fixture-changed' }, 'matchChanged'],
+		[{ request_match_revision: 'fixture-stable', request_match_coverage: 'usage_and_recent_diagnostics' }, 'matchChanged'],
 		[{ request_match_revision: 'fixture-stable', request_match_incomplete: true }, 'matchIncomplete'],
 		[{ request_match_revision: 'fixture-stable', items: [], total: 100 }, 'matchIncomplete'],
 		[{}, 'matchUnverified'],

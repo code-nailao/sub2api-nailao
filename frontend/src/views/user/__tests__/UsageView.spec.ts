@@ -6,6 +6,7 @@ import UsageView from '../UsageView.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
+import UsageLookupEmpty from '@/features/sources/usage-lookup/UsageLookupEmpty.vue'
 
 const {
   query,
@@ -386,6 +387,28 @@ describe('user UsageView', () => {
     expect(query.mock.lastCall?.[0]).not.toHaveProperty('request_id')
     expect(query.mock.lastCall?.[0]).not.toHaveProperty('model')
     view.unmount()
+  })
+
+  it.each([
+    ['msg_fixture', 'messageHistory', { request_match_revision: 'verified' }, 'noPersonalMatch'],
+    ['resp_fixture', 'responseHistory', { request_match_incomplete: true }, 'matchEmpty'],
+  ])('explains personal lookup coverage only for the submitted ID %s', async (id, hint, meta, label) => {
+    const view = mountUsageView()
+    await flushPromises()
+    const input = view.get('input[name="request_lookup"]')
+    query.mockResolvedValueOnce({ items: [], total: 0, ...meta })
+    await input.trigger('paste', { clipboardData: { getData: () => '=' + id } })
+    await flushPromises()
+    expect(query.mock.lastCall?.[0]).toMatchObject({ request_id: id, start_date: expect.any(String), end_date: expect.any(String) })
+    const empty = view.getComponent(UsageLookupEmpty)
+    for (const key of [hint, label, 'billingUnknown', 'billingId']) expect(empty.text()).toContain(key)
+    expect(empty.find('router-link-stub').exists()).toBe(false)
+    expect(empty.text()).not.toContain('noMatchHint')
+    await input.setValue('local:another')
+    expect(empty.text()).toContain(hint)
+    await input.trigger('keydown.esc')
+    await flushPromises()
+    expect(view.findComponent(UsageLookupEmpty).exists()).toBe(false)
   })
 
   it('keeps live rows separate from history, drafts, errors, pending charges and CSV', async () => {
@@ -904,6 +927,40 @@ describe('user UsageView', () => {
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+  })
+
+  it.each(['usage', 'usage_and_recent_diagnostics'])('keeps verified personal candidates exportable within %s without inferring uniqueness', async coverage => {
+    const hint = 'coverage.' + coverage
+    const view = mountUsageView()
+    await flushPromises()
+    const result = {
+      items: [{ ...usageLog, request_match: 'message' }], total: 1,
+      request_match_revision: 'stable', request_match_coverage: coverage,
+    }
+    query.mockResolvedValueOnce(result).mockResolvedValueOnce(result)
+    await view.get('[name="request_lookup"]').trigger('paste', { clipboardData: { getData: () => 'msg_fixture' } })
+    await flushPromises()
+    expect(view.text()).toContain(hint)
+    expect(view.getComponent(UsageTable).props('data')).toEqual(result.items)
+    expect(view.getComponent({ name: 'UsageLivePanel' }).props('history')).toEqual([])
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:synthetic', revokeObjectURL: vi.fn() })
+    try {
+      await (view.vm as any).exportToCSV()
+      expect(click).toHaveBeenCalledOnce()
+      expect(query.mock.lastCall?.[0]).toMatchObject({ request_id: 'msg_fixture' })
+      expect(query.mock.lastCall?.[0]).not.toHaveProperty('request_match_coverage')
+      query.mockResolvedValueOnce({ ...result, request_match_coverage: undefined })
+      await (view.vm as any).exportToCSV()
+      expect(click).toHaveBeenCalledOnce()
+      expect(showError).toHaveBeenCalledWith('exportIncomplete')
+      expect(view.get('[role="alert"]').text()).toContain('matchChanged')
+      expect(view.text()).not.toContain(hint)
+    } finally {
+      vi.unstubAllGlobals()
+      click.mockRestore()
+    }
   })
 
   it.each([

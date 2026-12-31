@@ -21,6 +21,9 @@ const app = useAppStore()
 const id = computed(() => usageRequestLookupId(props.value))
 const sources: UsageRequestMatch[] = ['billing', 'upstream', 'diagnostic', 'client', 'gateway', 'message', 'response', 'attempt', 'row']
 const source = computed(() => props.match && sources.includes(props.match) ? text('match.' + props.match) : '')
+const copyLabel = computed(() => source.value && !props.upstream
+  ? text('copyBillingId')
+  : text('copyId', { label: props.upstream ? t('admin.usage.upstreamRequestId') : text('inputLabel') }))
 const copied = ref('')
 let timer: number | undefined
 async function copy() {
@@ -54,8 +57,8 @@ onScopeDispose(() => window.clearTimeout(timer))
       <button
         type="button"
         class="grid size-7 shrink-0 place-items-center rounded text-muted hover:bg-elevated hover:text-highlighted focus-visible:ring-2 focus-visible:ring-primary"
-        :title="t(copied === id ? 'keys.copied' : 'keys.copyToClipboard')"
-        :aria-label="text('copyId', { label: upstream ? t('admin.usage.upstreamRequestId') : text('inputLabel') })"
+        :title="copied === id ? t('keys.copied') : source ? copyLabel : t('keys.copyToClipboard')"
+        :aria-label="copyLabel"
         @click="copy"
       >
         <Icon :name="copied === id ? 'check' : 'copy'" size="sm" :class="{ 'text-success': copied === id }" aria-hidden="true" />

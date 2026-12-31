@@ -1971,6 +1971,7 @@ export type UsageRequestMatch =
 export interface UsagePage<T extends UsageLog = UsageLog> extends PaginatedResponse<T> {
   request_match_incomplete?: boolean
   request_match_revision?: string
+  request_match_coverage?: 'usage' | 'usage_and_recent_diagnostics'
 }
 
 export interface UsageLog {

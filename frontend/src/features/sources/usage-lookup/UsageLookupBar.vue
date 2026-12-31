@@ -38,10 +38,10 @@
         type="text"
         class="input min-w-0 truncate max-sm:text-base"
         :class="[clearable ? 'pr-16' : 'pr-9', { 'input-error': invalid }]"
-        :aria-describedby="messageId"
+        :aria-describedby="message ? messageId + ' ' + helpId : helpId"
         :aria-invalid="invalid || undefined"
         :placeholder="lookupText(mode === 'prefix' ? 'prefixPlaceholder' : 'placeholder')"
-        :title="lookupText('examples')"
+        :title="showHelp ? undefined : helpTitle"
         @focus="showHelp = true"
         @blur="showHelp = false"
         @input="showHelp = true"
@@ -69,26 +69,28 @@
       </div>
     </div>
     <p
-      v-show="message || showHelp"
+      v-if="message"
       :id="messageId"
       :role="invalid ? 'alert' : 'status'"
       class="mt-1.5 text-xs leading-5 [overflow-wrap:anywhere]"
-      :class="[
-        invalid ? 'text-error' : 'text-muted',
-        !invalid && !message && 'absolute bottom-full left-0 z-40 mb-2 w-[min(20rem,100%)] rounded-lg border border-default bg-default p-2 shadow-md sm:w-80',
-      ]"
+      :class="invalid ? 'text-error' : 'text-muted'"
+    >{{ message }}</p>
+    <p
+      v-show="showHelp && !invalid"
+      :id="helpId"
+      class="absolute left-0 z-40 w-[min(22rem,100%)] space-y-1 rounded-lg border border-default bg-default p-2 text-xs leading-5 text-muted shadow-md [overflow-wrap:anywhere] sm:w-[22rem]"
+      :class="message ? 'top-full mt-2' : 'bottom-full mb-2'"
     >
-      <template v-if="message">{{ message }}</template>
-      <template v-else>
-        <span class="block font-medium text-default">{{ lookupText('examples') }}</span>
-        {{ lookupText(diagnosticsTo ? 'adminHelp' : 'help') }}
-      </template>
+      <span class="block font-medium text-default">{{ lookupText(mode === 'prefix' ? 'prefixHelp' : 'billingId') }}</span>
+      <span v-if="mode === 'exact'" class="block">{{ lookupText('examples') }}</span>
+      <span class="block">{{ lookupText(mode === 'prefix' ? 'prefixExact' : 'historyCoverage') }}</span>
+      <span class="block">{{ lookupText(diagnosticsTo ? 'adminHelp' : 'help') }} {{ lookupText('shortcuts') }}</span>
     </p>
   </form>
 </template>
 
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import Icon from '@/components/icons/Icon.vue'
 import { useUsageLookupText } from './messages'
@@ -109,6 +111,10 @@ const input = ref<HTMLInputElement>()
 const showHelp = ref(false)
 const inputId = useId()
 const messageId = useId()
+const helpId = useId()
+const helpTitle = computed(() => mode.value === 'prefix'
+  ? lookupText('prefixHelp') + ' ' + lookupText('prefixExact')
+  : lookupText('billingId') + ' ' + lookupText('historyCoverage'))
 
 function submit(value: string) {
   showHelp.value = false
