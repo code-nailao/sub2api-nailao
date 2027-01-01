@@ -21,7 +21,15 @@ func verifySourcesMigrations(ctx context.Context, db *sql.DB, files fs.FS) error
 	if err != nil {
 		return err
 	}
-	return verifySourcesMigrationLedger(files, applied)
+	if err := verifySourcesMigrationLedger(files, applied); err != nil {
+		return err
+	}
+	if _, recorded := applied[deepSeekUsageRecoveryMigration]; recorded {
+		if err := verifyDeepSeekRecoveryIndex(ctx, db); err != nil {
+			return fmt.Errorf("verify recorded migration %s: %w", deepSeekUsageRecoveryMigration, err)
+		}
+	}
+	return nil
 }
 
 func readSourcesMigrationLedger(ctx context.Context, db migrationConnection) (map[string]string, error) {

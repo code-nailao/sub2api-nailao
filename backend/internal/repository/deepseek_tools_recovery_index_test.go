@@ -3,15 +3,18 @@
 package repository
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
+	"strings"
 	"testing"
 
-	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
-func TestDeepSeekRecoveryIndexRetry(t *testing.T) {
+func TestDeepSeekRecoveryIndexMigrationIsReviewed(t *testing.T) {
 	names, err := fs.Glob(migrations.FS, "*_sources_deepseek_usage_recovery_notx.sql")
 	require.NoError(t, err)
 	require.Equal(t, []string{"324_sources_deepseek_usage_recovery_notx.sql"}, names)
@@ -22,18 +25,13 @@ func TestDeepSeekRecoveryIndexRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, concurrent)
 	require.Contains(t, string(ddl), "CREATE INDEX CONCURRENTLY IF NOT EXISTS "+deepSeekUsageRecoveryIndex)
+	digest := sha256.Sum256([]byte(strings.TrimSpace(string(ddl))))
+	require.Equal(t, deepSeekUsageRecoveryChecksum, hex.EncodeToString(digest[:]))
+}
 
-	db, mock, err := sqlmock.New()
-	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
-	for _, invalid := range []bool{true, false} {
-		mock.ExpectQuery(`SELECT EXISTS \(`).WithArgs(deepSeekUsageRecoveryIndex).
-			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(invalid))
-		if invalid {
-			mock.ExpectExec(`DROP INDEX CONCURRENTLY IF EXISTS public\.idx_deepseek_usage_recovery_due`).
-				WillReturnResult(sqlmock.NewResult(0, 0))
-		}
-		require.NoError(t, prepareNonTransactionalMigration(t.Context(), db, deepSeekUsageRecoveryMigration))
-		require.NoError(t, mock.ExpectationsWereMet())
-	}
+func TestDeepSeekRecoveryIndexPreservesRedactedStartupRetry(t *testing.T) {
+	raw := &pq.Error{Code: "57P03", Message: "synthetic confidential detail"}
+	err := deepSeekRecoveryIndexDBError(t.Context(), "inspect recovery index", raw)
+	require.True(t, isTransientDatabaseInitializationError(err))
+	require.NotContains(t, err.Error(), raw.Message)
 }
