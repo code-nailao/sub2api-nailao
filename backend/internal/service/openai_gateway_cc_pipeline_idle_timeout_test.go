@@ -68,7 +68,7 @@ func TestScanCCStream_IdleTimeoutEndsHungStream(t *testing.T) {
 	var st ccStreamScanState
 	emitted := 0
 	elapsed := requireReturnsWithin(t, 10*time.Second, func() {
-		st = svc.scanCCStream(c, resp, rawChatCompletionsTestAccount(), "deepseek-v4-pro", "test cc stream", "rid_idle", time.Now(),
+		st = svc.scanCCStream(c, resp, rawChatCompletionsTestAccount(), "deepseek-v4-pro", "test cc stream", "rid_idle", time.Now(), false,
 			func(*apicompat.ChatCompletionsChunk) { emitted++ })
 	})
 
@@ -104,7 +104,7 @@ func TestScanCCStream_IdleTimeoutResetsOnEachLine(t *testing.T) {
 	var st ccStreamScanState
 	emitted := 0
 	requireReturnsWithin(t, 10*time.Second, func() {
-		st = svc.scanCCStream(c, resp, rawChatCompletionsTestAccount(), "gpt-5.4", "test cc stream", "rid_alive", time.Now(),
+		st = svc.scanCCStream(c, resp, rawChatCompletionsTestAccount(), "gpt-5.4", "test cc stream", "rid_alive", time.Now(), false,
 			func(*apicompat.ChatCompletionsChunk) { emitted++ })
 	})
 
