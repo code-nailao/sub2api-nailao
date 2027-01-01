@@ -4707,7 +4707,7 @@ def main(argv: list[str] | None = None) -> int:
     p_retire.add_argument("--timeout", type=int, default=300, help="bounded retirement wait in seconds")
     p_pending = sub.add_parser("retire-pending", help="verify and stop one retained serving process; never force-remove")
     p_pending.add_argument("--container-id", required=True)
-    p_pending.add_argument("--evidence-file", required=True, help="private evidence of external and internal ingress quiescence")
+    p_pending.add_argument("--evidence-file", help="private ingress evidence, required before the first stop attempt")
     p_pending.add_argument("--timeout", type=int, default=300)
     p_route = sub.add_parser("route", help="preview the current release's single serving route")
     p_route.add_argument("--sync", action="store_true",

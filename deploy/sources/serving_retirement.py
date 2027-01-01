@@ -397,22 +397,25 @@ def _update(runner: Any, cid: str, **fields: Any) -> dict[str, Any]:
     raise deploy.DeployError('pending retirement record disappeared')
 
 
-def _verify(runner: Any, entry: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+def _inactive_state(runner: Any, entry: dict[str, Any]) -> dict[str, Any]:
     state = _read(runner)
     if state.get('in_progress'):
         raise deploy.DeployError('finish or recover the active release before retirement')
     current = state.get('current') or {}
-    if entry['container_id'] == (runner.ops.inspect((current.get('containers') or {}).get('serving', '')) or {}).get('Id'):
+    if (current.get('containers') or {}).get('serving') == entry['name']:
         raise deploy.DeployError('current serving cannot be retired')
-    info, missing = runner.inspect_or_missing(entry['name'])
-    if missing or not info or any(info.get(k) != entry.get(v) for k, v in (('Id', 'container_id'), ('Image', 'image_id'))):
-        raise deploy.DeployError('pending serving identity cannot be confirmed')
-    process = info.get('State') or {}
-    if process.get('StartedAt') != entry['started_at']:
-        raise deploy.DeployError('pending serving restarted; old retirement evidence is invalid')
+    return state
+
+
+def _verify_route(runner: Any, state: dict[str, Any], entry: dict[str, Any], info: dict[str, Any],
+                  *, allow_draining_tcp: bool = False) -> dict[str, Any]:
     text = runner.current_upstreams()
-    serving_ports, admin_port = deploy.loaded_upstream_ports(text or '')
-    if text is None or entry['port'] in serving_ports or entry['port'] == admin_port:
+    if text is None:
+        raise deploy.DeployError('cannot read the managed route for serving retirement')
+    serving_ports, admin_port = deploy.loaded_upstream_ports(text)
+    if not serving_ports or admin_port is None:
+        raise deploy.DeployError('cannot verify the managed route for serving retirement')
+    if entry['port'] in serving_ports or entry['port'] == admin_port:
         raise deploy.DeployError('pending serving is still referenced by the managed route')
     alias = next((item for item in state.get('serving_alias_exposures', [])
                   if all(item.get(k) == entry.get(k)
@@ -436,17 +439,48 @@ def _verify(runner: Any, entry: dict[str, Any], evidence: dict[str, Any]) -> dic
     else:
         old, route_sha = alias['observation'], alias['upstream_sha256']
         old_workers = set()
-    if route_sha != hashlib.sha256(text.encode()).hexdigest():
-        # Admin-only reloads legitimately change bytes after serving removal.
-        last = state.get('serving_last_reload') or {}
-        if last.get('reload_confirmed') is not True or last.get('after_sha256') != hashlib.sha256(text.encode()).hexdigest():
-            raise deploy.DeployError('current route has no confirmed reload receipt')
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    last = state.get('serving_last_reload') or {}
+    # Admin-only reloads can change the digest after serving removal.
+    if ((last and last.get('reload_confirmed') is not True)
+            or (route_sha != digest and last.get('after_sha256') != digest)):
+        raise deploy.DeployError('current route has no confirmed reload receipt')
     sample = _probe(runner, [entry['port']])
     if sample['boot_id'] != old['boot_id'] or sample['master'] != old['master']:
         raise deploy.DeployError('Nginx master generation changed; retirement requires review')
     if (old_workers & {identity(w) for w in sample['workers']}
-            or any(w['exiting'] for w in sample['workers']) or sample['tcp']):
+            or any(w['exiting'] for w in sample['workers'])
+            or (sample['tcp'] and not allow_draining_tcp)):
         raise deploy.DeployError('old Nginx generation or TCP references remain; serving retained')
+    dump = runner.ops.run([runner.cfg.nginx_bin, '-T'], mutate=False, timeout=10).stdout
+    # A literal Nginx endpoint is checked separately from the private
+    # evidence about external routes and callers using the shared alias.
+    if deploy.legacy_module()._references_legacy_endpoint(text + '\n' + dump, entry['port'], info):
+        raise deploy.DeployError('Nginx still references the old endpoint or alias')
+    return {'checked_at': _now(), 'observation': sample, 'upstream_sha256': digest}
+
+
+def _observe_generation(runner: Any, entry: dict[str, Any]) -> dict[str, Any]:
+    info, missing = runner.inspect_or_missing(entry['name'])
+    if missing:
+        raise deploy.DeployError('serving container is missing; its exit cannot be confirmed')
+    process = (info or {}).get('State') or {}
+    if not info or not info.get('Id') or not process.get('StartedAt') or type(process.get('Running')) is not bool:
+        raise deploy.DeployError('cannot observe serving process identity or running state')
+    if (info['Id'] != entry['container_id'] or info.get('Image') != entry.get('image_id')
+            or process['StartedAt'] != entry['started_at'] or process.get('Restarting')):
+        raise deploy.DeployError('serving identity changed or is restarting; its exit cannot be confirmed')
+    return info
+
+
+def _verify(runner: Any, entry: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    state = _inactive_state(runner, entry)
+    current = state.get('current') or {}
+    if entry['container_id'] == (runner.ops.inspect((current.get('containers') or {}).get('serving', '')) or {}).get('Id'):
+        raise deploy.DeployError('current serving cannot be retired')
+    info = _observe_generation(runner, entry)
+    process = info['State']
+    proof = _verify_route(runner, state, entry, info)
     try:
         checked = dt.datetime.fromisoformat(evidence['checked_at'])
         age = (dt.datetime.now(dt.timezone.utc) - checked).total_seconds()
@@ -455,26 +489,21 @@ def _verify(runner: Any, entry: dict[str, Any], evidence: dict[str, Any]) -> dic
     if not 0 <= age <= 300:
         raise deploy.DeployError('retirement evidence is stale or future dated')
     required = {'container_id': entry['container_id'], 'started_at': entry['started_at'],
-                'upstream_sha256': hashlib.sha256(text.encode()).hexdigest(),
+                'upstream_sha256': proof['upstream_sha256'],
                 'external_routes_verified': True, 'internal_clients_verified': True}
     if any(evidence.get(k) != v for k, v in required.items()) or any(
             not isinstance(evidence.get(k), str) or not evidence[k].strip()
             for k in ('external_routes_note', 'internal_clients_note')):
         raise deploy.DeployError('private evidence must verify external routes and internal clients no longer target this process')
-    dump = runner.ops.run([runner.cfg.nginx_bin, '-T'], mutate=False, timeout=10).stdout
-    # Shared service DNS is deliberately not disconnected. Its callers require
-    # the explicit evidence above; literal endpoint references are rejected.
-    if deploy.legacy_module()._references_legacy_endpoint(text + '\n' + dump, entry['port'], info):
-        raise deploy.DeployError('Nginx still references the old endpoint or alias')
     if process.get('Running'):
         runtime = runner.runtime(entry['port'], runner.token_for(entry['view'], 'serving')) or {}
         if (runtime.get('role') != 'serving' or not runtime.get('instance_id')
                 or any(runtime.get(k) != 0 for k in ('active_http', 'active_images', 'unresolved_images', 'hijacked'))):
             raise deploy.DeployError('old serving still has active or unverified work; retained')
-    return {'checked_at': _now(), 'observation': sample, 'upstream_sha256': required['upstream_sha256']}
+    return proof
 
 
-def finalize(runner: Any, container_id: str, *, evidence_file: str, timeout: int = 300) -> None:
+def finalize(runner: Any, container_id: str, *, evidence_file: str | None = None, timeout: int = 300) -> None:
     if type(timeout) is not int or not 1 <= timeout <= 3600:
         raise deploy.DeployError('retirement timeout must be between 1 and 3600 seconds')
     entries = _read(runner).get('serving_retirements', [])
@@ -486,21 +515,23 @@ def finalize(runner: Any, container_id: str, *, evidence_file: str, timeout: int
         return
     if entry.get('phase') not in ('pending', 'stopping'):
         raise deploy.DeployError('serving is not pending retirement')
+    if entry.get('term_attempted_at'):
+        # TERM delivery could be unknown. The original verification is on
+        # disk, and no second signal or HTTP listener is required to check exit.
+        _inactive_state(runner, entry)
+        verification = entry.get('verification')
+        if not isinstance(verification, dict) or not verification.get('upstream_sha256'):
+            raise deploy.DeployError('recorded retirement verification is missing; serving retained')
+        _wait_exit(runner, entry, timeout, check_route_now=True)
+        return
+    if not evidence_file:
+        raise deploy.DeployError('--evidence-file is required before the first stop attempt')
     try:
         evidence = json.loads(Path(evidence_file).read_text())
         if not isinstance(evidence, dict):
             raise ValueError('object required')
     except (OSError, ValueError) as err:
         raise deploy.DeployError('readable private JSON evidence is required') from err
-    if entry.get('term_attempted_at'):
-        # An earlier command may have delivered TERM before its result was
-        # lost. Never reissue it, and do not require an HTTP listener that is
-        # expected to be closed during graceful shutdown.
-        state = _read(runner)
-        if state.get('in_progress') or (state.get('current') or {}).get('containers', {}).get('serving') == entry['name']:
-            raise deploy.DeployError('cannot observe retirement while this serving may be active again')
-        _wait_exit(runner, entry, timeout)
-        return
     proof = _verify(runner, entry, evidence)
     if runner.ops.dry_run:
         runner.log('DRY-RUN verified retirement; would send TERM and confirm exit')
@@ -524,20 +555,28 @@ def finalize(runner: Any, container_id: str, *, evidence_file: str, timeout: int
     _wait_exit(runner, entry, timeout)
 
 
-def _wait_exit(runner: Any, entry: dict[str, Any], timeout: int) -> None:
-    if runner.ops.dry_run:
-        return
+def _wait_exit(runner: Any, entry: dict[str, Any], timeout: int, *, check_route_now: bool = False) -> None:
     deadline = runner.ops.monotonic() + timeout
-    container_id = entry['container_id']
     while True:
-        info, missing = runner.inspect_or_missing(entry['name'])
-        process = (info or {}).get('State') or {}
-        if missing:
-            raise deploy.DeployError('serving disappeared before its exit was confirmed')
-        if not info or info.get('Id') != container_id or process.get('StartedAt') != entry['started_at']:
-            raise deploy.DeployError('serving identity changed while waiting for exit')
-        if process.get('Running') is False:
-            _update(runner, container_id, phase='retired', retired_at=_now(), exit_code=process.get('ExitCode'))
+        info = _observe_generation(runner, entry)
+        running = info['State']['Running']
+        if check_route_now or runner.ops.dry_run or not running:
+            state = _inactive_state(runner, entry)
+            _verify_route(runner, state, entry, info, allow_draining_tcp=running)
+            check_route_now = False
+        if runner.ops.dry_run:
+            if running:
+                runner.log('DRY-RUN recorded serving generation is still running. Retirement remains unconfirmed.')
+            else:
+                runner.log('DRY-RUN recorded serving generation has exited. State unchanged.')
+            return
+        if not running:
+            # The route checks can take time. Pin the generation again before
+            # writing an exit receipt, even after a successful dry run.
+            process = _observe_generation(runner, entry)['State']
+            if process['Running']:
+                raise deploy.DeployError('serving is running again; its exit cannot be confirmed')
+            _update(runner, entry['container_id'], phase='retired', retired_at=_now(), exit_code=process.get('ExitCode'))
             runner.log('serving exit confirmed; container retained')
             return
         if runner.ops.monotonic() >= deadline:

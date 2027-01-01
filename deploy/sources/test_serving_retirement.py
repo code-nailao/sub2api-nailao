@@ -2,6 +2,7 @@
 import copy
 import datetime as dt
 import hashlib
+import io
 import ipaddress
 import json
 import struct
@@ -845,6 +846,142 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.assertEqual("stopping", self.pending_for(old)["phase"])
         stop = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "kill"] and cmd[-1] == old]
         self.assertEqual(1, len(stop))
+
+    def stopping_serving(self):
+        old, entry, path, _ = self.prepared_retirement()
+        self.ops.drain_seconds[old] = 20
+        with self.assertRaisesRegex(deploy.DeployError, "still draining"):
+            self.finalize(entry, path, timeout=2)
+        self.assertEqual("stopping", self.pending_for(old)["phase"])
+        return old, self.pending_for(old), path
+
+    def retirement_cli(self, entry, *, dry_run, evidence_file=None):
+        args = ["--config", "fixture-config.json"]
+        if dry_run:
+            args.append("--dry-run")
+        args.extend(["retire-pending", "--container-id", entry["container_id"]])
+        if evidence_file is not None:
+            args.extend(["--evidence-file", str(evidence_file)])
+        with (mock.patch.object(self.ops, "dry_run", dry_run),
+              mock.patch.object(deploy.Config, "load", return_value=self.cfg),
+              mock.patch.object(deploy, "Ops", return_value=self.ops),
+              mock.patch("sys.stderr", new_callable=io.StringIO) as stderr):
+            code = deploy.main(args)
+        return code, stderr.getvalue()
+
+    def test_dry_run_observes_running_then_exited_without_requiring_the_original_evidence_file(self):
+        old, entry, path = self.stopping_serving()
+        before = Path(self.cfg.state_file).read_bytes()
+        command_start = len(self.ops.commands)
+        http_start = len(self.http_calls)
+
+        self.tcp = [{"port": entry["port"], "state": "ESTAB"}]
+        for evidence_file in (path, None):
+            code, error = self.retirement_cli(entry, dry_run=True, evidence_file=evidence_file)
+            self.assertEqual(0, code, error)
+            self.assertIn("recorded serving generation is still running", self.ops.logs[-1])
+            if evidence_file:
+                path.unlink()
+        self.ops.sleep(25)
+        self.tcp.clear()
+        code, error = self.retirement_cli(entry, dry_run=True)
+
+        self.assertEqual(0, code, error)
+        self.assertIn("recorded serving generation has exited", self.ops.logs[-1])
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.assertEqual([], self.http_calls[http_start:])
+        self.assertTrue(all(cmd == [self.cfg.nginx_bin, "-T"] for cmd in self.ops.commands[command_start:]))
+        self.assertIn(old, self.ops.containers)
+        self.assertEqual(entry, self.pending_for(old))
+
+    def test_dry_run_distinguishes_changed_missing_and_unobserved_processes(self):
+        old, entry, _ = self.stopping_serving()
+        before = Path(self.cfg.state_file).read_bytes()
+
+        with mock.patch.object(self.ops, "inspect", return_value=None):
+            code, error = self.retirement_cli(entry, dry_run=True)
+        self.assertEqual(1, code)
+        self.assertIn("cannot observe serving process", error)
+
+        self.ops.containers[old]["State"]["StartedAt"] = "2021-01-01T00:00:00+00:00"
+        code, error = self.retirement_cli(entry, dry_run=True)
+        self.assertEqual(1, code)
+        self.assertIn("serving identity changed", error)
+
+        self.ops.containers.pop(old)
+        code, error = self.retirement_cli(entry, dry_run=True)
+        self.assertEqual(1, code)
+        self.assertIn("serving container is missing", error)
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+
+    def test_first_stop_and_resume_reject_missing_verification(self):
+        old, entry, _, _ = self.prepared_retirement()
+        before = Path(self.cfg.state_file).read_bytes()
+        code, error = self.retirement_cli(entry, dry_run=False)
+        self.assertEqual(1, code)
+        self.assertIn("--evidence-file is required", error)
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.assert_preserved(old)
+
+        path, _ = self.evidence_for(entry)
+        self.ops.drain_seconds[old] = 20
+        with self.assertRaisesRegex(deploy.DeployError, "still draining"):
+            self.finalize(entry, path, timeout=2)
+        state = self.state()
+        state["serving_retirements"][0].pop("verification")
+        deploy.save_state(self.cfg, state)
+        before = Path(self.cfg.state_file).read_bytes()
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                code, error = self.retirement_cli(entry, dry_run=dry_run)
+                self.assertEqual(1, code)
+                self.assertIn("recorded retirement verification is missing", error)
+                self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+
+    def test_resume_rechecks_live_route_and_process_after_successful_dry_run(self):
+        old, entry, _ = self.stopping_serving()
+        self.ops.sleep(25)
+        code, error = self.retirement_cli(entry, dry_run=True)
+        self.assertEqual(0, code, error)
+        current_route = self.ops.files[self.cfg.upstream_file]
+
+        state = self.state()
+        deploy.save_state(self.cfg, {**state, "in_progress": {"step": "fixture switch"}})
+        code, error = self.retirement_cli(entry, dry_run=True)
+        self.assertEqual(1, code)
+        self.assertIn("active release", error)
+        deploy.save_state(self.cfg, state)
+
+        before = Path(self.cfg.state_file).read_bytes()
+        self.ops.files[self.cfg.upstream_file] = deploy.replace_serving(current_route, [entry["port"]])
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                code, error = self.retirement_cli(entry, dry_run=dry_run)
+                self.assertEqual(1, code)
+                self.assertIn("still referenced by the managed route", error)
+                self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.ops.files[self.cfg.upstream_file] = current_route
+
+        process = self.ops.containers[old]["State"]
+        process["StartedAt"] = "2021-01-01T00:00:00+00:00"
+        code, error = self.retirement_cli(entry, dry_run=False)
+        self.assertEqual(1, code)
+        self.assertIn("serving identity changed", error)
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        process["StartedAt"] = entry["started_at"]
+
+        self.tcp = [{"port": entry["port"], "state": "ESTAB"}]
+        code, error = self.retirement_cli(entry, dry_run=False)
+        self.assertEqual(1, code)
+        self.assertIn("TCP references remain", error)
+        self.assertEqual(before, Path(self.cfg.state_file).read_bytes())
+        self.tcp.clear()
+
+        code, error = self.retirement_cli(entry, dry_run=False)
+        self.assertEqual(0, code, error)
+        self.assertEqual("retired", self.pending_for(old)["phase"])
+        stops = [cmd for cmd in self.ops.commands if cmd[:2] == ["docker", "kill"] and cmd[-1] == old]
+        self.assertEqual(1, len(stops))
 
     def test_failed_probe_cannot_be_interpreted_as_no_workers_or_no_tcp(self):
         with mock.patch.object(self.module, "observe", return_value={"verified": False, "workers": [], "tcp": []}):
