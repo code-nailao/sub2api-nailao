@@ -1317,16 +1317,16 @@
         "media_engine_admission_isolation",
         "media_engine_native_boundary"
       ],
-      "sha256": "da0260469a323f9cc395906d7bfd315b4e80bc458cf7330a8c24982bb8f933b2",
-      "reason": "Controls which writer may submit media engine image tasks through a durable, revisioned admission journal with hold barriers and stale-revision rejection, and returns only neutral validation and failure fields to users. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+      "sha256": "67a66ca7da1425cbb709e57dcbc09884f591e37e67419533a5fc407dbca9b149",
+      "reason": "Controls which writer may submit media engine image tasks through a durable, revisioned admission journal with hold barriers and stale-revision rejection, and returns only neutral validation and failure fields to users. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Reports engine-managed recovery separately from manual intervention on admission and both lookups."
     },
     {
       "path": "backend/internal/handler/sources_media_engine_privacy_test.go",
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "3c204b3ba46cfefcfaaefcdde7162e5f9a031322f8aab58af32fdd169fde4ed8",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that user-visible output does not carry engine internals."
+      "sha256": "b9aa3e3c251b3cd145407719d4c49ce5653b490c6743b0a1169ddeb537afc530",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that user-visible output does not carry engine internals. Verifies automatic recovery, release, disabled policy and exceptional review over the task endpoint."
     },
     {
       "path": "backend/internal/handler/sources_media_engine_routing_test.go",
@@ -1960,6 +1960,30 @@
       ],
       "sha256": "e219584782fa7a169873b54a756e360ee7ee6d7703a3dabd099f5062009b4f66",
       "reason": "Stores request-speed tier choices on keys, groups and account-group links for groups that enable them, saving key, group and account configuration in one transaction under an advisory lock; this adds schema fields, generated Ent code, repository methods and DTO fields. Tests for this behaviour."
+    },
+    {
+      "path": "backend/internal/repository/backup_pg_dumper.go",
+      "sha256": "4e0de01a170b91efe464f246f358e551ad747021e1f7c0225c5185dc8f063461",
+      "reason": "Tags the current pg_dump session for read-only pressure sampling and stops sampling when the reader closes. Includes the task cancellation cause with pg_dump failure.",
+      "features": [
+        "backup_export_pressure"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_backup_dump_pressure.go",
+      "sha256": "d2e2abfc86c5cd37bbe2e75f594fbd86d234d548ccc769cd47d6067d04b388f0",
+      "reason": "Reads only aggregate snapshot age and lock wait state for the current dump and visible peer sessions. Bounds sampling independently of the migration lock and emits one warning per condition during export.",
+      "features": [
+        "backup_export_pressure"
+      ]
+    },
+    {
+      "path": "backend/internal/repository/sources_backup_dump_pressure_pg_test.go",
+      "sha256": "79a4c7f345e4601054661f0f8f45a5c25ecc1562af094879d46297afa50d8cbc",
+      "reason": "Exercises the warnings with a socket-only PostgreSQL cluster and a non-superuser, verifies that cancellation leaves concurrent writers intact and releases the migration lock, and restores a new dump.",
+      "features": [
+        "backup_export_pressure"
+      ]
     },
     {
       "path": "backend/internal/repository/backup_s3_store.go",
@@ -2692,19 +2716,21 @@
       "features": [
         "user_dashboard_rollups",
         "usage_lookup_read_performance",
-        "usage_list_summary"
+        "usage_list_summary",
+        "api_key_dashboard_read"
       ],
-      "sha256": "3396bc3c5ee878933451f10da4760eaab9fc5986ac096209083377b3f7b14a9a",
-      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool. Keep independent personal and administrator label statement slots on each usage repository."
+      "sha256": "0680fad738d35564f9790bd8731ea3807988a919119c3744f11550ae320e3c7f",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool. Keep independent personal and administrator label statement slots on each usage repository. Owns the bounded set of API key dashboard queries for this repository."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
       "features": [
         "admin_history_retention",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "api_key_dashboard_read"
       ],
-      "sha256": "22b69ae01f70ae5a3d311c74f211a516bf3d21d94f2096f0df1730770f995bc8",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Routes per-user totals through the shared history reader when configured."
+      "sha256": "f17a9abd537ad6bc58a999e4d8679df5b520de0fede9fe26e4e422e3f8f298b0",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Routes per-user totals through the shared history reader when configured. Moves API key statistics to a dedicated single-statement snapshot and leaves the per-user path independent."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_group_summary_test.go",
@@ -3461,10 +3487,11 @@
         "backup_bounded_disk",
         "backup_connection_credentials",
         "backup_execution_deadline",
+        "backup_export_pressure",
         "scheduled_backup_handoff"
       ],
-      "sha256": "c7e8430f1983a7f5eb14b4e758621e648f7df04080f583f9c09c457dd00d1c3b",
-      "reason": "Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Builds the full backup gzip once and uploads each part as an offset range of that file instead of writing separate temporary part files, so a backup needs only one copy of disk space. Lets admitted scheduled backup creation keep its own deadline during shutdown, while retention cleanup remains cancellable under the original shutdown grace period. Reuses a saved S3 secret for connection tests when the endpoint and access key match. An explicit endpoint can be tried with a different signing region. An implicit endpoint still requires a matching region. A bucket change is allowed when both configurations use path-style addressing. The addressing mode can change. An optional trailing slash matches at the root or in path-style addressing. A non-empty virtual-hosted path must match verbatim."
+      "sha256": "09d604c5ba63705b92106565a6b0d3a1c043ae50f715a14bb0a7e06db4c145dc",
+      "reason": "Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Builds the full backup gzip once and uploads each part as an offset range of that file instead of writing separate temporary part files, so a backup needs only one copy of disk space. Lets admitted scheduled backup creation keep its own deadline during shutdown, while retention cleanup remains cancellable under the original shutdown grace period. Reuses a saved S3 secret for connection tests when the endpoint and access key match. An explicit endpoint can be tried with a different signing region. An implicit endpoint still requires a matching region. A bucket change is allowed when both configurations use path-style addressing. The addressing mode can change. An optional trailing slash matches at the root or in path-style addressing. A non-empty virtual-hosted path must match verbatim. Records export and upload timings separately, cancels the export command on local archive failure and saves the failed backup record with a fresh bounded context."
     },
     {
       "path": "backend/internal/service/backup_service_test.go",
@@ -3475,6 +3502,14 @@
       ],
       "sha256": "a0ceadac4c1534aff3a95b93f233dc3492303df9967e3ac6a59e005bb6ec317b",
       "reason": "Gives manual and scheduled backups a two-hour total deadline with a matching but separate lease, and keeps the restore and record-write deadlines independent, so long backups are neither cut short nor left stale. Builds the full backup gzip once and uploads each part as an offset range of that file instead of writing separate temporary part files, so a backup needs only one copy of disk space. Tests for this behaviour. Covers saved-secret reuse for either addressing mode at the saved S3 target and for bucket changes in path style. Rejects endpoint, access key and virtual-hosted bucket changes, as well as region changes when the endpoint is implicit. Verifies that a signing region change for an explicit endpoint leaves the signed request destination unchanged. Uses the S3 SDK with an in-memory transport to verify the signed request paths in both addressing modes, including refusal to reuse secrets if a slash changes the virtual-hosted path."
+    },
+    {
+      "path": "backend/internal/service/sources_backup_export_cancel_test.go",
+      "sha256": "d5481b7356a168819a5435838e89224aaf5d604c846338351c2904d7d32b4940",
+      "reason": "Checks scheduled and manual cancellation after partial export, including failed records, temporary archive cleanup and continued restore from the previous successful backup.",
+      "features": [
+        "backup_export_pressure"
+      ]
     },
     {
       "path": "backend/internal/service/backup_shutdown_test.go",
@@ -5561,16 +5596,16 @@
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "f75930e12f41ed9d268e624e5f600fd15858379d9276610af5a77cc8b2e433e8",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+      "sha256": "5787fe4e169d168b59c7a60600b08dd55d1fdaf6b0e735fd0f479c61339e21a8",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Logs only the failed stage and HTTP status for unconfirmed native image results."
     },
     {
       "path": "backend/internal/service/sources_media_engine_native_test.go",
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "d2b1522232025a81b957b5cf364bcb0c9869d5e72aa7ac245cb6e481eada2116",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour."
+      "sha256": "137f98e8e40d9f05bc8ea2d215bc96a21d796ea8ba1e55070a1452bf63f94e3c",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Exercises native response failures and verifies that diagnostics exclude request and response content."
     },
     {
       "path": "backend/internal/service/sources_media_engine_pricing_test.go",
@@ -23603,6 +23638,22 @@
       ]
     },
     {
+      "path": "backend/internal/repository/sources_usage_mixed_load_test.go",
+      "sha256": "e4bdc4114589a1473707355228248d007c65561197def9d17a2ee17a79753117",
+      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns. Pause the disposable Redis server to verify explicit degradation, continued settlement and recovery of the same live request. Exercise unmetered failure, downstream disconnect, client tool and conflicting terminal streams under concurrent reads, verifying their individual settlement and attribution.",
+      "features": [
+        "usage_combined_load_validation"
+      ]
+    },
+    {
+      "path": "backend/internal/sourcesdiagnostics/usage_lookup_write_cost_test.go",
+      "sha256": "a6da93924cc99fe37f2df9fb0716760b075718f5a8f2b76205fd624d5ae7ec2a",
+      "reason": "Measure synthetic usage digest and index writes with identical input, and verify and measure an admitted diagnostic batch on disposable PostgreSQL.",
+      "features": [
+        "usage_combined_load_validation"
+      ]
+    },
+    {
       "path": "backend/internal/repository/sources_usage_message_pg_test.go",
       "sha256": "1e045468d54d64271ec30ff9b50b2af1dbdd8a0161f174f9057dbae6ee9dce19",
       "reason": "Drive synthetic HTTP results through settlement, all usage writers, deep lookups, partial index plans and duplicate claim ordering. Verify that a newly sampled duplicate cannot identify an older unmarked row, including malformed writer markers.",
@@ -23641,6 +23692,38 @@
       "features": [
         "usage_list_summary"
       ]
+    },
+    {
+      "path": "backend/internal/handler/gateway_handler_usage_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "ec19eb6f939ca35c74afcbaab766a5b4738ea6f2e77a11a7717e0dd66e3b9af4",
+      "reason": "Verifies an unavailable key summary is omitted while quota and the existing daily and model windows remain available."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "b0349c0a4d5d0485ede60e7b95e6bec87631b37f7cc456ff16e22122c250eae2",
+      "reason": "Coalesces overlapping authorized API key summary reads by viewer, key and local day with bounded waiting time and reader count. Reads retained lifetime data and the two existing windows in one snapshot."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard_pg_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "8e13e92119a6d42c5ba2e79f1fa0ac9c0bd92189605eb4101a6c571ffdf3b5a0",
+      "reason": "Checks retained-history coverage, window boundaries, archive exclusion, and cancellation of overlapping queries in a temporary PostgreSQL instance."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "e6878446a12ecd5c6951c345b1c137e78bbc77744005e7f218226e40983d8b8c",
+      "reason": "Verifies separate authorization scopes and day bounds, fresh reads after completion and errors, independent cancellation, and limits on query admission and waiting."
     }
   ],
   "scope": [

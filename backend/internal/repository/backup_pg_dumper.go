@@ -13,6 +13,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 )
 
 // PgDumper implements service.DBDumper using pg_dump/psql
@@ -20,6 +21,7 @@ type PgDumper struct {
 	cfg            *config.DatabaseConfig
 	db             *sql.DB
 	commandContext func(context.Context, string, ...string) *exec.Cmd
+	pressure       backupDumpPressurePolicy
 }
 
 // NewPgDumper creates a new PgDumper
@@ -28,6 +30,11 @@ func NewPgDumper(cfg *config.Config, db *sql.DB) service.DBDumper {
 		cfg:            &cfg.Database,
 		db:             db,
 		commandContext: exec.CommandContext,
+		pressure: backupDumpPressurePolicy{
+			interval:        15 * time.Second,
+			longSnapshotAge: 10 * time.Minute,
+			waitingQueryAge: 5 * time.Second,
+		},
 	}
 }
 
@@ -66,6 +73,8 @@ func (d *PgDumper) Dump(ctx context.Context) (io.ReadCloser, error) {
 		commandContext = exec.CommandContext
 	}
 	cmd := commandContext(ctx, "pg_dump", args...)
+	applicationName := "sub2api-backup-" + uuid.NewString()
+	cmd.Env = append(cmd.Environ(), "PGAPPNAME="+applicationName)
 	if d.cfg.Password != "" {
 		cmd.Env = append(cmd.Environ(), "PGPASSWORD="+d.cfg.Password)
 	}
@@ -83,7 +92,13 @@ func (d *PgDumper) Dump(ctx context.Context) (io.ReadCloser, error) {
 		return nil, errors.Join(fmt.Errorf("start pg_dump: %w", err), releaseLock())
 	}
 
-	return &cmdReadCloser{ReadCloser: stdout, cmd: cmd, release: releaseLock}, nil
+	pressureCtx, stopPressure := context.WithCancel(ctx)
+	if d.pressure.interval > 0 {
+		go d.pressure.watch(pressureCtx, d.db, applicationName)
+	}
+	return &cmdReadCloser{
+		ReadCloser: stdout, cmd: cmd, ctx: ctx, stopPressure: stopPressure, release: releaseLock,
+	}, nil
 }
 
 func releaseBackupMigrationLock(conn *sql.Conn) error {
@@ -135,20 +150,23 @@ func (d *PgDumper) Restore(ctx context.Context, data io.Reader) error {
 // cmdReadCloser wraps a command stdout pipe and waits for the process on Close
 type cmdReadCloser struct {
 	io.ReadCloser
-	cmd       *exec.Cmd
-	release   func() error
-	closeOnce sync.Once
-	closeErr  error
+	cmd          *exec.Cmd
+	ctx          context.Context
+	stopPressure context.CancelFunc
+	release      func() error
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 func (c *cmdReadCloser) Close() error {
 	c.closeOnce.Do(func() {
+		c.stopPressure()
 		var closeErrs []error
 		if err := c.ReadCloser.Close(); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("close pg_dump stdout: %w", err))
 		}
 		if err := c.cmd.Wait(); err != nil {
-			closeErrs = append(closeErrs, fmt.Errorf("pg_dump exited with error: %w", err))
+			closeErrs = append(closeErrs, fmt.Errorf("pg_dump exited with error: %w", err), context.Cause(c.ctx))
 		}
 		if c.release != nil {
 			if err := c.release(); err != nil {

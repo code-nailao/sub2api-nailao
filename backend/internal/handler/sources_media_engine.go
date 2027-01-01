@@ -117,8 +117,8 @@ func (h *AsyncImageHandler) trySourcesMediaEngineSubmit(c *gin.Context) bool {
 	c.Header("Location", imageTaskPollURL(c.Request.URL.Path, task.ID))
 	c.Header("Retry-After", "3")
 	c.Header("Cache-Control", "no-store")
-	value := sourcesPublicImageTask(task)
-	if !h.addSourcesResult(c, task, value) {
+	value := h.sourcesTaskResponse(c, task)
+	if value == nil {
 		return true
 	}
 	value["poll_url"] = imageTaskPollURL(c.Request.URL.Path, task.ID)
@@ -172,13 +172,13 @@ func (h *AsyncImageHandler) getSourcesMediaEngine(c *gin.Context) {
 		imageTaskJSONError(c, 410, "task_expired", "image result retention period ended")
 		return
 	}
-	value := sourcesPublicImageTask(task)
-	if !h.addSourcesResult(c, task, value) {
+	value := h.sourcesTaskResponse(c, task)
+	if value == nil {
 		return
 	}
 	c.JSON(200, value)
 }
-func sourcesPublicImageTask(t *mediaengine.Task) gin.H {
+func sourcesPublicImageTask(t *mediaengine.Task, recovery mediaengine.RecoverySummary) gin.H {
 	status := "processing"
 	switch t.Phase {
 	case "completed":
@@ -193,7 +193,11 @@ func sourcesPublicImageTask(t *mediaengine.Task) gin.H {
 	if t.Phase == "failed" {
 		out["error"] = gin.H{"code": sourcesPublicImageFailure(t.Failure), "message": "image task ended without a successful result"}
 	}
-	if t.Phase == "unknown" || t.Phase == "delivery_review" {
+	if t.Phase == "unknown" && recovery.Status == "recovering" {
+		out["recovery_status"] = recovery.Status
+		out["recovery_deadline_at"] = recovery.DeadlineAt
+	} else if t.Phase == "unknown" || t.Phase == "delivery_review" {
+		out["recovery_status"] = "manual_required"
 		out["requires_review"] = true
 		out["review_reason"] = "image_task_requires_review"
 	}
@@ -229,7 +233,8 @@ func (h *AsyncImageHandler) SourcesMediaEngineReview(c *gin.Context) {
 	}
 	items := []gin.H{}
 	for _, t := range tasks {
-		item := sourcesPublicImageTask(t)
+		recovery := h.mediaEngine.RecoverySummary(t)
+		item := sourcesPublicImageTask(t, recovery)
 		item["user_id"] = t.Owner.UserID
 		item["api_key_id"] = t.Owner.KeyID
 		item["group_id"] = t.Owner.GroupID
@@ -240,7 +245,6 @@ func (h *AsyncImageHandler) SourcesMediaEngineReview(c *gin.Context) {
 			item["reserved_amount"] = amount
 		}
 		item["upstream_reference"] = t.UpstreamID
-		recovery := h.mediaEngine.RecoverySummary(t)
 		item["recovery_status"] = recovery.Status
 		item["manual_action_required"] = recovery.ManualActionRequired
 		if recovery.DeadlineAt > 0 {
@@ -302,8 +306,8 @@ func (h *AsyncImageHandler) lookupSourcesMediaEngine(c *gin.Context) {
 		imageTaskJSONError(c, 410, "task_expired", "image result retention period ended")
 		return
 	}
-	out := sourcesPublicImageTask(task)
-	if !h.addSourcesResult(c, task, out) {
+	out := h.sourcesTaskResponse(c, task)
+	if out == nil {
 		return
 	}
 	out["poll_url"] = imageTaskPollURL(c.Request.URL.Path, task.ID)
@@ -329,15 +333,21 @@ func (h *AsyncImageHandler) auditSourcesMediaEngine(c *gin.Context, key *service
 	return true
 }
 
-func (h *AsyncImageHandler) addSourcesResult(c *gin.Context, t *mediaengine.Task, out gin.H) bool {
+// New submissions and both lookup paths must describe the same stored task.
+func (h *AsyncImageHandler) sourcesTaskResponse(c *gin.Context, t *mediaengine.Task) gin.H {
+	var recovery mediaengine.RecoverySummary
+	if t.Phase == "unknown" {
+		recovery = h.mediaEngine.RecoverySummary(t)
+	}
+	out := sourcesPublicImageTask(t, recovery)
 	if t.Phase != "completed" {
-		return true
+		return out
 	}
 	result, err := h.mediaEngine.Result(c.Request.Context(), t)
 	if err != nil {
 		sourcesImageError(c, err)
-		return false
+		return nil
 	}
 	out["result"] = result
-	return true
+	return out
 }

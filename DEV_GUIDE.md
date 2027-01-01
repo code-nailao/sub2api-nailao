@@ -56,6 +56,14 @@ pnpm build
 
 `pnpm lint` 会自动修复；只检查时用 `lint:check`。修改依赖要一并提交 `pnpm-lock.yaml`。交互或样式变化要在真实浏览器中检查桌面、手机和不同权限，编译成功不等于页面验收。
 
+主站前端全量测试分片可以在 **Main Frontend Vitest Observation** 手动运行。也可用 Node 24、固定 pnpm 和已安装的锁定依赖，在仓库根目录运行：
+
+```sh
+python3 -B scripts/sources_validation/vitest_shards.py
+```
+
+同一运行器先跑一次未分片全量，再并行跑三片。两轮各限三个 worker，禁用 Vitest 结果缓存。观察运行记录每片耗时、并行总耗时和各片进程耗时之和。耗时比较还需核对 Actions 的排队和依赖准备时间。脚本按 Vitest 实际发现清单核对文件，并比较两轮的用例和状态。失败、缺片、重复、未执行或超时均报失败。两轮状态不一致的用例需要单独复跑。排查时可用 `--output` 指定一个尚不存在的本地目录，保留合成测试的原始 JSON 和日志。原有 lint、类型检查和关键用例继续由 `make test-frontend` 检查。
+
 ```sh
 # 后端
 cd backend

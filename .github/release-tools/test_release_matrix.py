@@ -234,9 +234,10 @@ class CleanComponentScopeTests(unittest.TestCase):
         return argparse.Namespace(bundle=str(bundle), output=str(root / 'publication'), sha='a' * 40,
                                   version=version, ci=str(ci), components='auto', resume=None)
 
-    def publish_fixture(self, args):
+    def publish_fixture(self, args, *, registry=None, interrupt_after_push=False):
         publisher = scoped.native_module('publish')
-        inspected, built, published = [], [], {}
+        inspected, built = [], []
+        published = {} if registry is None else registry
         def inspect(ref):
             inspected.append(ref)
             return published.get(ref)
@@ -251,6 +252,8 @@ class CleanComponentScopeTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
         original_confirm = publisher.confirm_image
         def confirm(path, receipt, component, image):
+            if interrupt_after_push:
+                raise InterruptedError('interrupted between push and receipt')
             return original_confirm(path, receipt, component, image, inspect_image=inspect)
         with patch.object(publisher, 'inspect', side_effect=inspect), patch.object(publisher, 'confirm_image', side_effect=confirm), patch.object(publisher.subprocess, 'run', side_effect=run):
             scoped.publish_images(args, publisher=publisher)
@@ -329,6 +332,75 @@ class CleanComponentScopeTests(unittest.TestCase):
             with patch.object(scoped, 'native_module', side_effect=AssertionError('must not load publisher')):
                 with self.assertRaisesRegex(ValueError, 'scope changed'):
                     scoped.publish_images(args)
+
+    def interrupted_image_push(self, root):
+        args, registry = self.fixture(root), {}
+        with self.assertRaises(InterruptedError):
+            self.publish_fixture(args, registry=registry, interrupt_after_push=True)
+        original = Path(args.output)
+        args.resume = str(original / 'published-images.json')
+        args.output = str(Path(root) / 'retry')
+        self.assertEqual(json.loads(Path(args.resume).read_text())['images'], {})
+        return args, registry, original
+
+    def test_resume_uses_original_builder_digest_without_pushing_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, registry, original = self.interrupted_image_push(tmp)
+            # A Main-only retry must ignore any file outside the original scope.
+            (original / 'portal-image-metadata.json').write_text('invalid fixture')
+            ref = scoped.REPOSITORIES['main'] + ':v' + args.version
+            receipt, inspected, built = self.publish_fixture(args, registry=registry)
+            self.assertEqual(inspected, [ref])
+            self.assertEqual(built, [])
+            self.assertEqual(receipt['images']['main']['digest'], registry[ref])
+            self.assertIs(receipt['images']['main']['registry_verified'], True)
+
+            args.resume = str(Path(args.output) / 'published-images.json')
+            args.output = str(Path(tmp) / 'retry-again')
+            second, inspected, built = self.publish_fixture(args, registry=registry)
+            self.assertEqual(second['images'], receipt['images'])
+            self.assertEqual(inspected, [ref])
+            self.assertEqual(built, [])
+
+    def test_resume_refuses_unverified_builder_evidence_before_any_push(self):
+        cases = {
+            'missing metadata': 'without its original receipt',
+            'invalid metadata': 'invalid builder metadata JSON',
+            'missing tag': 'published digest missing or changed',
+            'changed tag': 'published digest missing or changed',
+            'other build bundle': 'resume identity differs',
+        }
+        for change, error in cases.items():
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                args, registry, original = self.interrupted_image_push(tmp)
+                metadata = original / 'main-image-metadata.json'
+                ref = scoped.REPOSITORIES['main'] + ':v' + args.version
+                if change == 'missing metadata':
+                    metadata.unlink()
+                elif change == 'invalid metadata':
+                    digest = registry[ref]
+                    metadata.write_text(
+                        '{"containerimage.digest": "%s", "containerimage.digest": "%s"}' % (digest, digest)
+                    )
+                elif change == 'missing tag':
+                    del registry[ref]
+                elif change == 'changed tag':
+                    registry[ref] = 'sha256:' + 'e' * 64
+                elif change == 'other build bundle':
+                    receipt = json.loads(Path(args.resume).read_text())
+                    receipt['build_manifest_sha256'] = 'f' * 64
+                    Path(args.resume).write_text(json.dumps(receipt))
+                publisher = scoped.native_module('publish')
+                with (patch.object(publisher, 'inspect', side_effect=registry.get) as inspect,
+                      patch.object(publisher.subprocess, 'run') as build,
+                      self.assertRaisesRegex(ValueError, error)):
+                    scoped.publish_images(args, publisher=publisher)
+                build.assert_not_called()
+                if change in ('invalid metadata', 'other build bundle'):
+                    inspect.assert_not_called()
+                if change in ('missing tag', 'changed tag'):
+                    partial = json.loads((Path(args.output) / 'published-images.json').read_text())
+                    self.assertIs(partial['images']['main']['registry_verified'], False)
 
     def test_wrong_component_tag_source_and_unverified_digest_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

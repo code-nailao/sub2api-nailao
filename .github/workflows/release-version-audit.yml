@@ -1,0 +1,37 @@
+name: Main release version audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Fixed numeric release version to audit (for example v0.2.100)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Report fixed release identity from public metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUDIT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/sources_release/version_audit.py -- "$AUDIT_VERSION" | tee "$RUNNER_TEMP/version-audit.json"
+          {
+            echo '### Public release metadata observation'
+            echo
+            echo '~~~json'
+            cat "$RUNNER_TEMP/version-audit.json"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
