@@ -79,6 +79,10 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 
 后端作业使用本地组合动作 `.github/actions/go-cache`。模块缓存由依赖和工具链标识，构建缓存按任务族和源码树更新；仅调整版本不新存整份缓存，Go 仍自行核验具体编译输入，任何缓存命中都不代替测试。只有主线 push 的指定作业可保存，PR 仅读取。必要时通过 `CI_GO_CACHE_MODE` 退回旧合并缓存，不清空共享缓存。
 
+服务包集成作业分别记录编译、用例发现和两个分区的执行耗时。需要评估预热时，可在 main 手动运行 [Integration cache observation](.github/workflows/integration-cache-observation.yml)。它使用与正式服务包集成相同的工具链、构建标签和包，分别使用现有缓存、空构建缓存，以及同一运行器刚填充的构建缓存编译。模块依赖提前准备，编译期间禁止再下载模块。工作流只读远端缓存，编译产物只用于计时，不运行测试。独立实验结果不参与合并和发版门禁。
+
+对照时从实验摘要取编译时间、缓存命中类型和占用，从作业查看恢复耗时、排队及整条 CI 耗时。未恢复缓存时检查恢复作业日志以区分普通未命中和工具故障。同一运行器的预热结果不包含缓存上传或下载，也不代表 CI 墙钟收益。只有在多次同类运行中确认节省覆盖缓存传输和额外运行器成本，并缩短整条 CI 的关键路径，才评估保留专用缓存。
+
 集成测试先确认使用专用的数据库、Redis 和网络；真实支付、模型和 SMTP 出口默认不可达。给 interface 加方法后补全测试替身；Ent 生成物和 schema 一起提交，避免只交半套代码。
 
 管理端 PostgreSQL 集成夹具在 `/tmp` 下创建独立私有目录，仅监听 Unix socket 并在结束后清理，目录长度不依赖检出路径或 `TMPDIR`。定向验证可运行 `go test -tags=integration ./internal/handler/admin -run '^TestAdmin(Deposit|UsageLookup)Postgres$' -count=1`；仍需本机 PostgreSQL 工具，不读取应用数据库连接配置。
