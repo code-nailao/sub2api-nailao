@@ -11,12 +11,17 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"go.uber.org/zap"
 	"sources.local/mediaengine"
 )
+
+// PoolModeRetryDelay is shared with the gateway's ordinary same-account retry.
+const PoolModeRetryDelay = 500 * time.Millisecond
 
 // Native image calls run inside the existing durable job and native money
 // boundary. Legacy remote task IDs still use their original polling protocol.
@@ -218,7 +223,14 @@ func (p sourcesNativeImageProvider) Generate(ctx context.Context, t *mediaengine
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		switch response.StatusCode {
+		status := response.StatusCode
+		if verifiedImageCapacityRejection(response) || verifiedImageClientRejection(response) {
+			if t.SubmitRetries < ticket.PoolRetryLimit && slices.Contains(ticket.PoolRetryStatuses, status) {
+				return nil, &mediaengine.RetryRejected{Delay: PoolModeRetryDelay}
+			}
+			return nil, mediaengine.ErrRejected
+		}
+		switch status {
 		case 400, 401, 403, 404, 413, 422:
 			return nil, mediaengine.ErrRejected
 		}
@@ -244,4 +256,20 @@ func (p sourcesNativeImageProvider) Generate(ctx context.Context, t *mediaengine
 		ref = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 	}
 	return []string{ref}, nil
+}
+
+// A malformed prompt or unsupported option cannot succeed by repeating it.
+func verifiedImageClientRejection(resp *http.Response) bool {
+	switch resp.StatusCode {
+	case http.StatusBadRequest:
+		return inspectRejectionBody(resp, func(status int, body []byte) int {
+			if isOpenAITransientProcessingError(status, "", body) || isOpenAICompatibleModelNotFound400(body) {
+				return verifiedRejectionBody(status, body)
+			}
+			return 0
+		}) == resp.StatusCode
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		return VerifiedRejectionStatus(resp) == resp.StatusCode
+	}
+	return false
 }

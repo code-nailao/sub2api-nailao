@@ -5,9 +5,11 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -87,5 +89,42 @@ func TestPersonalDispatchExplicitStreamRejections(t *testing.T) {
 		`{"response":{"error":{"status_code":429},"output":[{}]}}`,
 	} {
 		require.False(t, explicitPersonalRateRejection([]byte(v)))
+	}
+}
+
+func TestImageCapacityDispatchNeedsExplicitRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		image  bool
+		status int
+		body   string
+		reject bool
+	}{
+		{true, 503, `{"error":{"code":"no_available_channel"}}`, true},
+		{true, 502, `{"error":{"code":"server_is_overloaded"}}`, true},
+		{true, 503, `{"error":{"message":"unavailable"}}`, false},
+		{true, 503, `{"error":{"code":"server_is_overloaded"},"data":[{}]}`, false},
+		{true, 524, `{"error":{"code":"server_is_overloaded"}}`, false},
+		{false, 503, `{"error":{"code":"server_is_overloaded"}}`, false},
+	} {
+		ctx, store := testDispatch(t)
+		if tc.image {
+			ctx = WithOpenAIImagesEndpoint(ctx)
+		}
+		require.NoError(t, BeginPersonalDispatch(ctx))
+		req, err := http.NewRequestWithContext(ctx, "POST", "/fixture", nil)
+		require.NoError(t, err)
+		_, finish := TracePersonalDispatch(req)
+		resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+		finish(resp, nil)
+		got, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, tc.body, string(got))
+		if tc.reject {
+			require.Equal(t, []string{"rejected"}, store.outcomes)
+			require.NoError(t, BeginPersonalDispatch(ctx))
+		} else {
+			require.Equal(t, []string{"unknown"}, store.outcomes)
+			require.ErrorIs(t, BeginPersonalDispatch(ctx), ErrPersonalDispatchBlocked)
+		}
 	}
 }

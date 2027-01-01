@@ -23,6 +23,12 @@ var (
 	ErrFinancialConflict = errors.New("task money evidence requires review")
 )
 
+// RetryRejected is returned only after a confirmed pre-execution refusal.
+// The producer's original account, task and hold remain unchanged.
+type RetryRejected struct{ Delay time.Duration }
+
+func (*RetryRejected) Error() string { return "retry confirmed rejection" }
+
 type Owner struct{ UserID, KeyID, GroupID int64 }
 type Input struct {
 	Owner                       Owner
@@ -52,6 +58,7 @@ type Task struct {
 	AdmissionHold        string          `json:"admission_hold,omitempty"`
 	Version              int64           `json:"version"`
 	Attempts             int             `json:"attempts"`
+	SubmitRetries        int             `json:"submit_retries,omitempty"`
 	SubmittedAt          int64           `json:"submitted_at,omitempty"`
 	RecoveryPolicyID     string          `json:"recovery_policy_id,omitempty"`
 	RecoveryLegacyImport bool            `json:"recovery_legacy_import,omitempty"`
@@ -359,7 +366,7 @@ func (e *Engine) Step(ctx context.Context, id string) error {
 		return save("unknown", 0)
 	}
 	if t.Phase == "queued" && e.opts.Now().Unix() >= t.ReviewAfterAt {
-		// queued means no upstream request began (or transport explicitly deferred it).
+		// No previous attempt in the queue has been accepted by the provider.
 		// The original hold exists; a broken input store must not freeze money forever.
 		t.Failure = "pre_submit_expired"
 		return save("releasing", 0)
@@ -419,6 +426,11 @@ func (e *Engine) Step(ctx context.Context, id string) error {
 				return err
 			}
 			return nil
+		}
+		var refused *RetryRejected
+		if native && errors.As(cause, &refused) {
+			t.SubmitRetries++
+			return save("queued", refused.Delay)
 		}
 		if errors.Is(cause, ErrRejected) {
 			t.Failure = "provider_rejected"

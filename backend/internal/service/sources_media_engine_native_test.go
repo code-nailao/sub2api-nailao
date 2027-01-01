@@ -128,3 +128,68 @@ func TestSourcesNativeImageUnconfirmedStage(t *testing.T) {
 		})
 	}
 }
+
+func TestSourcesNativeImageRetriesOnlyVerifiedPoolRejections(t *testing.T) {
+	const capacity = `{"error":{"code":"server_is_overloaded","message":"no capacity"}}`
+	const denied = `{"error":{"code":"rate_limit_exceeded"}}`
+	for _, tc := range []struct {
+		name        string
+		status      int
+		body        string
+		limit, used int
+		want        string
+	}{
+		{"capacity", 503, capacity, 10, 9, "retry"},
+		{"limit", 503, capacity, 10, 10, "rejected"},
+		{"off", 503, capacity, 0, 0, "rejected"},
+		{"not configured", 502, capacity, 2, 0, "rejected"},
+		{"slow", 429, denied, 2, 0, "retry"},
+		{"empty", 503, "", 2, 0, "unknown"},
+		{"generic", 503, `{"error":{"message":"Service temporarily unavailable"}}`, 2, 0, "unknown"},
+		{"timeout", 524, capacity, 2, 0, "unknown"},
+		{"timeout", 408, denied, 2, 0, "unknown"},
+		{"metered", 503, `{"error":{"code":"server_is_overloaded"},"usage":{}}`, 2, 0, "unknown"},
+		{"truncated", 503, capacity[:len(capacity)-1], 2, 0, "unknown"},
+		{"duplicate", 503, `{"error":{"code":"slow_down","code":"no_available_channel"}}`, 2, 0, "unknown"},
+		{"pending", 503, `{"error":{"code":"server_is_overloaded"},"task_id":"already-accepted"}`, 2, 0, "unknown"},
+		{"permanent", 400, `{"error":{"code":"invalid_parameter"}}`, 2, 0, "rejected"},
+		{"temporary", 400, capacity, 2, 0, "retry"},
+		{"credential refused", 401, `{"error":{"code":"invalid_api_key"}}`, 2, 0, "retry"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task, ticket := sourcesRecoveryMoneyTask(t, 1)
+			ticket.PoolRetryLimit = tc.limit
+			ticket.PoolRetryStatuses = []int{400, 401, 408, 429, 503, 524}
+			raw, err := json.Marshal(ticket)
+			require.NoError(t, err)
+			task.Ticket = raw
+			task.SubmitRetries = tc.used
+			task.Credential = mediaengine.Credential{BaseURL: "https://images.example", APIKey: "fixture", AccountID: task.AccountID}
+			task.Body = json.RawMessage(`{"model":"gpt-image-2","prompt":"fixture"}`)
+			calls := 0
+			upstream := &codexModelsHTTPUpstreamStub{do: func(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
+				calls++
+				require.Equal(t, task.ID, req.Header.Get("Idempotency-Key"))
+				require.Equal(t, task.AccountID, accountID)
+				require.Nil(t, req.GetBody)
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			}}
+			p := sourcesNativeImageProvider{owner: &SourcesMediaEngine{gateway: &OpenAIGatewayService{concurrencyService: NewConcurrencyService(nil), httpUpstream: upstream}}}
+			_, err = p.Generate(t.Context(), task)
+			require.Equal(t, 1, calls)
+			var retry *mediaengine.RetryRejected
+			switch tc.want {
+			case "retry":
+				require.ErrorAs(t, err, &retry)
+				require.Equal(t, PoolModeRetryDelay, retry.Delay)
+			case "rejected":
+				require.ErrorIs(t, err, mediaengine.ErrRejected)
+			case "unknown":
+				require.Error(t, err)
+				require.NotErrorAs(t, err, &retry)
+				require.NotErrorIs(t, err, mediaengine.ErrRejected)
+				require.NotErrorIs(t, err, mediaengine.ErrDeferred)
+			}
+		})
+	}
+}
