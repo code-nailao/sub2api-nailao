@@ -1325,7 +1325,7 @@
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "34a7669a04581ebff6076690e7cba66c12775a3fe48b88126f8356e0ee77fb93",
+      "sha256": "b9aa3e3c251b3cd145407719d4c49ce5653b490c6743b0a1169ddeb537afc530",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that user-visible output does not carry engine internals. Verifies automatic recovery, release, disabled policy and exceptional review over the task endpoint."
     },
     {

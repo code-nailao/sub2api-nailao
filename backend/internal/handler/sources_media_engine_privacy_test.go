@@ -51,7 +51,7 @@ func TestAsyncImageRecoveryStatusFollowsEngine(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0700))
 	store, err := mediaengine.Open(dir, make([]byte, 32), mediaengine.Namespace{})
 	require.NoError(t, err)
-	defer store.Close()
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	enabled := true
 	producer, err := mediaengine.NewProducer(store, mediaengine.Options{
 		RecoveryPolicy:  &mediaengine.RecoveryPolicy{ID: "fixture-policy", EffectiveFrom: 1, TimeoutSeconds: 3600, MaxReleaseAmount: "1", MaxClosuresPerAccount24h: 5},
