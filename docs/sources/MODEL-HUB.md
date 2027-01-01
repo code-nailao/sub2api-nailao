@@ -59,7 +59,7 @@
 2. 拿到本地 `id` 后用原密钥查 `GET /v1/videos/{id}`。`queued`、`in_progress` 时继续查询，`review` 时联系管理员核验，`failed` 时停止轮询。
 3. `completed` 后按返回的同源相对路径鉴权下载，例如 `GET /v1/videos/{id}/content?index=0`。主站只转发内容，不保存视频副本或分发上游签名链接。内容过期后不会自动重新生成。
 
-画布通过 Portal 从主站的 `GET /api/v1/groups/available` 读取本人有权使用的 `model_hub`。图片、视频、语音合成分别使用 `hub_image`、`hub_video`、`hub_speech`，可在同组复用本人密钥，按用途分别授权。其他能力仅通过主站 API 调用。空目录仍代表专用组，不能回退到普通模型。已保存的视频任务只能用原用户、原分组、原密钥恢复。
+图片工作台和画布通过 Portal 从主站的 `GET /api/v1/groups/available` 读取本人有权使用的 `model_hub`。图片工作台只展示允许生图且有已核价、可用图片模型的分组，用本人明确选择的个人单组密钥连接，按 `hub_image` 契约同步提交。画布的图片、视频、语音合成分别使用 `hub_image`、`hub_video`、`hub_speech`，可在同组复用本人密钥，按用途分别授权。其他能力仅通过主站 API 调用。空目录仍代表专用组，不能回退到普通模型。已保存的视频任务只能用原用户、原分组、原密钥恢复。
 
 ## 预留、结算与核验
 

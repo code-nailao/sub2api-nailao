@@ -31,11 +31,10 @@ function isRecommended(group) {
   return group.recommended === true && !group.custom && !group.create_blocked;
 }
 
-// A bound group only uses the published model IDs for this Canvas purpose.
-// In particular, its underlying platform does not grant Responses or Studio.
+// Each surface sees only the published models for its own media type.
 function publishedGroups(data, surface, media) {
   const groups = media ? data[media + "_groups"] || [] : data.groups;
-  const capability = { canvas: "image", "canvas-video": "video", "canvas-audio": "speech" }[surface];
+  const capability = { studio: "image", canvas: "image", "canvas-video": "video", "canvas-audio": "speech" }[surface];
   return groups.flatMap(group => {
     if (!group.model_hub) return media === "audio" ? [] : [group];
     if (!capability || !Array.isArray(group.model_hub.models) || !Array.isArray(group.models)) return [];
@@ -701,6 +700,7 @@ export function creationGuide(surface, actions) {
       setGroupName(label, group, true);
       label.querySelector(".guide-description").textContent = group.description?.trim() || "";
       list.append(label);
+      if (group.model_hub) list.append(hubLimits(group.model_hub.models));
     }
     if (reuse) find("#guide-title").focus({ preventScroll: true });
     else {

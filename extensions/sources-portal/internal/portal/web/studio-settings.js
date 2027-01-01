@@ -24,7 +24,7 @@ const GROUP_BLOCKERS = {
 const KEY_BLOCKERS = {
   no_group: "未绑定分组",
   media_engine_group: "请直接在分组列表中选择",
-  model_hub_group: "请在画布分组列表中选择",
+  model_hub_group: "请在生图或画布分组列表中选择",
 };
 
 /** Candidates that look like image models first; the order is otherwise kept. */
@@ -378,7 +378,7 @@ export function openCustomSettings({ onSaved = () => {}, isCurrent } = {}) {
     const keys = Array.isArray(data.keys) ? data.keys : [];
     if (!keys.some((key) => !key.blocker)) {
       if (keys.some(key => key.blocker === "model_hub_group")) {
-        view.body.append(el("p", { text: "聚合模型密钥仅支持在无限画布的分组列表中选择。" }));
+        view.body.append(el("p", { text: "聚合模型密钥请在图片工作台或无限画布的分组列表中选择。" }));
         return;
       }
       view.body.append(el("p", {}, "当前账号还没有可用的 API 密钥。请先到 ",
@@ -761,8 +761,7 @@ function recommendationEditor(mediaType, onChange, textVisible) {
       tab.setAttribute("aria-pressed", String(tab.dataset.kind === kind));
       tab.hidden = tab.dataset.kind === "audio" && kind !== "audio" && !initial.audio.size && !groups.some(hasAudio);
     }
-    const imageHint = groups.some(g => g.model_hub && hasImages(g))
-      ? "聚合模型仅在画布推荐，其余生图推荐与工作台共用。" : "工作台和画布共用生图推荐。";
+    const imageHint = "工作台和画布共用生图推荐。";
     hint.textContent = (kind === "image" ? imageHint : uses[kind] + "推荐仅用于画布。") + "回访优先用原密钥。";
     clear.textContent = "清空" + uses[kind] + "推荐";
     entries = groups.filter(g => initial[kind].has(g.group_id) || chosen[kind].has(g.group_id) ||

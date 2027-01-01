@@ -66,7 +66,7 @@ func newCanvasHubFixture(t *testing.T) *canvasHubFixture {
 	return f
 }
 
-func TestCanvasHubGuideIsPerUseAndDoesNotAuthorizeLegacyClients(t *testing.T) {
+func TestCanvasHubGuideIsPerUseAndKeepsCustomAndTextSeparate(t *testing.T) {
 	f := newCanvasHubFixture(t)
 	f.rates = map[int64]float64{26: 1.5}
 	var guide struct {
@@ -92,14 +92,29 @@ func TestCanvasHubGuideIsPerUseAndDoesNotAuthorizeLegacyClients(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/api/studio/guide", "/api/studio/groups"} {
-		if result := f.call(t, "GET", path, "", 200); strings.Contains(result, "model_hub") || !strings.Contains(result, `"groups":[]`) {
-			t.Fatal("hub group leaked into the image client through a file registration")
+		result := f.call(t, "GET", path, "", 200)
+		var studio struct{ Groups []studioGuideGroup }
+		if json.Unmarshal([]byte(result), &studio) != nil || len(studio.Groups) != 1 || strings.Contains(result, f.keys[0].Key) || strings.Contains(result, "rate_multiplier") {
+			t.Fatal("incorrect Studio group projection")
+		}
+		g := studio.Groups[0]
+		if g.ModelHub == nil || len(g.ModelHub.Models) != 1 || g.ModelHub.Models[0].ID != "still" {
+			t.Fatal("Studio must only receive published image models")
+		}
+		if path == "/api/studio/guide" && (!slices.Equal(g.Models, []string{"still"}) || len(g.Keys) != 1 || g.ModelHub.Models[0].MaxCredits != "1.50000001") {
+			t.Fatal("missing guide key or effective ceiling")
 		}
 	}
 	if groups, err := f.intelligenceGroups(httptest.NewRequest("GET", "/", nil)); err != nil || len(groups) != 0 {
 		t.Fatal("hub leaked into a legacy text-only picker")
 	}
-	f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"key_id":7}`, 403)
+	raw = f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"key_id":7}`, 200)
+	for _, part := range []string{`"surface":"image_studio"`, `"protocol":"hub_image"`, `"modes":["sync"]`, `"createPath":"/v1/images/generations"`, `"selectedConnectionId":"group-26-key-7"`, `"max_credits":"1.50000001"`} {
+		if !strings.Contains(raw, part) {
+			t.Fatal("missing Studio image contract", part)
+		}
+	}
+	f.call(t, "POST", "/api/studio/connection", `{"group_id":26}`, 403)
 	f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"media_type":"audio","key_id":7}`, 400)
 	f.call(t, "POST", canvasConnectionPath, `{"group_id":26,"media_type":"text","key_id":7}`, 403)
 	f.call(t, "POST", canvasConnectionPath, `{"group_id":26}`, 403)
@@ -110,6 +125,7 @@ func TestCanvasHubGuideIsPerUseAndDoesNotAuthorizeLegacyClients(t *testing.T) {
 		t.Fatal("a legacy path exposed this key or initiated creation")
 	}
 	f.available[0].AllowImages = false
+	f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"key_id":7}`, 403)
 	raw = f.call(t, "GET", "/api/canvas/groups", "", 200)
 	if !strings.Contains(raw, `"groups":[]`) || !strings.Contains(raw, `"video_groups":[]`) || !strings.Contains(raw, `"audio_groups":[{`) {
 		t.Fatal("visual permissions must not affect speech")
@@ -258,6 +274,9 @@ func TestCanvasHubAdminRecommendationsDoNotReopenPausedCatalog(t *testing.T) {
 	if strings.Count(f.call(t, "GET", "/api/canvas/guide", "", 200), `"recommended":true`) != 3 {
 		t.Fatal("recommendations lost")
 	}
+	if strings.Count(f.call(t, "GET", "/api/studio/guide", "", 200), `"recommended":true`) != 1 {
+		t.Fatal("Studio should receive the shared image recommendation only")
+	}
 	f.available[0].ModelHub.Models = nil
 	if strings.Contains(f.call(t, "GET", "/api/canvas/guide", "", 200), "recommended") {
 		t.Fatal("recommendations reopened a paused catalog")
@@ -306,5 +325,29 @@ func TestCanvasHubCatalogBoundsAndNestedKeyLimit(t *testing.T) {
 		if f.mainAPI(req, http.MethodGet, path, nil, "", nil) != ErrResponse {
 			t.Fatal("oversized response accepted", path)
 		}
+	}
+}
+
+func TestStudioHubOnlyCreatesExplicitlyAndRechecksPublishedImages(t *testing.T) {
+	f := newCanvasHubFixture(t)
+	f.renamePrefix = "生图 · "
+	f.keys = nil
+	f.call(t, "POST", "/api/studio/connection", `{"group_id":26}`, 403)
+	if f.creates != 0 {
+		t.Fatal("unrequested creation")
+	}
+	raw := f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"create_key":true}`, 200)
+	if f.creates != 1 || !strings.Contains(raw, `"selectedConnectionId":"group-26-key-45"`) {
+		t.Fatal("incorrect grant")
+	}
+	f.available[0].ModelHub.Models[0].Enabled = false
+	f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"key_id":45}`, 403)
+	if s := f.call(t, "GET", "/api/studio/guide", "", 200); !strings.Contains(s, `"groups":[]`) {
+		t.Fatal("unpublished image or nonimage leaked")
+	}
+	f.available[0].ModelHub.Models = nil
+	f.call(t, "POST", "/api/studio/connection", `{"group_id":26,"create_key":true}`, 403)
+	if f.creates != 1 {
+		t.Fatal("unexpected key creation for paused group")
 	}
 }

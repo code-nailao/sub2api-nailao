@@ -926,7 +926,7 @@ test('Canvas shows every recommendation for the current use and keeps unrelated 
   window.close();
 });
 
-test('Hub publication is purpose-specific and cannot enter Studio, text or an unsupported audio group', async () => {
+test('Studio and Canvas use published images only, separate from text, speech and video', async () => {
   const { choices, parseConnection } = await helpers();
   const active = { id: 'voice', capability: 'speech', enabled: true, available: true, verified: true };
   const models = [active, { ...active, id: 'inactive', enabled: false }, { ...active, id: 'draft', verified: false },
@@ -937,13 +937,13 @@ test('Hub publication is purpose-specific and cannot enter Studio, text or an un
     models: models.map(m => m.id).filter(id => id !== 'hidden'), model_hub: { models },
   })];
   const data = { groups: shared, video_groups: shared, audio_groups: [...shared, group(2)], text_groups: shared };
-  for (const [surface, id] of [['canvas', 'still'], ['canvas-video', 'clip'], ['canvas-audio', 'voice']]) {
+  for (const [surface, id] of [['studio', 'still'], ['canvas', 'still'], ['canvas-video', 'clip'], ['canvas-audio', 'voice']]) {
     const result = choices(data, surface);
     assert.equal(result.groups.length, 1);
     assert.deepEqual([...result.groups[0].models], [id]);
     assert.deepEqual(result.groups[0].model_hub.models.map(model => model.id), [id]);
   }
-  for (const surface of ['studio', 'canvas-text']) assert.equal(choices(data, surface).groups.length, 0);
+  assert.equal(choices(data, 'canvas-text').groups.length, 0);
   assert.equal(parseConnection('audio-group-1'), null);
   assert.equal(parseConnection('audio-group-1-key-0'), null);
   assert.deepEqual({ ...parseConnection('audio-group-1-key-11') }, { group_id: 1, key_id: 11, media_type: 'audio' });
@@ -995,5 +995,19 @@ test('first speech-only confirmation cannot create a key before the user chooses
   assert.deepEqual(selected, []);
   get('.guide-go').click();
   assert.deepEqual(selected, [[{ group_id: 1, media_type: 'audio', create_key: true }]]);
+  window.close();
+});
+
+test('Studio shows model ceilings without changing the selected group and uses the chosen key', async () => {
+  const hub = group(8, [guideKey(80)], { model_hub: { icon: '/ops-assets/media.png',
+    models: [{ id: 'image/model', name: 'Illustration', max_credits: '1' }] } });
+  const { get, window, selected } = await openGuide([group(1, [guideKey(11)]), hub], { initialId: 1 });
+  assert.equal(get('.guide-mark img').getAttribute('src'), '/ops-assets/media.png');
+  get('.guide-hub-limits summary').click();
+  assert.match(get('.guide-hub-limits').textContent, /Illustration.*余额单位/);
+  assert.equal(get('input:checked').value, '1');
+  get('input[value="8"]').click();
+  get('.guide-go').click();
+  assert.deepEqual(selected, [{ group_id: 8, key_id: 80 }]);
   window.close();
 });
