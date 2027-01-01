@@ -183,7 +183,7 @@ jobs:
         run: |
           gh run download "$ORIGINAL_RUN" --repo "$REPOSITORY" --name "sources-published-$SOURCE_SHA" --dir previous-publication
           test -f previous-publication/published-images.json
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Verify bundle and candidate provenance before publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,7 +209,7 @@ jobs:
           test "$(git rev-parse "refs/tags/v$version^{commit}")" = "$SOURCE_SHA"
           python3 -B scripts/sources_release/ci_gate.py --repository "$REPOSITORY" --sha "$SOURCE_SHA" --output ci-receipt.json
           jq -e --arg sha "$SOURCE_SHA" '.security_scan | .head_sha == $sha and .conclusion == "success" and .head_branch == "main"' ci-receipt.json >/dev/null
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

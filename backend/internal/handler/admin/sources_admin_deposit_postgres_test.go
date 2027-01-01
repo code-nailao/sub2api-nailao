@@ -34,9 +34,8 @@ func adminDepositPostgres(t *testing.T) *sql.DB {
 	t.Helper()
 	bin, err := exec.Command("pg_config", "--bindir").Output()
 	require.NoError(t, err)
-	base, err := filepath.Abs("../../../..")
-	require.NoError(t, err)
-	root, err := os.MkdirTemp(base, ".pg-")
+	// Keep the socket path independent of checkout depth and a possibly long TMPDIR.
+	root, err := os.MkdirTemp("/tmp", "admin-pg-")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
 	data := filepath.Join(root, "data")
@@ -50,9 +49,15 @@ func adminDepositPostgres(t *testing.T) *sql.DB {
 	run("pg_ctl", "-D", data, "-l", filepath.Join(root, "log"), "-o", "-h '' -k '"+root+"'", "-w", "start")
 	t.Cleanup(func() { run("pg_ctl", "-D", data, "-m", "fast", "-w", "stop") })
 	t.Setenv("PGPASSFILE", os.DevNull)
+	t.Setenv("PGPASSWORD", "")
 	db, err := sql.Open("postgres", "host='"+root+"' dbname=postgres user=deposit_test sslmode=disable statement_timeout=10000")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	var isolated bool
+	require.NoError(t, db.QueryRow(`SELECT inet_server_addr() IS NULL
+		AND current_setting('listen_addresses')=''
+		AND current_setting('unix_socket_directories')=$1`, root).Scan(&isolated))
+	require.True(t, isolated)
 	require.NoError(t, repository.ApplyMigrations(t.Context(), db))
 	return db
 }

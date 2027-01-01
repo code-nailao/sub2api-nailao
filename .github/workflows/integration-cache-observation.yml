@@ -1,0 +1,38 @@
+name: Integration cache observation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-cache-observation
+  cancel-in-progress: true
+
+jobs:
+  service-integration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: false
+      - name: Restore current service integration baseline
+        id: baseline
+        uses: ./.github/actions/go-cache
+        with:
+          policy: ${{ vars.CI_GO_CACHE_MODE }}
+          family: unit-service
+          writer: 'false'
+      - name: Compare three compiles without executing the binary
+        env:
+          BUILD_CACHE_PRIMARY: ${{ steps.baseline.outputs.build-primary-key }}
+          BUILD_CACHE_MATCHED: ${{ steps.baseline.outputs.build-matched-key }}
+        run: python3 -B scripts/sources_validation/integration_cache.py
