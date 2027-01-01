@@ -136,7 +136,11 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		"poll_url":   pollURL,
 	})
 
+	// Auth releases its reference when Submit returns. The detached gateway
+	// still needs the original registration for reservation and dispatch.
+	spendDone := service.AcquirePersonalSpend(taskCtx.Request.Context())
 	go func() {
+		defer spendDone()
 		finish(h.run(task.ID, platform, taskCtx, recorder, cancel))
 	}()
 }

@@ -1133,8 +1133,8 @@
         "media_engine_native_boundary",
         "native_process_lifecycle"
       ],
-      "sha256": "9da1726797ad41464128a6f7ba23862bf5f537f70cb66a7a9842bd24a6121f9c",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Claims native generation before gateway execution and persists outcomes through the winning run, including error bodies after an HTTP heartbeat. Recover only an authenticated existing native task without accepting replacement bytes, generation parameters or storage URLs. Do not encourage automatic polling when verification is required."
+      "sha256": "da752e9be3b3eae58962de2fb57db523944a796138ebcce765c356e382a4b92d",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Splits the server into serving and background roles, with a file lock that keeps one background process, read-only serving initialisation, internal runtime and drain endpoints, a -migrate-only entry point and graceful shutdown of OAuth refreshes, probes and scheduled tests; upstream gets small hooks in main, wiring and the affected services. Claims native generation before gateway execution and persists outcomes through the winning run, including error bodies after an HTTP heartbeat. Recover only an authenticated existing native task without accepting replacement bytes, generation parameters or storage URLs. Do not encourage automatic polling when verification is required. Retain the authenticated personal spend registration until detached image execution finishes."
     },
     {
       "path": "backend/internal/handler/model_plaza_handler.go",
@@ -18285,8 +18285,8 @@
         "image_delivery_recovery",
         "image_task_terminal_cas"
       ],
-      "sha256": "e942720dd3c8b7c9135185e4ae652f8af59cfd0c346ed4fa3c66439716eab356",
-      "reason": "Verifies one standard settlement and no generation replay when execution or persistence is uncertain. Exercise lost storage and Redis acknowledgements through the native gateway and verify the original usage submission remains unique. Check the review flag and absence of an automatic poll interval."
+      "sha256": "9afdad9919d3b34bab942962738471276ae57f417dd1980054a2df6558daf5a5",
+      "reason": "Verifies one standard settlement and no generation replay when execution or persistence is uncertain. Exercise lost storage and Redis acknowledgements through the native gateway and verify the original usage submission remains unique. Check the review flag and absence of an automatic poll interval. Exercise gateway billing after the submitter exits, including a retried rate rejection and one settlement."
     },
     {
       "path": "backend/internal/handler/sources_model_catalog_policy_test.go",
