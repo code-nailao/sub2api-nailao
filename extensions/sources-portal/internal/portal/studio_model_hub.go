@@ -92,8 +92,12 @@ func canvasCreditPreview(cost *big.Rat, rate *float64) string {
 // Use the same ceiling and rounding as the gateway. This read only enriches
 // the preview. An unavailable personal rate must never imply a base-rate quote.
 func (s *Server) canvasGroupRates(r *http.Request, available []StudioGroup, requested *studioConnectionRequest) map[int64]*float64 {
-	if r.URL.Path != "/api/canvas/guide" && r.URL.Path != "/api/canvas/connection" ||
-		requested != nil && (requested.RestoreOnly || requested.MediaType == "text") {
+	switch r.URL.Path {
+	case "/api/canvas/guide", "/api/canvas/connection", "/api/studio/guide", "/api/studio/connection":
+	default:
+		return nil
+	}
+	if requested != nil && (requested.RestoreOnly || requested.MediaType == "text") {
 		return nil
 	}
 	for _, group := range available {

@@ -327,7 +327,7 @@ body[data-surface] .creation-guide button.guide-reset-filter { color: var(--stud
 }
 .guide-dual .guide-option label:has(input:disabled) { cursor: default; }
 .guide-dual .guide-summary { grid-template-columns: 36% minmax(0,1fr); gap: 12px; }
-.guide-dual .guide-hub-limits {
+.guide-hub-limits {
   grid-column: 1 / -1;
   margin: -6px 0 8px 28px;
   color: var(--studio-muted);
@@ -388,7 +388,7 @@ body[data-surface] .guide-dual button.guide-go { margin-top: 18px; }
   .guide-mark svg { width: 15px; height: 15px; }
   .guide-dual .guide-option { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 10px 7px; }
   .guide-dual .guide-option label { padding: 8px 0 4px; align-items: start; }
-  .guide-dual .guide-hub-limits { margin-block: 6px 0; }
+  .guide-hub-limits { margin-block: 6px 0; }
   .guide-dual .guide-row-key { padding-inline-start: 28px; text-align: start; }
   .guide-dual .guide-credentials { padding-top: 0; margin-top: 4px; }
   body[data-surface] .guide-dual button.guide-go { margin-top: 8px; }

@@ -219,8 +219,8 @@ func (s *Server) studioCatalogs(r *http.Request, scope string, requested *studio
 		}
 		if g.ModelHub != nil {
 			// Presence is authoritative, including a paused or empty catalog.
-			// These protocols are unavailable on the standalone image client.
-			if !canvas && (requested == nil || r.URL.Path != "/api/canvas/connection" || requested.GroupID != g.ID) ||
+			// Studio shares the image grant only. Canvas additionally exposes video and audio.
+			if requested != nil && requested.GroupID != g.ID ||
 				g.Platform != "openai" || g.ID <= 0 || g.ID >= studioReservedGroupID || st.mediaEngineGroup(g.ID) {
 				continue
 			}

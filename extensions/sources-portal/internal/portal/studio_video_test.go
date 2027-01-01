@@ -17,7 +17,7 @@ const videoRegistration = `{"revision":0,"groups":[{"group_id":26,"models":["gro
 
 type canvasVideoFixture struct {
 	*Server
-	dir, role                            string
+	dir, role, renamePrefix              string
 	available, all                       []StudioGroup
 	keys                                 []studioKey
 	creates, reads, catalogs, adminReads int
@@ -25,7 +25,7 @@ type canvasVideoFixture struct {
 
 func videoFixture(t *testing.T) *canvasVideoFixture {
 	t.Helper()
-	f := &canvasVideoFixture{Server: testServer(t, "user"), dir: t.TempDir(), role: "admin"}
+	f := &canvasVideoFixture{Server: testServer(t, "user"), dir: t.TempDir(), role: "admin", renamePrefix: "视频 · "}
 	f.CanvasURL = "https://canvas.example/"
 	f.StudioURL = "https://studio.example/"
 	var err error
@@ -83,7 +83,7 @@ func videoFixture(t *testing.T) *canvasVideoFixture {
 				Name     string
 				Expected string `json:"expected_name"`
 			}
-			if json.NewDecoder(r.Body).Decode(&in) != nil || !strings.HasPrefix(in.Name, "视频 · ") || in.Expected != f.keys[0].Name {
+			if json.NewDecoder(r.Body).Decode(&in) != nil || !strings.HasPrefix(in.Name, f.renamePrefix) || in.Expected != f.keys[0].Name {
 				t.Fatal("invalid conditional rename")
 			}
 			f.keys[0].Name = in.Name
