@@ -17,8 +17,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "822e92e44aab36b9340f19cb668580b0a33f7378bad02f7781c3fe41a4c39112",
-      "reason": "Main release for usage lookup, progress snapshots, streaming evidence and bounded reads.",
+      "sha256": "9db7512dd0b10ef375b63e084b04a13019d3eecad0657718dd551976a08107b5",
+      "reason": "Main release for key usage summaries, concurrent usage receipts, stream completion and image task recovery status.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
