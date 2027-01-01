@@ -50,13 +50,17 @@ func (f *flushBeforeUpstreamRead) Read(p []byte) (int, error) {
 
 // newUpstreamSSEScanner 构造读取上游 SSE 流的行扫描器，按配置放大单行上限。
 func (s *OpenAIGatewayService) newUpstreamSSEScanner(r io.Reader) *bufio.Scanner {
+	return s.newUpstreamSSEScannerWithSplit(r, nil)
+}
+
+func (s *OpenAIGatewayService) newUpstreamSSEScannerWithSplit(r io.Reader, split bufio.SplitFunc) *bufio.Scanner {
 	scanner := bufio.NewScanner(r)
 	maxLineSize := defaultMaxLineSize
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, split))
 	return scanner
 }
 
@@ -376,18 +380,12 @@ type ccStreamScanState struct {
 	FirstTokenMs *int
 	// SawDone 表示上游发出了 [DONE] 哨兵。
 	SawDone bool
-	// Err 为 scanner 读错误或读间隔超时 errAnthropicNativeStreamIdle（客户端
-	// context 取消不属于此类，会原样带出）。
-	// 非 nil 时调用方必须跳过 finalize 并返回 usage-incomplete 错误，避免
-	// 把上游截断伪装成正常收尾。
+	// Err 为读取错误、读间隔超时或 Responses 桥接终态校验失败。
 	Err error
 }
 
-// scanCCStream 驱动两条 CC 回退路径共享的 SSE 读循环：提取 data 行、在 [DONE]
-// 哨兵处停止、保留最新 usage、记录首 token 时延，并把每个解析成功的 chunk 交给
-// emit 回调做各自的协议转换与写出。读错误按既有约定过滤 context 取消类噪声后
-// 记入 Warn 日志。account 与 upstreamModel 用于在解析成 chunk 之前对原始 SSE 行
-// 做 Ollama Cloud DeepSeek reasoning 归一化（未命中时字节级透传，语义等同不挂）。
+// scanCCStream 驱动两条 CC 回退路径共享的读取循环。Responses 只采信有原始
+// 空行分隔的 SSE 事件；Messages 保留原有逐行转换及终态行为。
 func (s *OpenAIGatewayService) scanCCStream(
 	c *gin.Context,
 	resp *http.Response,
@@ -396,18 +394,79 @@ func (s *OpenAIGatewayService) scanCCStream(
 	logPrefix string,
 	requestID string,
 	startTime time.Time,
+	requireResponsesTerminal bool,
 	emit func(*apicompat.ChatCompletionsChunk),
 ) ccStreamScanState {
 	var st ccStreamScanState
 	st.meter.Protocol = "chat"
 	var frame streamUsageFrame
+	var strictFrame openAICompatSSEFrameParser
+	var terminal chatResponsesTerminal
+	var protocolErr error
+	var split bufio.SplitFunc
+	if requireResponsesTerminal {
+		split = scanSSELinesPreservingEndings
+	}
+	scanner := s.newUpstreamSSEScannerWithSplit(resp.Body, split)
 
-	scanner := s.newUpstreamSSEScanner(resp.Body)
-	// handleLine 处理一行上游 SSE；返回 true 表示读到 [DONE] 哨兵，停止读取。
+	observePayload := func(payload string) {
+		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
+			observer.ObserveOpenAI(streamEventBytes(payload), "")
+		}
+		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, streamEventBytes(payload), requestID)
+	}
+	emitChunk := func(chunk *apicompat.ChatCompletionsChunk) {
+		if st.FirstTokenMs == nil && chatChunkStartsResponsesOutput(chunk) {
+			ms := int(time.Since(startTime).Milliseconds())
+			st.FirstTokenMs = &ms
+		}
+		emit(chunk)
+	}
+
 	handleLine := func(line string) bool {
+		if requireResponsesTerminal {
+			// The preserved line ending distinguishes a real blank line from
+			// an unterminated final line returned by Scanner at EOF.
+			trimmed := strings.TrimRight(line, "\r\n")
+			if trimmed == line {
+				return false
+			}
+			event, _ := strictFrame.AddLine(trimmed)
+			if trimmed != "" {
+				return false
+			}
+			payload := strings.TrimSpace(event.Data)
+			if payload != "" && payload != "[DONE]" {
+				observePayload(payload)
+				if rawChatCompletionsReasoningCompatEnabled(account, upstreamModel) {
+					event.Data = string(normalizeOllamaCloudChatCompletionsResponseJSON(streamEventBytes(payload)))
+				}
+			}
+			chunk, done, err := terminal.parse(event)
+			if protocolErr == nil || errors.Is(err, errChatResponsesStreamFailed) {
+				protocolErr = err
+			}
+			if done {
+				st.SawDone = true
+				return true
+			}
+			if chunk != nil {
+				if u := extractCCStreamUsage(payload); u != nil {
+					if openAIUsageHasTokens(u) || !openAIUsageHasTokens(&st.Usage) {
+						st.Usage = *u
+					} else {
+						chunk.Usage = nil
+					}
+					st.meter.chatUsage(u, terminal.reason != "" || (chunk.Choices != nil && len(chunk.Choices) == 0))
+				}
+				if protocolErr == nil {
+					emitChunk(chunk)
+				}
+			}
+			return false
+		}
+
 		frame.line(&st.meter, line)
-		// Ollama Cloud DeepSeek 出站：在解析成 chunk 之前把 reasoning/thinking 归一化
-		// 成 reasoning_content，让协议转换器看到与官方 DeepSeek 完全一致的形态。
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		payload, ok := extractOpenAISSEDataLine(line)
 		if !ok {
@@ -422,21 +481,14 @@ func (s *OpenAIGatewayService) scanCCStream(
 			st.SawDone = true
 			return true
 		}
-		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
-		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止
-		// 事件与无类型 body 报告实际处理档位）。
-		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
-			observer.ObserveOpenAI([]byte(payload), "")
-		}
-		MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
-
+		observePayload(payload)
 		u := extractCCStreamUsage(payload)
 		if u != nil {
 			st.Usage = *u
 		}
 
 		var chunk apicompat.ChatCompletionsChunk
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+		if err := json.Unmarshal(streamEventBytes(payload), &chunk); err != nil {
 			logger.L().Warn(logPrefix+": failed to parse chat stream chunk",
 				zap.Error(err),
 				zap.String("request_id", requestID),
@@ -452,11 +504,7 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if u != nil {
 			frame.pending.chatUsage(u, frame.pending.TerminalEvent == "finish_reason" || (chunk.Choices != nil && len(chunk.Choices) == 0))
 		}
-		if st.FirstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) && chatChunkStartsResponsesOutput(&chunk) {
-			ms := int(time.Since(startTime).Milliseconds())
-			st.FirstTokenMs = &ms
-		}
-		emit(&chunk)
+		emitChunk(&chunk)
 		return false
 	}
 
@@ -469,7 +517,9 @@ func (s *OpenAIGatewayService) scanCCStream(
 				break
 			}
 		}
-		st.Err = scanner.Err()
+		if !requireResponsesTerminal || !st.SawDone {
+			st.Err = scanner.Err()
+		}
 	} else {
 		pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
 		defer pump.stop()
@@ -507,6 +557,23 @@ func (s *OpenAIGatewayService) scanCCStream(
 		}
 	}
 	st.meter.readError(st.Err)
+	if requireResponsesTerminal {
+		switch {
+		case protocolErr != nil:
+			st.Err = protocolErr
+			if errors.Is(protocolErr, errChatResponsesStreamFailed) {
+				st.meter.terminal("error")
+			}
+		case st.Err == nil:
+			st.Err = terminal.validate()
+			if st.Err == nil {
+				st.meter.terminal("finish_reason")
+				if st.SawDone {
+					st.meter.terminal("[DONE]")
+				}
+			}
+		}
+	}
 	return st
 }
 

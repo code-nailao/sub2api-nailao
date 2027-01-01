@@ -179,7 +179,14 @@ func TestSourcesUsageEvidenceStreamConflictChat(t *testing.T) {
 				case "messages":
 					result, err = s.streamChatCompletionsAsAnthropic(c, evidenceSSE(wire), account, model, model, model, nil, nil, time.Now())
 				}
-				require.NoError(t, err)
+				if route == "responses" {
+					require.ErrorIs(t, err, errChatResponsesStreamFailed)
+					require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed"))
+					require.NotContains(t, rec.Body.String(), "event: response.completed")
+				} else {
+					require.NoError(t, err)
+				}
+				require.NotNil(t, result)
 				require.Equal(t, 7, result.Usage.InputTokens)
 				require.Equal(t, 1, result.Usage.OutputTokens)
 				facts := recordOpenAIStreamUsage(t, account, result)

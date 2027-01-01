@@ -44,9 +44,10 @@ func TestOllamaCloudMonitorAdapterProbesOpenAIChatCompletions(t *testing.T) {
 	res := runCheckForModel(context.Background(), MonitorProviderOllamaCloud, endpoint+"/v1", "sk-ollama", "gpt-oss:120b-cloud", nil)
 
 	require.Equal(t, MonitorStatusOperational, res.Status)
-	require.Equal(t, providerOpenAIPath, h.lastPath)
-	require.Equal(t, "gpt-oss:120b-cloud", h.lastBody["model"])
-	require.Equal(t, "Bearer sk-ollama", h.lastHeaders.Get("Authorization"))
+	request := h.lastRequest()
+	require.Equal(t, providerOpenAIPath, request.path)
+	require.Equal(t, "gpt-oss:120b-cloud", request.body["model"])
+	require.Equal(t, "Bearer sk-ollama", request.headers.Get("Authorization"))
 }
 
 func TestOllamaCloudMonitorMergeDenyListProtectsChallenge(t *testing.T) {

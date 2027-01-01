@@ -236,6 +236,7 @@ func TestSourcesUsageEvidenceStreamUnknown(t *testing.T) {
 func TestSourcesUsageEvidenceChatConversionIgnoresSyntheticEnd(t *testing.T) {
 	const model = "gpt-5.1"
 	const start = `data: {"choices":[{"index":0,"delta":{"content":"private-marker"}}],"usage":{"prompt_tokens":7,"completion_tokens":1}}` + "\n\n"
+	const finish = `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"
 	const end = `data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3}}` + "\n\ndata: [DONE]\n\n"
 	for _, target := range []string{"responses", "messages"} {
 		for _, complete := range []bool{false, true} {
@@ -246,6 +247,9 @@ func TestSourcesUsageEvidenceChatConversionIgnoresSyntheticEnd(t *testing.T) {
 				wire := start
 				want := StreamUsageEvidence{Protocol: "chat", InitialUsage: true, EndReason: "eof"}
 				if complete {
+					if target == "responses" {
+						wire += finish
+					}
 					wire += end
 					want.TerminalUsage = true
 					want.TerminalEvent = "[DONE]"
@@ -255,12 +259,19 @@ func TestSourcesUsageEvidenceChatConversionIgnoresSyntheticEnd(t *testing.T) {
 				var err error
 				if target == "responses" {
 					result, err = s.streamChatCompletionsAsResponses(c, evidenceSSE(wire), account, model, nil, nil, false, nil, model, model, nil, nil, time.Now())
-					require.Contains(t, rec.Body.String(), "response.completed")
+					if complete {
+						require.NoError(t, err)
+						require.Contains(t, rec.Body.String(), "event: response.completed")
+					} else {
+						require.ErrorIs(t, err, ErrOpenAIUpstreamStreamTruncated)
+						require.Contains(t, rec.Body.String(), "event: response.failed")
+						require.NotContains(t, rec.Body.String(), "event: response.completed")
+					}
 				} else {
 					result, err = s.streamChatCompletionsAsAnthropic(c, evidenceSSE(wire), account, model, model, model, nil, nil, time.Now())
+					require.NoError(t, err)
 					require.Contains(t, rec.Body.String(), "message_stop")
 				}
-				require.NoError(t, err)
 				require.NotNil(t, result)
 				require.Equal(t, &want, recordOpenAIStreamUsage(t, account, result))
 			})
