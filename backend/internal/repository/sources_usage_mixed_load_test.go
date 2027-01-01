@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -336,7 +337,24 @@ func (*mixedStreamUpstream) Do(req *http.Request, _ string, _ int64, _ int) (*ht
 
 type mixedStreamRecorder struct {
 	*httptest.ResponseRecorder
-	visible time.Time
+	visible             time.Time
+	disconnect, refused bool
+}
+
+func (w *mixedStreamRecorder) Write(b []byte) (int, error) {
+	if w.disconnect && !w.visible.IsZero() {
+		w.refused = true
+		return 0, io.ErrClosedPipe
+	}
+	return w.ResponseRecorder.Write(b)
+}
+
+func (w *mixedStreamRecorder) WriteString(s string) (int, error) {
+	if w.disconnect && !w.visible.IsZero() {
+		w.refused = true
+		return 0, io.ErrClosedPipe
+	}
+	return w.ResponseRecorder.WriteString(s)
 }
 
 func (w *mixedStreamRecorder) Flush() {
@@ -347,12 +365,23 @@ func (w *mixedStreamRecorder) Flush() {
 }
 
 func (f *mixedUsageFixture) forward(ctx context.Context, id string, pass bool) mixedSample {
+	return f.forwardStream(ctx, id, pass, mixedStreamCase{wire: f.wire})
+}
+
+type mixedStreamCase struct {
+	kind, wire string
+}
+
+func (f *mixedUsageFixture) forwardStream(ctx context.Context, id string, pass bool, sample mixedStreamCase) mixedSample {
 	account, mode := f.normal, "normal"
 	if pass {
 		account, mode = f.passthrough, "passthrough"
 	}
 	s := mixedSample{name: "forward/" + mode}
-	wire := &mixedStreamWire{data: f.wire}
+	if sample.kind != "" {
+		s.name += "/" + sample.kind
+	}
+	wire := &mixedStreamWire{data: sample.wire}
 	ctx = context.WithValue(ctx, mixedStreamWireKey{}, wire)
 	ctx = context.WithValue(ctx, ctxkey.ClientRequestID, id)
 	l := f.writer.Begin(sourcesinflight.Start{UserID: f.key.UserID, APIKeyID: f.key.ID,
@@ -365,7 +394,7 @@ func (f *mixedUsageFixture) forward(ctx context.Context, id string, pass bool) m
 	l.Attempt(account.ID, account.Name)
 	trace, timingRecorder := timing.Start(sourcesinflight.WithLease(ctx, l))
 	payload := []byte(`{"model":"gpt-5.1","input":"fixture","stream":true}`)
-	w := &mixedStreamRecorder{ResponseRecorder: httptest.NewRecorder()}
+	w := &mixedStreamRecorder{ResponseRecorder: httptest.NewRecorder(), disconnect: sample.kind == "disconnect"}
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequestWithContext(trace, http.MethodPost, "/v1/responses", bytes.NewReader(payload))
 	c.Request.Header.Set("Content-Type", "application/json")
@@ -376,20 +405,45 @@ func (f *mixedUsageFixture) forward(ctx context.Context, id string, pass bool) m
 	result, err := f.gateway.Forward(trace, c, account, payload)
 	s.elapsed = time.Since(s.started)
 	service.ObserveResponsesForward(trace, timingRecorder, result, err)
-	final := timing.Final{UserID: f.key.UserID, APIKeyID: f.key.ID, AccountID: account.ID, StatusCode: c.Writer.Status(), Stream: true}
+	_, streamError := service.GetOpsStreamError(c)
+	final := timing.Final{UserID: f.key.UserID, APIKeyID: f.key.ID, AccountID: account.ID, StatusCode: c.Writer.Status(), Stream: true, StreamError: streamError}
 	proof := timingRecorder.UsageMessage(trace, final)
 	timingRecorder.Finish(trace, final)
+	if wire.calls != 1 || w.visible.IsZero() || w.Code != http.StatusOK {
+		s.err = fmt.Errorf("expected one accepted upstream stream and a visible text flush")
+		return s
+	}
+	s.visible = w.visible.Sub(s.started)
+	body := w.Body.Bytes()
+	completions := bytes.Count(body, []byte(`"type":"response.completed"`))
+	failures := bytes.Count(body, []byte(`"type":"response.failed"`))
+	if sample.kind == "failure" {
+		var retry *service.UpstreamFailoverError
+		if err == nil || result != nil || proof != nil || completions != 0 || failures != 1 ||
+			(errors.As(err, &retry) && (retry.ShouldRetryNextAccount() || retry.RetryableOnSameAccount)) {
+			s.err = fmt.Errorf("unmetered failure must end once without completing, retrying or billing")
+		}
+		return s
+	}
 	if err != nil {
 		s.err = err
 		return s
 	}
-	if wire.calls != 1 || w.visible.IsZero() || w.Code != http.StatusOK || result == nil || result.ClientDisconnect ||
-		result.Usage.InputTokens != 8 || result.Usage.OutputTokens != 4 || proof == nil ||
-		!bytes.Contains(w.Body.Bytes(), []byte(`"type":"response.completed"`)) {
+	wantProof := sample.kind == "" || sample.kind == "tool"
+	// The conflict fixture preserves the outer event and nested failure on the
+	// wire. Verify the failed metering outcome separately after settlement.
+	wantCompletions := 1
+	if w.disconnect {
+		wantCompletions = 0
+	}
+	if result == nil || (!w.disconnect && result.ClientDisconnect) || w.refused != w.disconnect ||
+		completions != wantCompletions || failures != 0 ||
+		(sample.kind == "conflict" && !bytes.Contains(body, []byte(`"status":"failed"`))) ||
+		result.Usage.InputTokens != 8 || result.Usage.OutputTokens != 4 || (proof != nil) != wantProof ||
+		(sample.kind == "tool" && !bytes.Contains(body, []byte(`"type":"response.function_call_arguments.delta"`))) {
 		s.err = fmt.Errorf("forward did not preserve the fixture output, usage, terminal proof or single upstream call")
 		return s
 	}
-	s.visible = w.visible.Sub(s.started)
 	done := l.Settle()
 	defer done()
 	settle := time.Now()
@@ -445,6 +499,8 @@ func reportMixed(t *testing.T, all []mixedSample, elapsed time.Duration, poolWai
 			latency, queued = append(latency, s.elapsed), append(queued, s.queue)
 			if s.visible > 0 {
 				visible = append(visible, s.visible)
+			}
+			if s.settle > 0 {
 				settle = append(settle, s.settle)
 			}
 			if s.unavailable {
@@ -585,7 +641,91 @@ func TestSourcesUsageCombinedLoad(t *testing.T) {
 			f.verifyBilling(t, ctx, scenario.name, streams)
 		})
 	}
+	t.Run("stream-edges", func(t *testing.T) { f.checkStreamEdges(t, ctx) })
 	t.Run("redis-recovery", func(t *testing.T) { f.checkCacheRecovery(t, ctx) })
+}
+
+// Keep the success-only baseline intact. Exercise each boundary in parallel
+// with fresh historical and live lookups, measuring actual overlap.
+func (f *mixedUsageFixture) checkStreamEdges(t *testing.T, ctx context.Context) {
+	t.Helper()
+	deltas, terminal, ok := strings.Cut(f.wire, "event: response.completed\n")
+	require.True(t, ok)
+	const call = `{"type":"function_call","name":"sample","call_id":"call_mixed","arguments":"{}","status":"completed"}`
+	const tool = `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"sample","call_id":"call_mixed"}}` + "\n\n" +
+		`data: {"type":"response.function_call_arguments.delta","output_index":1,"delta":"{}"}` + "\n\n" +
+		`data: {"type":"response.output_item.done","output_index":1,"item":` + call + "}\n\n"
+	cases := []mixedStreamCase{
+		{"failure", deltas + `data: {"type":"response.failed","response":{"status":"failed","error":{"message":"fixture failure"}}}` + "\n\n"},
+		{"disconnect", f.wire},
+		{"tool", deltas + tool + "event: response.completed\n" + strings.Replace(terminal, `],"usage":`, `,`+call+`],"usage":`, 1)},
+		{"conflict", strings.Replace(f.wire, `"status":"completed"`, `"status":"failed"`, 1)},
+	}
+	for _, sample := range cases {
+		t.Run(sample.kind, func(t *testing.T) {
+			var all []mixedSample
+			var elapsed time.Duration
+			before := f.db.Stats()
+			const waves = 8
+			for i := range waves {
+				jobs := []mixedJob{
+					func() mixedSample { return f.historyRead(ctx, "personal", "message", i) },
+					func() mixedSample { return f.historyRead(ctx, "admin", "prefix", i) },
+					func() mixedSample { return f.liveRead(ctx, false, "id", i, true) },
+					func() mixedSample { return f.liveRead(ctx, true, "sparse", i, true) },
+				}
+				for j, pass := range []bool{false, true} {
+					id := fmt.Sprintf("edge-%s-%d-%d", sample.kind, i, j)
+					jobs = append(jobs, func() mixedSample { return f.forwardStream(ctx, id, pass, sample) })
+				}
+				batch, duration := runMixedWave(jobs, len(jobs))
+				all, elapsed = append(all, batch...), elapsed+duration
+			}
+			after := f.db.Stats()
+			reportMixed(t, all, elapsed, after.WaitCount-before.WaitCount, after.WaitDuration-before.WaitDuration)
+			require.Positive(t, mixedOverlap(all, "history/"))
+			require.Positive(t, mixedOverlap(all, "live/"))
+			f.verifyEdgeBilling(t, ctx, sample.kind, waves)
+		})
+	}
+}
+
+func (f *mixedUsageFixture) verifyEdgeBilling(t *testing.T, ctx context.Context, kind string, waves int) {
+	t.Helper()
+	for j, account := range []*service.Account{f.normal, f.passthrough} {
+		var logs, claims, verified int
+		var digest *string
+		if kind == "tool" {
+			digest = new(timing.MessageIDDigest("msg_mixed_stream"))
+		}
+		reason, terminal := "completed", "response.completed"
+		if kind == "conflict" {
+			reason, terminal = "failed", "response.failed"
+		}
+		require.NoError(t, f.db.QueryRowContext(ctx, `
+			WITH expected AS (
+				SELECT 'client:edge-' || $1::text || '-' || i || '-' || $2::text AS request_id
+				FROM generate_series(0, $3::int - 1) AS i
+			)
+			SELECT count(u.id), count(d.request_id), count(*) FILTER (WHERE
+				u.user_id=$5 AND u.account_id=$6 AND u.input_tokens=8 AND u.output_tokens=4 AND u.actual_cost>0
+				AND u.message_digest_checked AND u.message_id_digest IS NOT DISTINCT FROM $7::text
+				AND e.basis->'stream_usage' @> jsonb_build_object('protocol','responses','terminal_usage',true,
+					'terminal_event',$8::text,'end_reason',$9::text,'downstream_aborted',$10::boolean))
+			FROM expected x
+			LEFT JOIN usage_logs u ON u.api_key_id=$4 AND u.request_id=x.request_id
+			LEFT JOIN usage_billing_dedup d ON d.api_key_id=$4 AND d.request_id=x.request_id
+			LEFT JOIN sources_usage_evidence e ON e.event_id=sha256(convert_to(u.api_key_id::text || ':' || u.request_id,'UTF8'))
+			`, kind, fmt.Sprint(j), waves, f.key.ID, f.key.UserID, account.ID,
+			digest, terminal, reason, kind == "disconnect").Scan(&logs, &claims, &verified))
+		want := waves
+		if kind == "failure" {
+			want = 0
+		}
+		require.Equal(t, want, logs)
+		require.Equal(t, want, claims)
+		require.Equal(t, want, verified)
+	}
 }
 
 func (f *mixedUsageFixture) checkCacheRecovery(t *testing.T, ctx context.Context) {

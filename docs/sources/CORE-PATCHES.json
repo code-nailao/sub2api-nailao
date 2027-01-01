@@ -23604,8 +23604,8 @@
     },
     {
       "path": "backend/internal/repository/sources_usage_mixed_load_test.go",
-      "sha256": "6f0d1a33a1436f5fc615fe4833fa29931a6aaa7612aa22a313519c151c7ae7a6",
-      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns. Pause the disposable Redis server to verify explicit degradation, continued settlement and recovery of the same live request.",
+      "sha256": "e4bdc4114589a1473707355228248d007c65561197def9d17a2ee17a79753117",
+      "reason": "Exercise scoped historical lookups, live snapshots and native Responses streaming and settlement together on disposable PostgreSQL and Redis. Validate results and evidence while recording latency, queueing and availability under fixed arrival patterns. Pause the disposable Redis server to verify explicit degradation, continued settlement and recovery of the same live request. Exercise unmetered failure, downstream disconnect, client tool and conflicting terminal streams under concurrent reads, verifying their individual settlement and attribution.",
       "features": [
         "usage_combined_load_validation"
       ]

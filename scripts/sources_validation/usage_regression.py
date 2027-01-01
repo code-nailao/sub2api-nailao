@@ -26,7 +26,9 @@ class Stage:
 STAGES = {
     "combined": Stage("repository", (
         "TestSourcesUsageCombinedLoad",
-        *(f"TestSourcesUsageCombinedLoad/{name}" for name in ("idle", "mixed", "burst", "redis-recovery")),
+        *(f"TestSourcesUsageCombinedLoad/{name}" for name in ("idle", "mixed", "burst", "stream-edges", "redis-recovery")),
+        *(f"TestSourcesUsageCombinedLoad/stream-edges/{kind}"
+          for kind in ("failure", "disconnect", "tool", "conflict")),
     ), "dashboardpg,usageperf", count=3),
     "stream-contract": Stage("service", (
         "TestSourcesUsageEvidenceResponsesStream",
