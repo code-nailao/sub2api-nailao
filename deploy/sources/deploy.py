@@ -4036,7 +4036,6 @@ class Deployer:
                             continue
                         if retirement_module().exposed(self, target.view()):
                             retirement_module().defer(self, target.view(), "failed release may have received traffic")
-                            self.log(f"   {name} is retained pending explicit serving retirement")
                             continue
                         endpoint = self._resumed_serving[role] if self._resumed_serving is not None else name
                         result = self.ops.run(["docker", "rm", "-f", endpoint], mutate=True, check=False,

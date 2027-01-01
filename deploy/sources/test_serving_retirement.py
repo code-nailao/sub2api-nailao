@@ -224,6 +224,8 @@ class DeferredServingRetirementTest(unittest.TestCase):
         result = self.run_original(normalized, **kwargs)
         if normalized[:2] == ["docker", "create"] and "--name" in normalized:
             name = normalized[normalized.index("--name") + 1]
+            info = self.ops.containers[name]
+            info["Image"] = "sha256:" + hashlib.sha256(info["Config"]["Image"].encode()).hexdigest()
             aliases = [normalized[i + 1] for i, value in enumerate(normalized[:-1])
                        if value == "--network-alias"]
             for endpoint in self.ops.containers[name]["NetworkSettings"]["Networks"].values():
@@ -357,6 +359,52 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.assertEqual(0, self.reload_count)
         self.assert_preserved(candidate)
         self.pending_for(candidate)
+
+    def test_failed_cleanup_retains_exposed_container_when_inspect_is_unavailable(self):
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        runner = self.runner()
+        inspect_original = self.ops.inspect
+        inspect_unavailable = False
+
+        def inspect(name, **kwargs):
+            if name == candidate and inspect_unavailable:
+                return None
+            return inspect_original(name, **kwargs)
+
+        def failed_handoff(*args, **kwargs):
+            nonlocal inspect_unavailable
+            inspect_unavailable = True
+            raise deploy.DeployError("synthetic failure after alias exposure")
+
+        with (mock.patch.object(self.ops, "inspect", side_effect=inspect),
+              mock.patch.object(runner, "handoff_background", side_effect=failed_handoff)):
+            with self.assertRaisesRegex(deploy.DeployError, "cannot pin deferred serving process"):
+                runner.deploy("example/new@sha256:2")
+
+        self.assert_preserved(candidate)
+        self.assertEqual("background handoff", self.state()["in_progress"]["step"])
+
+    def test_failed_switch_retains_a_restarted_routed_container_without_alias(self):
+        self.cfg.serving_alias = ""
+        candidate = self.cfg.slot_view("a")["containers"]["serving"]
+        runner = self.runner()
+        switch_original = runner.switch_to
+        restarted_at = "2021-01-01T00:00:00+00:00"
+
+        def restarted_after_switch(view, **kwargs):
+            switch_original(view, **kwargs)
+            if view["slot"] == "a":
+                self.ops.containers[candidate]["State"]["StartedAt"] = restarted_at
+                raise deploy.DeployError("synthetic failure after route exposure and restart")
+
+        with mock.patch.object(runner, "switch_to", side_effect=restarted_after_switch):
+            with self.assertRaisesRegex(deploy.DeployError, "route exposure and restart"):
+                runner.deploy("example/new@sha256:2")
+
+        self.assert_preserved(candidate)
+        self.assertEqual(restarted_at, self.pending_for(candidate)["started_at"])
+        self.assertEqual("pending", self.pending_for(candidate)["phase"])
+        self.assertEqual("legacy", self.state()["current"]["slot"])
 
     def test_no_shared_alias_does_not_claim_pre_reload_exposure(self):
         self.cfg.serving_alias = ""
@@ -634,15 +682,94 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.assert_preserved(old)
         self.assert_preserved(candidate)
 
-    def test_failed_rollback_records_restarted_retired_process_before_any_reload(self):
+    def retired_fixed_slot(self):
         self.runner().deploy("example/new@sha256:2")
         old = self.state()["current"]["containers"]["serving"]
         self.workers = [self.workers[-1]]
         self.runner().deploy("example/newer@sha256:3")
         self.workers = [self.workers[-1]]
-        finished = self.pending_for(old)
-        path, _ = self.evidence_for(finished)
-        self.finalize(finished, path)
+        entry = self.pending_for(old)
+        path, _ = self.evidence_for(entry)
+        self.finalize(entry, path)
+        return old, self.pending_for(old)
+
+    def fail_during_migration(self, runner, on_failure=None):
+        one_off = runner.one_off
+
+        def failed_migration(image, role, args, **kwargs):
+            if args[0] == "-migrate-only":
+                if on_failure:
+                    on_failure()
+                raise deploy.CommandTimedOut("synthetic migration interruption")
+            return one_off(image, role, args, **kwargs)
+
+        with mock.patch.object(runner, "one_off", side_effect=failed_migration):
+            with self.assertRaisesRegex(deploy.CommandTimedOut, "migration interruption"):
+                runner.deploy("example/candidate@sha256:4")
+
+    def test_interrupted_migration_keeps_same_generation_retired_and_slot_reusable(self):
+        old, finished = self.retired_fixed_slot()
+        current = self.state()["current"]
+        before = len(self.ops.commands)
+        reloads = self.reload_count
+
+        self.fail_during_migration(self.runner())
+
+        self.assertEqual(finished, self.pending_for(old))
+        self.assertEqual([], self.state().get("serving_retirement_history", []))
+        self.assertFalse(self.ops.containers[old]["State"]["Running"])
+        self.assertEqual(current, self.state()["current"])
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
+        self.assertEqual(reloads, self.reload_count)
+        self.assertFalse(any(old in cmd and cmd[:2] in (["docker", "create"], ["docker", "rm"],
+                                                         ["docker", "start"], ["docker", "kill"])
+                             for cmd in self.ops.commands[before:]))
+        self.runner().resume()
+        self.assertEqual(old, self.state()["current"]["containers"]["serving"])
+
+    def test_interrupted_preparation_cannot_reuse_slot_when_reload_is_unconfirmed(self):
+        old, finished = self.retired_fixed_slot()
+
+        def lose_reload_receipt():
+            state = self.state()
+            state["serving_last_reload"]["reload_confirmed"] = False
+            deploy.save_state(self.cfg, state)
+
+        self.fail_during_migration(self.runner(), lose_reload_receipt)
+
+        self.assertIn(old, self.ops.containers)
+        self.assertEqual(finished, self.pending_for(old))
+        self.assertEqual([], self.state().get("serving_retirement_history", []))
+        for action in ("resume", "abort"):
+            with self.assertRaisesRegex(deploy.DeployError, "managed route reload is not confirmed"):
+                getattr(self.runner(), action)()
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
+        self.assertIn(old, self.ops.containers)
+
+    def test_failed_rollback_before_start_keeps_the_retirement_receipt(self):
+        old, finished = self.retired_fixed_slot()
+        original = self.ops.run
+        reloads = self.reload_count
+
+        def failed_start(args, **kwargs):
+            if args == ["docker", "start", old]:
+                raise deploy.DeployError("synthetic start refusal")
+            return original(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=failed_start):
+            with self.assertRaisesRegex(deploy.DeployError, "start refusal"):
+                self.runner().rollback()
+
+        self.assertEqual(finished, self.pending_for(old))
+        self.assertFalse(self.ops.containers[old]["State"]["Running"])
+        self.assertEqual(reloads, self.reload_count)
+        intent = next(entry for entry in self.state()["serving_alias_exposures"] if entry["name"] == old)
+        self.assertEqual(finished["started_at"], intent["previous_started_at"])
+        self.assertIsNone(intent["started_at"])
+        self.assertEqual("failed", self.state()["in_progress"]["phase"])
+
+    def test_failed_rollback_records_restarted_retired_process_before_any_reload(self):
+        old, finished = self.retired_fixed_slot()
         runner = self.runner()
         reloads = self.reload_count
 
