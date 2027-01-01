@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"go.uber.org/zap"
 	"sources.local/mediaengine"
 )
 
@@ -203,8 +205,15 @@ func (p sourcesNativeImageProvider) Generate(ctx context.Context, t *mediaengine
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Idempotency-Key", t.ID)
+	// Transport errors and response bodies may contain signed URLs or credentials.
+	unconfirmed := func(stage string, status int) {
+		logger.L().Warn("sources.media_engine.generation_unconfirmed", zap.String("stage", stage), zap.Int("http_status", status))
+	}
 	response, err := p.owner.Do(req, t.Credential)
 	if err != nil {
+		if !errors.Is(err, mediaengine.ErrDeferred) {
+			unconfirmed("transport", 0)
+		}
 		return nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -213,19 +222,23 @@ func (p sourcesNativeImageProvider) Generate(ctx context.Context, t *mediaengine
 		case 400, 401, 403, 404, 413, 422:
 			return nil, mediaengine.ErrRejected
 		}
+		unconfirmed("http_status", response.StatusCode)
 		return nil, errors.New("native image submission outcome unknown")
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, (48<<20)+1))
 	if err != nil || len(raw) > 48<<20 {
+		unconfirmed("body", response.StatusCode)
 		return nil, errors.New("native image response incomplete")
 	}
 	ref, err := sourcesNativeImageResult(ticket.Platform, raw)
 	if err != nil {
+		unconfirmed("result", response.StatusCode)
 		return nil, err
 	}
 	if strings.HasPrefix(ref, "data:") {
 		data, mime, err := p.owner.imageBytes(ctx, ref, 32<<20)
 		if err != nil {
+			unconfirmed("image", response.StatusCode)
 			return nil, errors.New("native image response invalid")
 		}
 		ref = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
