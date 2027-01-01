@@ -93,11 +93,26 @@ class PreparationRecoveryTest(unittest.TestCase):
         op = self.interrupt("apply migrations", ["docker", "start"], "starting")
         self.assertTrue(self.ops.migrated)
         self.assertEqual("exited", self.ops.containers[op["container"]]["State"]["Status"])
+        interrupted = deploy.status(self.cfg, self.ops)["stage_timing"]
+        self.assertEqual("interrupted", interrupted["status"])
+        migration_stage = interrupted["stages"][-1]
+        self.assertEqual("migrate", migration_stage["stage"])
+        self.assertEqual("interrupted", migration_stage["status"])
+        self.assertIsNone(migration_stage["seconds"])
         self.assertEqual((0, ""), self.cli("resume"))
         self.assertEqual(1, self.ops.oneoffs.count(["-migrate-only", "001_add.sql"]))
         self.assertEqual(1, self.ops.oneoffs.count(["-check-migration-admission", "001_add.sql"]))
         self.assertEqual(2, self.ops.oneoffs.count(["-check-startup"]))
         self.assertIsNone(self.state()["in_progress"])
+        timing = deploy.status(self.cfg, self.ops)["stage_timing"]
+        stages = {stage["stage"]: stage for stage in timing["stages"]}
+        self.assertEqual("resume", timing["action"])
+        for name in ("verify interrupted preparation", "verify prior migration", "verify recovered assets"):
+            self.assertEqual("completed", stages[name]["status"])
+            self.assertIsNotNone(stages[name]["seconds"])
+        for name in ("migration admission", "migrate"):
+            self.assertEqual("skipped", stages[name]["status"])
+            self.assertIsNone(stages[name]["seconds"])
 
     def test_resumed_migrator_requires_fresh_admission_before_start(self):
         op = self.interrupt("apply migrations", ["docker", "create"], "creating")
@@ -112,6 +127,11 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.assertEqual("created", self.ops.containers[op["container"]]["State"]["Status"])
         self.assertNotIn(["-migrate-only", "001_add.sql"], self.ops.oneoffs)
         self.assertFalse(self.ops.switched)
+        timing = deploy.status(self.cfg, self.ops)["stage_timing"]
+        stages = {stage["stage"]: stage["status"] for stage in timing["stages"]}
+        self.assertEqual("failed", timing["status"])
+        self.assertEqual("failed", stages["migration admission"])
+        self.assertNotIn("migrate", stages)
 
         self.ops.migration_admission_receipt = f"{deploy.MIGRATION_ADMISSION_PREFIX} ready\n"
         self.assertEqual((0, ""), self.cli("resume"))
@@ -174,6 +194,10 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertIn("public assets changed", error)
         self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+        timing = deploy.status(self.cfg, self.ops)["stage_timing"]
+        self.assertEqual("failed", timing["status"])
+        self.assertEqual(("verify recovered assets", "failed"),
+                         (timing["stages"][-1]["stage"], timing["stages"][-1]["status"]))
         self.assertEqual(1, self.ops.oneoffs.count(["-export-web-assets", "/export"]))
         self.assertEqual((0, ""), self.cli("resume"))
         self.assertEqual(1, self.ops.oneoffs.count(["-export-web-assets", "/export"]))

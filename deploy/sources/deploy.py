@@ -33,6 +33,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import functools
 import hashlib
 import http.client
 import json
@@ -873,11 +874,158 @@ def describe_route_issues(issues: list[dict[str, Any]]) -> str:
     return "; ".join(parts)
 
 
+def timing_path(cfg: Config) -> Path:
+    state = Path(cfg.state_file)
+    return state.with_name(state.name + ".timing")
+
+
+def release_process_generation(pid: int) -> str | None:
+    """Identify a Linux writer across PID reuse and host restarts."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        # The command can contain whitespace or parentheses. The fields after
+        # its closing parenthesis begin at field 3; starttime is field 22.
+        start = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[19].decode("ascii")
+        return f"{boot}:{start}"
+    except (OSError, IndexError, UnicodeError):
+        return None
+
+
+class ReleaseStageTiming:
+    """Diagnostic snapshot kept apart from the recovery journal."""
+
+    def __init__(self, cfg: Config, action: str, log: Callable[[str], None]):
+        self.path = timing_path(cfg)
+        self.log = log
+        self.warned = False
+        self.history_attempted = False
+        self.stages: list[dict[str, Any]] = []
+        self.starts: dict[int, float] = {}
+        pid = os.getpid()
+        self.snapshot = {"action": action, "status": "running", "started_at": now(),
+                         "finished_at": None, "stages": self.stages,
+                         "owner": {"pid": pid, "generation": release_process_generation(pid)}}
+
+    def save(self) -> None:
+        # Timing failures must not divert the release or mask its result.
+        tmp = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, prefix=".timing-", delete=False) as fh:
+                tmp = Path(fh.name)
+                json.dump(self.snapshot, fh)
+                fh.write("\n")
+            os.replace(tmp, self.path)
+        except OSError:
+            if not self.warned:
+                self.warned = True
+                self.log("   WARNING: release stage timing could not be saved")
+        finally:
+            if tmp is not None:
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+
+    def begin(self, name: str, start: float) -> int:
+        index = len(self.stages)
+        self.starts[index] = start
+        self.stages.append({"stage": name, "status": "running", "started_at": now(),
+                            "finished_at": None, "seconds": None})
+        self.save()
+        return index
+
+    def end(self, index: int, status: str, stop: float) -> None:
+        if index in self.starts:
+            start = self.starts.pop(index)
+            seconds = None if status == "interrupted" else round(stop - start, 1)
+            self.stages[index].update(status=status, finished_at=now(), seconds=seconds)
+            self.save()
+
+    def fail_active(self, name: str, stop: float) -> None:
+        for index in reversed(self.starts):
+            if self.stages[index]["stage"] == name:
+                self.end(index, "failed", stop)
+                return
+
+    def skip(self, name: str) -> None:
+        self.stages.append({"stage": name, "status": "skipped", "started_at": None,
+                            "finished_at": None, "seconds": None})
+        self.save()
+
+    def finish(self, status: str) -> None:
+        if self.stages:
+            self.snapshot.pop("owner")
+            self.snapshot.update(status=status, finished_at=now())
+            self.save()
+
+
+def timed_release(action: str):
+    """Give each Main invocation its own clock and diagnostic snapshot."""
+    def decorate(run):
+        @functools.wraps(run)
+        def wrapped(self, *args, **kwargs):
+            if self.ops.dry_run:
+                return run(self, *args, **kwargs)
+            self.timings.clear()
+            self._stage_timing = timing = ReleaseStageTiming(self.cfg, action, self.log)
+            outcome = "completed"
+            try:
+                return run(self, *args, **kwargs)
+            except Exception:
+                outcome = "failed"
+                raise
+            except BaseException:
+                outcome = "interrupted"
+                raise
+            finally:
+                timing.finish(outcome)
+                if outcome != "completed" and timing.stages and not timing.history_attempted:
+                    # Some interruptions and unexpected exceptions bypass the
+                    # release's own history path. Save known timing, not a
+                    # guessed error message or a release success receipt.
+                    try:
+                        self.record_release_history({"action": action, "result": outcome,
+                                                     "started_at": timing.snapshot["started_at"],
+                                                     "finished_at": timing.snapshot["finished_at"],
+                                                     "steps": self.timings})
+                    except OSError:
+                        self.log("   WARNING: release stage history could not be saved")
+                self._stage_timing = None
+        return wrapped
+    return decorate
+
+
+def observe_stage_timing(cfg: Config) -> dict[str, Any] | None:
+    try:
+        snapshot = json.loads(timing_path(cfg).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("stages"), list):
+        return None
+    owner = snapshot.pop("owner", None)
+    active = next((stage for stage in reversed(snapshot["stages"])
+                   if isinstance(stage, dict) and stage.get("status") == "running"), None)
+    snapshot["active_stage"] = active.get("stage") if active is not None else None
+    if snapshot.get("status") == "running":
+        generation = (release_process_generation(owner["pid"])
+                      if isinstance(owner, dict) and type(owner.get("pid")) is int else None)
+        expected = owner.get("generation") if isinstance(owner, dict) else None
+        if not release_writer_active(cfg) or (generation and expected and generation != expected):
+            snapshot["status"] = "interrupted"
+        elif not generation or not expected:
+            snapshot["status"] = "unknown"
+        if snapshot["status"] != "running":
+            for stage in snapshot["stages"]:
+                if isinstance(stage, dict) and stage.get("status") == "running":
+                    stage["status"] = snapshot["status"]
+    return snapshot
+
+
 class Deployer:
     def __init__(self, cfg: Config, ops: Ops):
         self.cfg = cfg
         self.ops = ops
         self.timings: list[dict[str, Any]] = []
+        self._stage_timing: ReleaseStageTiming | None = None
         # Backgrounds already started in this guard rollback. A failed start is
         # not retried in the same round; it is reported instead.
         self._rollback_starts: set[str] | None = None
@@ -911,13 +1059,47 @@ class Deployer:
         self.ops.log(f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}")
 
     @contextlib.contextmanager
-    def step(self, name: str) -> Iterator[None]:
+    def measure_stage(self, name: str, *, legacy: bool = False) -> Iterator[None]:
+        timing = self._stage_timing
+        if timing is None and not legacy:
+            yield
+            return
         start = self.ops.monotonic()
-        self.log(f"== {name}")
+        index = timing.begin(name, start) if timing is not None else None
+        if legacy:
+            self.log(f"== {name}")
+        outcome = "completed"
         try:
             yield
+        except Exception:
+            outcome = "failed"
+            raise
+        except BaseException:
+            outcome = "interrupted"
+            raise
         finally:
-            self.timings.append({"step": name, "seconds": round(self.ops.monotonic() - start, 1)})
+            stop = self.ops.monotonic()
+            if legacy:
+                self.timings.append({"step": name, "seconds": round(stop - start, 1)})
+            if timing is not None and index is not None:
+                timing.end(index, outcome, stop)
+
+    def step(self, name: str):
+        return self.measure_stage(name, legacy=True)
+
+    def skip_stage(self, name: str) -> None:
+        if self._stage_timing is not None:
+            self._stage_timing.skip(name)
+
+    def fail_stage(self, name: str) -> None:
+        if self._stage_timing is not None:
+            self._stage_timing.fail_active(name, self.ops.monotonic())
+
+    def record_release_history(self, record: dict[str, Any]) -> None:
+        if self._stage_timing is not None:
+            self._stage_timing.history_attempted = True
+            record["stage_timing"] = self._stage_timing.stages
+        append_history(self.cfg, record)
 
     def token_for(self, view: dict[str, Any], role: str) -> str:
         path = (view.get("runtime_token_files") or {}).get(role) or self.cfg.runtime_token_file
@@ -2384,8 +2566,10 @@ class Deployer:
     def restore_background(self, current: dict[str, Any], failed: DeployError, *, restart: str,
                            recovery: BackgroundRecovery | None = None) -> NoReturn:
         old = current["containers"]["background"]
+        self.fail_stage("drain old background")
         try:
-            self.start_background(current, restart=restart, deadline=recovery.work_until if recovery else None)
+            with self.measure_stage("restore previous background"):
+                self.start_background(current, restart=restart, deadline=recovery.work_until if recovery else None)
         except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as restore_err:
             error = FallbackFailed(f"background handoff failed ({failed}); could not restart {old}: {restore_err}")
             if recovery is not None and not self.ops.dry_run:
@@ -2419,13 +2603,16 @@ class Deployer:
         with finish_handoff_cleanup() as interrupted:
             recovery = None
             if old_info is not None:
-                recovery = self.drain_background(current, old_info, before, successor=new, back=back,
-                                                 interrupted=interrupted)
+                with self.measure_stage("drain old background"):
+                    recovery = self.drain_background(current, old_info, before, successor=new, back=back,
+                                                     interrupted=interrupted)
             else:
+                self.skip_stage("drain old background")
                 self.log(f"   {old} is absent. Starting the prepared background {new}.")
             try:
-                self.start_background(view, deadline=recovery.work_until if recovery else None,
-                                      check_health=check_health)
+                with self.measure_stage("start background and wait for readiness"):
+                    self.start_background(view, deadline=recovery.work_until if recovery else None,
+                                          check_health=check_health)
             except (DeployError, OSError, subprocess.SubprocessError) as err:
                 if recovery is not None:
                     raise FallbackFailed(f"could not make {new} ready during background recovery: {err}") from err
@@ -2433,8 +2620,9 @@ class Deployer:
                 new_info, new_removed = self.inspect_or_missing(new)
                 if new_info is not None:
                     try:
-                        recovery = self.drain_background(view, new_info, self.owner_runtime(view), successor=old,
-                                                         back=True, interrupted=interrupted)
+                        with self.measure_stage("drain failed background"):
+                            recovery = self.drain_background(view, new_info, self.owner_runtime(view), successor=old,
+                                                             back=True, interrupted=interrupted)
                     except (DeployError, OSError, subprocess.SubprocessError) as stop_err:
                         raise FallbackFailed(f"new background {new} did not become ready ({err}). "
                                              f"Could not finish stopping it before restoring {old}: {stop_err}") from stop_err
@@ -2697,6 +2885,11 @@ class Deployer:
             "in_progress")
 
     def fail_back_to_previous(self, target: Target, previous: dict[str, Any], reason: str) -> DeployError:
+        self.fail_stage("guard")
+        with self.measure_stage("guard rollback"):
+            return self._fail_back_to_previous(target, previous, reason)
+
+    def _fail_back_to_previous(self, target: Target, previous: dict[str, Any], reason: str) -> DeployError:
         """Switch serving back, hand the background over and retire the target.
         Returns the error the caller reports; an unsettled route raises."""
         self.log(f"   guard failed: {reason}; switching traffic back to slot {previous['slot']}")
@@ -2770,14 +2963,15 @@ class Deployer:
         # the same round instead of surfacing at the next release. A finding
         # stays unresolved even if the role came back, because nobody has
         # verified the route since.
-        verification = self.settle_loaded_route(
-            (previous, target.view()), note="guard rollback: after retiring the candidate serving")
-        try:
-            retirement_module().activated(self, previous)
-            self.finish_ok(verification, action="guard rollback")
-        except FallbackFailed as failure:
-            self.record_guard_failure(target, failure)
-            raise failure from None
+        with self.measure_stage("verify restored route"):
+            verification = self.settle_loaded_route(
+                (previous, target.view()), note="guard rollback: after retiring the candidate serving")
+            try:
+                retirement_module().activated(self, previous)
+                self.finish_ok(verification, action="guard rollback")
+            except FallbackFailed as failure:
+                self.record_guard_failure(target, failure)
+                raise failure from None
         outcome = ("the new serving is retained pending explicit retirement" if retirement_module().enabled(self)
                    else "the new serving containers were stopped and kept for inspection")
         return DeployError(f"{restored}; {outcome}")
@@ -3057,6 +3251,7 @@ class Deployer:
                               "Wait for it to finish or pass --allow-running-backup.")
         self.log("   WARNING: a scheduled backup is running. Continuing because of --allow-running-backup.")
 
+    @timed_release("deploy")
     def deploy(self, image: str, allow_contract: bool = False,
                allow_public_health_failure: bool = False,
                allow_running_backup: bool = False, *, hold_before_switch: bool = False) -> None:
@@ -3102,7 +3297,7 @@ class Deployer:
             finally:
                 # A failed dry run changed nothing; a record would read like a failed release.
                 if not self.ops.dry_run:
-                    append_history(self.cfg, record)
+                    self.record_release_history(record)
             if failure is not None:
                 raise failure from err
             raise
@@ -3140,8 +3335,12 @@ class Deployer:
         if will_migrate:
             with self.step("migration admission"):
                 self.check_migration_admission(run_image, pending)
+        else:
+            self.skip_stage("migration admission")
         if self._preparation is None:
             self._mark(state, target, "migrate")
+        if not will_migrate:
+            self.skip_stage("migrate")
         if pending:
             with self.step("migrate" if will_migrate else "verify prior migration"):
                 self.one_off(run_image, "background", ["-migrate-only", ",".join(pending)], timeout=900, mutate=True)
@@ -3172,7 +3371,8 @@ class Deployer:
             recovering = self._preparation.recovering
             self._preparation.verify_context(recovery=recovering)
             if recovering:
-                self.verify_assets(assets)
+                with self.measure_stage("verify recovered assets"):
+                    self.verify_assets(assets)
                 prior_targets = self._preparation.progress["target_containers"]
                 self._resumed_serving = {}
             self._preparation = None
@@ -3207,13 +3407,15 @@ class Deployer:
                     retirement_module().confirm_alias_start(self, target.view())
                     self.record_alias_candidate(target.containers[role], cid)
             if not self.ops.dry_run:
-                for role in SERVING_ROLES:
-                    container = (self.resumed_serving_identity(target, role) if self._resumed_serving is not None
-                                 else target.containers[role] if hold_before_switch else None)
-                    self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
-                                    self.cfg.ready_timeout, container=container, check_health=hold_before_switch)
+                with self.measure_stage("wait for serving readiness"):
+                    for role in SERVING_ROLES:
+                        container = (self.resumed_serving_identity(target, role) if self._resumed_serving is not None
+                                     else target.containers[role] if hold_before_switch else None)
+                        self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
+                                        self.cfg.ready_timeout, container=container, check_health=hold_before_switch)
         if not self.ops.dry_run:
-            self.verify_assets(assets)
+            with self.measure_stage("verify assets"):
+                self.verify_assets(assets)
         if self._resumed_serving is not None:
             for role in SERVING_ROLES:
                 self.resumed_serving_identity(target, role)
@@ -3324,7 +3526,7 @@ class Deployer:
         # The state file already reflects the result. A history write error must
         # not send a successfully paused or discarded release through cleanup.
         try:
-            append_history(self.cfg, record)
+            self.record_release_history(record)
         except OSError:
             self.log("   WARNING: could not append release history. See 'status' for the saved state.")
 
@@ -3381,12 +3583,14 @@ class Deployer:
             retirement_module().confirm_alias_start(self, target.view())
             self.record_alias_candidate(name, cid)
         if not self.ops.dry_run:
-            for role in SERVING_ROLES:
-                self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
-                                self.cfg.ready_timeout, container=target.containers[role], check_health=True)
-                self.check_held_serving(target, role, shared=True, expected_id=held["containers"][role])
+            with self.measure_stage("wait for serving readiness"):
+                for role in SERVING_ROLES:
+                    self.wait_ready(target.ports[role], self.token_for(target.view(), role), "serving",
+                                    self.cfg.ready_timeout, container=target.containers[role], check_health=True)
+                    self.check_held_serving(target, role, shared=True, expected_id=held["containers"][role])
             self.check_hold_fingerprints(held)
 
+    @timed_release("resume")
     def resume(self) -> None:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
@@ -3396,25 +3600,26 @@ class Deployer:
         held, target = self.held_target(state)
         current = state["current"]
         try:
-            self.check_hold_fingerprints(held)
-            if not self.ops.dry_run:
-                self.verify_assets(held)
-            _, missing = self.inspect_or_missing(target.containers["background"])
-            if not missing:
-                raise DeployError("could not confirm the target background is absent")
-            problems = port_problems(self.ops, [target.ports["background"]])
-            if problems:
-                raise DeployError("target background port is unavailable: " + ", ".join(problems))
-            self.check_running_backup(current, held["allow_running_backup"])
-            if not self.background_answering(current):
-                raise DeployError("current background is not healthy and holding the lock")
-            code, _ = self.ops.http_json(self.cfg.public_health_url, timeout=10)
-            if code != 200:
-                if not held["allow_public_health_failure"]:
-                    raise DeployError(f"public health check returned status {code}")
-                self.log(f"   WARNING: public health check returned status {code}. The guard still requires 200.")
-            for role in SERVING_ROLES:
-                self.check_held_serving(target, role, expected_id=held["containers"][role])
+            with self.measure_stage("validate paused candidate"):
+                self.check_hold_fingerprints(held)
+                if not self.ops.dry_run:
+                    self.verify_assets(held)
+                _, missing = self.inspect_or_missing(target.containers["background"])
+                if not missing:
+                    raise DeployError("could not confirm the target background is absent")
+                problems = port_problems(self.ops, [target.ports["background"]])
+                if problems:
+                    raise DeployError("target background port is unavailable: " + ", ".join(problems))
+                self.check_running_backup(current, held["allow_running_backup"])
+                if not self.background_answering(current):
+                    raise DeployError("current background is not healthy and holding the lock")
+                code, _ = self.ops.http_json(self.cfg.public_health_url, timeout=10)
+                if code != 200:
+                    if not held["allow_public_health_failure"]:
+                        raise DeployError(f"public health check returned status {code}")
+                    self.log(f"   WARNING: public health check returned status {code}. The guard still requires 200.")
+                for role in SERVING_ROLES:
+                    self.check_held_serving(target, role, expected_id=held["containers"][role])
         except (DeployError, OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             raise DeployError(f"resume validation failed. Pause retained. Fix the cause and retry or run 'abort': {err}") from err
 
@@ -3441,9 +3646,10 @@ class Deployer:
 
     def resume_preparation(self, state: dict[str, Any]) -> None:
         try:
-            preparation = preparation_module().Preparation.reopen(self, state)
-            preparation.verify_context(recovery=True)
-            preparation.review_resume()
+            with self.measure_stage("verify interrupted preparation"):
+                preparation = preparation_module().Preparation.reopen(self, state)
+                preparation.verify_context(recovery=True)
+                preparation.review_resume()
         except (OSError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as err:
             raise DeployError("could not verify interrupted preparation; inspect status") from err
         current, target = state["current"], preparation.target
@@ -3522,6 +3728,7 @@ class Deployer:
         self.log("DRY-RUN would discard held containers" if self.ops.dry_run else "aborted held release")
         self.log("Applied migrations and exported assets are retained.")
 
+    @timed_release("rollback")
     def rollback(self, allow_running_backup: bool = False) -> None:
         state = load_state(self.cfg)
         legacy_module().require_migrated(state)
@@ -3552,8 +3759,9 @@ class Deployer:
                 retirement_module().confirm_alias_start(self, target.view())
                 self.record_alias_candidate(target.containers["serving"], previous_serving_id)
                 if not self.ops.dry_run:
-                    self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
-                                    "serving", self.cfg.ready_timeout)
+                    with self.measure_stage("wait for serving readiness"):
+                        self.wait_ready(target.ports["serving"], self.token_for(previous, "serving"),
+                                        "serving", self.cfg.ready_timeout)
             self._finish_switch(state, current, target, record, create_background=False)
         except DeployError as err:
             failure: DeployError = err
@@ -3580,7 +3788,7 @@ class Deployer:
                     self._record_unrestored(load_state(self.cfg), FallbackFailed(str(err)),
                                             refresh_route_issues=False)
                 record.update(result="failed", error=str(failure), steps=self.timings, finished_at=now())
-                append_history(self.cfg, record)
+                self.record_release_history(record)
             raise failure from err
         except (Exception, KeyboardInterrupt) as err:  # noqa: BLE001 - record then re-raise the original
             if not self.ops.dry_run and record.get("result") != "ok":
@@ -3594,7 +3802,7 @@ class Deployer:
                     self.log(f"   WARNING: could not record rollback state: {record_err}")
                 try:
                     record.update(result="failed", error=reason, steps=self.timings, finished_at=now())
-                    append_history(self.cfg, record)
+                    self.record_release_history(record)
                 except OSError as record_err:
                     self.log(f"   WARNING: could not record rollback history: {record_err}")
             raise
@@ -3616,14 +3824,16 @@ class Deployer:
                 # slot, and only then report. The candidate containers are
                 # kept by `_abort`: one of them may be serving.
                 self.log("   switch refused; handing the background back and restoring the previous route")
-                self.hand_back(target, current)
-                try:
-                    self.switch_to(current, note=f"restoring slot {current['slot']} after: {err}")
-                except DeployError as restore_err:
-                    raise FallbackFailed(
-                        f"{err}; the previous release owns the background again, but returning the route "
-                        f"to slot {current['slot']} failed ({restore_err}); traffic may still use slot "
-                        f"{target.slot}. Check the loaded route before clearing in_progress") from err
+                self.fail_stage("switch")
+                with self.measure_stage("switch rollback"):
+                    self.hand_back(target, current)
+                    try:
+                        self.switch_to(current, note=f"restoring slot {current['slot']} after: {err}")
+                    except DeployError as restore_err:
+                        raise FallbackFailed(
+                            f"{err}; the previous release owns the background again, but returning the route "
+                            f"to slot {current['slot']} failed ({restore_err}); traffic may still use slot "
+                            f"{target.slot}. Check the loaded route before clearing in_progress") from err
                 raise type(err)(f"{err}; the previous release serves traffic and owns the background "
                                 "again") from err
             except FallbackFailed:
@@ -3636,17 +3846,19 @@ class Deployer:
                 already_loaded = bool(set(self.loaded_route_ports()[0])
                                       & {target.ports[role] for role in SERVING_ROLES})
                 self.log("   switch failed; handing the background back")
-                recovery_deadline = self.hand_back(target, current)
-                if already_loaded:
-                    self.log("   the candidate is still serving; restoring the previous route")
-                    try:
-                        self.switch_to(current, note=f"restoring slot {current['slot']} after: {err}")
-                    except DeployError as restore_err:
-                        raise FallbackFailed(
-                            f"{err}; the previous release owns the background again, but returning the route "
-                            f"to slot {current['slot']} failed ({restore_err}); traffic may still use slot "
-                            f"{target.slot}. Check the loaded route before clearing in_progress",
-                            cleanup_deadline=recovery_deadline) from err
+                self.fail_stage("switch")
+                with self.measure_stage("switch rollback"):
+                    recovery_deadline = self.hand_back(target, current)
+                    if already_loaded:
+                        self.log("   the candidate is still serving; restoring the previous route")
+                        try:
+                            self.switch_to(current, note=f"restoring slot {current['slot']} after: {err}")
+                        except DeployError as restore_err:
+                            raise FallbackFailed(
+                                f"{err}; the previous release owns the background again, but returning the route "
+                                f"to slot {current['slot']} failed ({restore_err}); traffic may still use slot "
+                                f"{target.slot}. Check the loaded route before clearing in_progress",
+                                cleanup_deadline=recovery_deadline) from err
                 raise DeployError(f"{err}; the previous release owns the background again",
                                   cleanup_deadline=recovery_deadline) from err
         if not self.ops.dry_run:
@@ -3654,28 +3866,28 @@ class Deployer:
             with self.step("guard"):
                 self.guard(target, current)
         retire_error: BaseException | None = None
-        with self.step("retire previous serving"):
-            try:
+        try:
+            with self.step("retire previous serving"):
                 self.retire_serving(current)
-            except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
-                # Retirement failing must not skip the check of the roles that
-                # were written while the route was live.
-                retire_error = err
+        except (DeployError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as err:
+            # Retirement failing must not skip the check of the roles that
+            # were written while the route was live.
+            retire_error = err
         if not self.ops.dry_run:
-            # The last step that can invalidate the loaded route is retirement.
-            # Verify it before promising the release: this verification, with
-            # nothing after it, is the only thing that may clear in_progress.
-            verification = self.settle_loaded_route(
-                (view, current), note="release: after retiring the previous serving")
-            if retire_error is not None:
-                detail = f" {describe_route_issues(verification.findings)}." if verification.findings else ""
-                failure = FallbackFailed(
-                    f"release finished but the previous serving was not fully retired: {retire_error}."
-                    f"{detail} Restore or remove the affected role and verify live routing before "
-                    "clearing in_progress")
-                self._record_unrestored(state, failure)
-                raise failure
-            self.finish_ok(verification, action="release")
+            with self.measure_stage("verify final route"):
+                # The last step that can invalidate the loaded route is retirement.
+                # Verify it before promising the release.
+                verification = self.settle_loaded_route(
+                    (view, current), note="release: after retiring the previous serving")
+                if retire_error is not None:
+                    detail = f" {describe_route_issues(verification.findings)}." if verification.findings else ""
+                    failure = FallbackFailed(
+                        f"release finished but the previous serving was not fully retired: {retire_error}."
+                        f"{detail} Restore or remove the affected role and verify live routing before "
+                        "clearing in_progress")
+                    self._record_unrestored(state, failure)
+                    raise failure
+                self.finish_ok(verification, action="release")
         retirement_module().activated(self, view)
         view["deployed_at"] = now()
         # Re-read so the durable route evidence written during the switch is
@@ -3690,7 +3902,7 @@ class Deployer:
             save_state(self.cfg, fresh)
         record.update(result="ok", steps=self.timings, finished_at=now())
         if not self.ops.dry_run:
-            append_history(self.cfg, record)
+            self.record_release_history(record)
         self.log(f"done: slot {target.slot} serving {target.image}")
 
     def _mark(self, state: dict[str, Any], target: Target, step: str) -> None:
@@ -4144,6 +4356,7 @@ def status(cfg: Config, ops: Ops) -> dict[str, Any]:
     serving_ports, admin_port, route_known = observe_upstream_ports(cfg, ops)
     report: dict[str, Any] = {
         "in_progress": progress,
+        "stage_timing": observe_stage_timing(cfg),
         "migration_required": legacy_module().needs_migration(state),
         "legacy_standby": state.get("legacy_standby") or [],
         "serving_retirements": state.get("serving_retirements") or [],

@@ -85,6 +85,8 @@ ssh <host> 'sudo -n journalctl -fu sources-deploy'
 
 每次正式运行在 `history.jsonl` 追加一行，记录结果和各步骤耗时；失败的演练不写记录。`--dry-run` 是全局参数，写在子命令之前（`deploy.py --dry-run main <镜像>`），会运行列出迁移、迁移准入和启动检查需要的只读一次性容器。有待执行迁移时，演练检查数据库准入并跳过启动检查；两个环境的完整配置在正式运行中迁移之后、创建正式服务容器之前校验。公网健康预检在演练中同样执行。
 
+排查发布耗时可读 `status` 的 `stage_timing` 和正式执行历史。阶段的结束状态、空耗时和嵌套关系见[阶段状态与耗时](../../docs/sources/DEPLOY.md#阶段状态与耗时)。
+
 公网健康请求带固定的 `User-Agent`，因为公网入口前的部分边缘防护会拒绝 urllib 的默认标识。预检时公网健康不是 200 就停止，现场不变，错误里写明看到的状态码（0 表示没有响应）。只有在当前版本已经让公网健康失败、要向前发布修复时，才加 `--allow-public-health-failure`（`deploy.py main --allow-public-health-failure <镜像>`）：预检只打印警告，守护照常要求切流后返回 200。`rollback` 不做这项预检。
 
 两个槽位 A、B 轮流使用，容器名固定为 `sources-main-{a,b}-{serving,background}`。发到某个槽位时，那里原有的容器（上上个版本）会被删除，所以始终只保留一个可回滚的上一版本。
