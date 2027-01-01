@@ -9,8 +9,10 @@ import tempfile
 import time
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
-SERVICE = BACKEND / "internal/service"
-GO = ["go", "test", "-mod=readonly", "-tags=integration"]
+SERVICE_PACKAGE = "./internal/service"
+SERVICE = BACKEND / SERVICE_PACKAGE
+BUILD_FLAGS = ["-mod=readonly", "-tags=integration"]
+GO = ["go", "test", *BUILD_FLAGS]
 PREFIX = "TestO"
 # These opt-in tests already require external services or a local plugin package.
 OPTIONAL = {"TestContentModerationTypeSafeLive", "TestEstimateOpenAIInputTokens_CompareWithOpenAIAPI",
@@ -69,17 +71,27 @@ def execute(binary, selector, expected):
           f"{time.monotonic() - started:.1f}s", flush=True)
 
 
+def compile_service(binary, *, env=None):
+    subprocess.run(GO + ["-c", "-o", str(binary), SERVICE_PACKAGE], cwd=BACKEND, env=env, check=True)
+
+
 def service_tests():
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp).resolve() / "service.test"
-        subprocess.run(GO + ["-c", "-o", str(binary), "./internal/service"], cwd=BACKEND, check=True)
+        started = time.monotonic()
+        compile_service(binary)
+        print(f"service compile: {time.monotonic() - started:.1f}s", flush=True)
+        started = time.monotonic()
         names = subprocess.check_output([str(binary), "-test.list", "."], cwd=SERVICE, text=True)
         sets = groups(names.splitlines())
+        print(f"service discovery: {time.monotonic() - started:.1f}s", flush=True)
+        started = time.monotonic()
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(execute, binary, flag, expected)
                        for flag, expected in zip(("run", "skip"), sets)]
             for future in futures:
                 future.result()
+        print(f"service execution wall time: {time.monotonic() - started:.1f}s", flush=True)
 
 
 def main(mode):
@@ -87,9 +99,9 @@ def main(mode):
         service_tests()
     elif mode == "other":
         def packages(pattern):
-            return subprocess.check_output(["go", "list", "-mod=readonly", "-tags=integration", pattern],
+            return subprocess.check_output(["go", "list", *BUILD_FLAGS, pattern],
                                            cwd=BACKEND, text=True).splitlines()
-        service, = packages("./internal/service")
+        service, = packages(SERVICE_PACKAGE)
         subprocess.run(GO + other_packages(packages("./..."), service), cwd=BACKEND, check=True)
     elif mode == "all":
         subprocess.run(["make", "test-integration"], cwd=BACKEND, check=True)

@@ -60,6 +60,28 @@ class KeyTests(unittest.TestCase):
         matrix = workflow["jobs"]["unit"]["strategy"]["matrix"]["include"]
         self.assertEqual([x["cache"] for x in matrix if x["save"]], ["unit-other", "unit-service"])
 
+    def test_observation_is_manual_and_restores_the_same_cache_without_saving(self):
+        workflows = HERE.parents[1] / "workflows"
+        ci = yaml.safe_load((workflows / "backend-ci.yml").read_text())["jobs"]
+        observed = yaml.load((workflows / "integration-cache-observation.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(set(observed["on"]), {"workflow_dispatch"})
+        self.assertEqual(observed["permissions"], {"contents": "read"})
+        for job in observed["jobs"].values():
+            self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
+            self.assertNotIn("permissions", job)
+        steps = observed["jobs"]["service-integration"]["steps"]
+        self.assertEqual(
+            [step["uses"] for step in steps if "uses" in step],
+            ["actions/checkout@v6", "actions/setup-go@v6", "./.github/actions/go-cache"],
+        )
+        setup, restore = steps[1], steps[2]
+        self.assertEqual(setup["with"]["cache"], "false")
+        self.assertEqual(restore["with"]["writer"], "false")
+        baseline = next(step["with"] for step in ci["integration-service"]["steps"]
+                        if step.get("uses") == "./.github/actions/go-cache")
+        self.assertEqual(restore["with"]["family"], baseline["family"])
+        self.assertEqual(restore["with"]["policy"], baseline["policy"])
+
 
 if __name__ == "__main__":
     unittest.main()

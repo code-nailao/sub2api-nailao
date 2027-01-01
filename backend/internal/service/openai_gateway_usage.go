@@ -909,6 +909,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	modelLongContextExempt bool,
 	pricingAt time.Time,
 ) (*CostBreakdown, error) {
+	if result != nil && result.unmeteredChatResponsesFailure {
+		return &CostBreakdown{BillingMode: string(BillingModeToken)}, nil
+	}
 	if result != nil && result.DeepSeekTools != nil {
 		combined := &CostBreakdown{BillingMode: string(BillingModeToken)}
 		if result.DeepSeekTools.Standalone {
