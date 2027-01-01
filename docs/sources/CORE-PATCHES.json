@@ -17,8 +17,8 @@
     },
     {
       "path": "backend/cmd/server/VERSION",
-      "sha256": "9db7512dd0b10ef375b63e084b04a13019d3eecad0657718dd551976a08107b5",
-      "reason": "Main release for key usage summaries, concurrent usage receipts, stream completion and image task recovery status.",
+      "sha256": "13d101c4db1d8d8c559c031e169abf0864693fe046abdf2c96a7c5a5d0141fe7",
+      "reason": "Main and Portal release for asynchronous image billing, verified image pool retries and authorized image catalogs.",
       "features": [
         "account_wallet_refresh",
         "admin_history_retention",
