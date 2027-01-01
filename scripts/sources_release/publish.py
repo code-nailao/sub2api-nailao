@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sources_baseline import load_identity
-from verify_bundle import sha256, verify
+from verify_bundle import sha256, unique_fields, verify
 from build_context import create_context
 
 IDENTITY = load_identity()
@@ -78,6 +78,34 @@ def validate_resume(original, current):
     return original['images']
 
 
+def image_from_metadata(path, receipt, component):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f'invalid builder metadata file: {path.name}')
+    try:
+        metadata = json.loads(path.read_text(), object_pairs_hook=unique_fields)
+    except ValueError:
+        raise ValueError(f'invalid builder metadata JSON: {path.name}') from None
+    digest = metadata.get('containerimage.digest') if isinstance(metadata, dict) else None
+    if not isinstance(digest, str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
+        raise ValueError(f'builder metadata has no valid digest: {path.name}')
+    return {'repository': REPOSITORIES[component], 'tag': 'v' + receipt['version'],
+            'digest': digest, 'source_commit': receipt['source_commit'], 'platform': 'linux/amd64'}
+
+
+def resume_images(path, receipt):
+    images = validate_resume(json.loads(path.read_text(), object_pairs_hook=unique_fields), receipt)
+    # The original workflow saves the receipt and builder metadata together.
+    # A push can finish before the publisher records its digest. Keep that
+    # digest provisional until preflight matches the original fixed tag.
+    for component in REPOSITORIES:
+        if component in images:
+            continue
+        metadata = path.with_name(component + '-image-metadata.json')
+        if metadata.exists() or metadata.is_symlink():
+            images[component] = dict(image_from_metadata(metadata, receipt, component), registry_verified=False)
+    return images
+
+
 def confirm_image(path, receipt, component, image, inspect_image=inspect):
     # Durable before remote confirmation: a network failure after a successful
     # push must retain the builder's digest and resume without another build.
@@ -104,7 +132,7 @@ def main():
     ci = json.loads(Path(a.ci).read_text())
     receipt = initial_receipt(m,sha256(root/'build-manifest.json'),ci)
     if a.resume:
-        receipt['images'] = validate_resume(json.loads(Path(a.resume).read_text()),receipt)
+        receipt['images'] = resume_images(Path(a.resume), receipt)
         receipt['resumed_from_sha256'] = sha256(a.resume)
     out.mkdir(parents=True,exist_ok=False)
     save(out/'published-images.json',receipt)
@@ -131,13 +159,9 @@ def main():
                    '--tag',repo+':v'+a.version,'--metadata-file',str(metadata),'-']
         with context.open('rb') as stream:
             subprocess.run(command,stdin=stream,check=True,timeout=1800)
-        digest = json.loads(metadata.read_text())['containerimage.digest']
-        if not re.fullmatch('sha256:[a-f0-9]{64}',digest):
-            raise ValueError('builder metadata has no valid digest')
-        image = {'repository':repo,'tag':'v'+a.version,'digest':digest,
-                 'source_commit':a.sha,'platform':'linux/amd64'}
+        image = image_from_metadata(metadata, receipt, component)
         confirm_image(out/'published-images.json',receipt,component,image)
-        print('IMAGE_PUBLISHED '+component+' '+digest,flush=True)
+        print('IMAGE_PUBLISHED '+component+' '+image['digest'],flush=True)
     print('CORE_PUBLICATION_COMPLETE no_cutover=true studio_manifest_required=true')
 
 
