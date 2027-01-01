@@ -2692,19 +2692,21 @@
       "features": [
         "user_dashboard_rollups",
         "usage_lookup_read_performance",
-        "usage_list_summary"
+        "usage_list_summary",
+        "api_key_dashboard_read"
       ],
-      "sha256": "3396bc3c5ee878933451f10da4760eaab9fc5986ac096209083377b3f7b14a9a",
-      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool. Keep independent personal and administrator label statement slots on each usage repository."
+      "sha256": "0680fad738d35564f9790bd8731ea3807988a919119c3744f11550ae320e3c7f",
+      "reason": "Keeps dashboard cache and concurrent loads scoped to a repository instance. Owns the fixed set of exact lookup statements alongside the original database pool. Keep independent personal and administrator label statement slots on each usage repository. Owns the bounded set of API key dashboard queries for this repository."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_dashboard.go",
       "features": [
         "admin_history_retention",
-        "user_dashboard_rollups"
+        "user_dashboard_rollups",
+        "api_key_dashboard_read"
       ],
-      "sha256": "22b69ae01f70ae5a3d311c74f211a516bf3d21d94f2096f0df1730770f995bc8",
-      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Routes per-user totals through the shared history reader when configured."
+      "sha256": "f17a9abd537ad6bc58a999e4d8679df5b520de0fede9fe26e4e422e3f8f298b0",
+      "reason": "Keeps compact per-group usage statistics for the admin dashboard after detailed usage rows are removed by retention, so admin history survives log cleanup; this touches the dashboard aggregation and rollup repositories and adds a migration. Routes per-user totals through the shared history reader when configured. Moves API key statistics to a dedicated single-statement snapshot and leaves the per-user path independent."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_group_summary_test.go",
@@ -23641,6 +23643,38 @@
       "features": [
         "usage_list_summary"
       ]
+    },
+    {
+      "path": "backend/internal/handler/gateway_handler_usage_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "ec19eb6f939ca35c74afcbaab766a5b4738ea6f2e77a11a7717e0dd66e3b9af4",
+      "reason": "Verifies an unavailable key summary is omitted while quota and the existing daily and model windows remain available."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "b0349c0a4d5d0485ede60e7b95e6bec87631b37f7cc456ff16e22122c250eae2",
+      "reason": "Coalesces overlapping authorized API key summary reads by viewer, key and local day with bounded waiting time and reader count. Reads retained lifetime data and the two existing windows in one snapshot."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard_pg_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "8e13e92119a6d42c5ba2e79f1fa0ac9c0bd92189605eb4101a6c571ffdf3b5a0",
+      "reason": "Checks retained-history coverage, window boundaries, archive exclusion, and cancellation of overlapping queries in a temporary PostgreSQL instance."
+    },
+    {
+      "path": "backend/internal/repository/sources_api_key_dashboard_test.go",
+      "features": [
+        "api_key_dashboard_read"
+      ],
+      "sha256": "e6878446a12ecd5c6951c345b1c137e78bbc77744005e7f218226e40983d8b8c",
+      "reason": "Verifies separate authorization scopes and day bounds, fresh reads after completion and errors, independent cancellation, and limits on query admission and waiting."
     }
   ],
   "scope": [
