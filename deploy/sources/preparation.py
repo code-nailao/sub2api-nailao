@@ -346,6 +346,10 @@ class Preparation:
         # Recheck live configuration and the read-only migration checksum
         # ledger before relying on it in a new release process.
         key = f"verify {role} startup"
+        # A previous resume can itself have stopped after this check ran.
+        # Settle its receipt before issuing a fresh read in this process.
+        if self.operations.get(key, {}).get("stage") in ("starting", "cleanup"):
+            self.one_off(image, role, ["-check-startup"], None, 600, key=key)
         self.forget_completed(key)
         return self.one_off(image, role, ["-check-startup"], None, 600, key=key)
 

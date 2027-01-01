@@ -22,7 +22,7 @@ class PreparationRecoveryTest(unittest.TestCase):
         self.cfg, self.ops = self.fixture.cfg, self.fixture.ops
         self.state, self.cli = self.fixture.state, self.fixture.cli
 
-    def interrupt(self, step, command, stage, *, after=True, hold=False):
+    def interrupt(self, step, command, stage, *, after=True, hold=False, resume=False):
         run = self.ops.run
 
         def cut(args, **kwargs):
@@ -42,8 +42,11 @@ class PreparationRecoveryTest(unittest.TestCase):
             return run(args, **kwargs)
 
         with (mock.patch.object(self.ops, "run", side_effect=cut), self.assertRaises(HardInterrupt)):
-            flags = ["--hold-before-switch"] if hold else []
-            self.cli("main", self.ops.image, *flags)
+            if resume:
+                self.cli("resume")
+            else:
+                flags = ["--hold-before-switch"] if hold else []
+                self.cli("main", self.ops.image, *flags)
         progress = self.state()["in_progress"]
         self.assertEqual("preparing", progress["phase"])
         self.assertEqual(test_deploy.LEGACY, self.state()["current"])
@@ -364,6 +367,40 @@ class PreparationRecoveryTest(unittest.TestCase):
 
     def test_rechecks_background_dependencies_after_exit_before_cleanup_receipt(self):
         self.startup_check_is_refreshed_after_interruption(["docker", "rm"], "cleanup")
+
+    def interrupt_recheck(self, role, operation):
+        self.interrupt("export assets", ["docker", "rm"], "cleanup")
+        stage = "starting" if operation == "start" else "cleanup"
+        return self.interrupt(f"verify {role} startup", ["docker", operation], stage, resume=True)
+
+    def test_repeated_resume_rechecks_current_background_after_lost_start_receipt(self):
+        previous = self.interrupt_recheck("background", "start")
+        run = self.ops.run
+
+        def unavailable(args, **kwargs):
+            step = (self.state().get("in_progress") or {}).get("step")
+            if args[:3] == ["docker", "start", "--attach"] and step == "verify background startup":
+                self.assertNotEqual(previous["container_id"], args[-1])
+                with mock.patch.object(self.ops, "check_fails", True):
+                    return run(args, **kwargs)
+            return run(args, **kwargs)
+
+        with mock.patch.object(self.ops, "run", side_effect=unavailable):
+            code, error = self.cli("resume")
+        self.assertEqual(1, code)
+        self.assertIn("verify background startup", error)
+        self.assertFalse(self.ops.switched)
+        self.assertTrue(self.ops.containers["old-bg"]["State"]["Running"])
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
+
+    def test_repeated_resume_checks_both_roles_after_lost_cleanup_receipt(self):
+        self.interrupt_recheck("serving", "rm")
+        checks = self.ops.oneoffs.count(["-check-startup"])
+        self.assertEqual((0, ""), self.cli("resume"))
+        self.assertEqual(checks + 2, self.ops.oneoffs.count(["-check-startup"]))
+        self.assertEqual(1, self.ops.oneoffs.count(["-migrate-only", "001_add.sql"]))
+        self.assertEqual(1, self.ops.oneoffs.count(["-export-web-assets", "/export"]))
+        self.assertIsNone(self.state()["in_progress"])
 
     def test_refused_resumed_slot_removal_does_not_force_remove_by_name(self):
         old_slot = self.cfg.slot_view("a")
