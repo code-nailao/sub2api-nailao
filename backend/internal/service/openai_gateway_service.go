@@ -254,6 +254,9 @@ type OpenAIUsage struct {
 type OpenAIForwardResult struct {
 	managedSearch *ManagedSearchEvidence
 	streamUsage   *StreamUsageEvidence
+	// A failed Chat-to-Responses stream can leave an audit row without a
+	// priceable result. Even a flat request price needs confirmed work.
+	unmeteredChatResponsesFailure bool
 
 	// FixedUpstreamRequestTier is the trusted tier selected by the API Key.
 	// The supplier credential fixes this tier; response default cannot lower it.
