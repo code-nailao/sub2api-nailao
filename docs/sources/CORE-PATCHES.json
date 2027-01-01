@@ -55,10 +55,11 @@
       "features": [
         "background_handoff_read_only",
         "release_handoff_p1",
-        "release_handoff_p2"
+        "release_handoff_p2",
+        "migration_admission"
       ],
-      "sha256": "3cc6fcc9e7c3aaccd23ce8cab2bf85da1b1eedc4f08ed84696c68cff2242d2c5",
-      "reason": "Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Adds the one-shot -export-web-assets command, which copies the embedded frontend assets to a directory without overwriting and reports when a build has no embedded frontend. Implements the one-shot commands, which are mutually exclusive; -check-startup checks database and Redis reachability, then builds the full Wire graph with serving semantics under a throwaway lock and starts no HTTP or background work. The startup check runs the whole cleanup through applicationCleanup.Run."
+      "sha256": "97394978e77c824cd4bd104a01be76806483fd872010540995aeeb901cb8957d",
+      "reason": "Adds the one-shot -list-pending-migrations and -check-startup commands used when handing traffic to a new build, and makes OAuth refreshes, channel probes and scheduled tests stop promptly and cleanly on shutdown. Adds the one-shot -export-web-assets command, which copies the embedded frontend assets to a directory without overwriting and reports when a build has no embedded frontend. Implements the one-shot commands, which are mutually exclusive; -check-startup checks database and Redis reachability, then builds the full Wire graph with serving semantics under a throwaway lock and starts no HTTP or background work. The startup check runs the whole cleanup through applicationCleanup.Run. Adds the read-only deployment admission command, which returns a fixed receipt using a separate connection budget."
     },
     {
       "path": "backend/cmd/server/sources_deploy_commands_test.go",
@@ -2458,6 +2459,22 @@
       ],
       "sha256": "951369856e339e28733d64e20a2eb05d090fc3a151bb276e9f1658c400407048",
       "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+    },
+    {
+      "path": "backend/internal/repository/sources_migration_admission.go",
+      "features": [
+        "migration_admission"
+      ],
+      "sha256": "67688af398360568ca4e5e25853bb3d45bfaa17efd0a5ba69e10b96388949010",
+      "reason": "Checks the exact reviewed migration plan and observes PostgreSQL lock pressure and old snapshots before deployment writes, emitting only a fixed outcome. Checks for cleanup lock conflicts when the approved recovery queue index has a live invalid remnant."
+    },
+    {
+      "path": "backend/internal/repository/sources_migration_admission_pg_test.go",
+      "features": [
+        "migration_admission"
+      ],
+      "sha256": "eb5f9c47cb552c7924ec6c2c55d9c8eafdfa7916020a2c3fc4d9d41100481b2e",
+      "reason": "Validates read-only migration admission with isolated PostgreSQL, including lock queues, old snapshots, restricted statistics, statement deadlines, and blockers that appear after a successful check. Reproduces a write-ready abandoned build and verifies that fresh reader and ledger locks are distinguished from ordinary concurrent-index lock pressure."
     },
     {
       "path": "backend/internal/repository/sources_oauth_rotation_integration_test.go",
@@ -15807,8 +15824,8 @@
       "features": [
         "sources_credits"
       ],
-      "sha256": "3e4b11915140b5e7b85014a57441921e5c8b16b1b15b76ddb5405871e18db989",
-      "reason": "Verify authorization, idempotence, concurrent balance changes, and rollback on deposit failure."
+      "sha256": "f98f67895b2cddccbba37778fc5bd7e78f36f89cf4266fdf947111d448064221",
+      "reason": "Verify authorization, idempotence, concurrent balance changes, and rollback on deposit failure. Uses a short private Unix socket directory independent of checkout depth and verifies TCP remains disabled in the fresh integration cluster."
     },
     {
       "path": "backend/internal/handler/admin/sources_admin_deposit_test.go",

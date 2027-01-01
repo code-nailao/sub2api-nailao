@@ -719,15 +719,15 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.assertEqual([], self.state().get("serving_retirement_history", []))
         self.assertFalse(self.ops.containers[old]["State"]["Running"])
         self.assertEqual(current, self.state()["current"])
-        self.assertIsNone(self.state()["in_progress"])
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
         self.assertEqual(reloads, self.reload_count)
         self.assertFalse(any(old in cmd and cmd[:2] in (["docker", "create"], ["docker", "rm"],
                                                          ["docker", "start"], ["docker", "kill"])
                              for cmd in self.ops.commands[before:]))
-        self.runner().deploy("example/candidate@sha256:4")
+        self.runner().resume()
         self.assertEqual(old, self.state()["current"]["containers"]["serving"])
 
-    def test_interrupted_migration_does_not_reuse_receipt_with_unconfirmed_reload(self):
+    def test_interrupted_preparation_cannot_reuse_slot_when_reload_is_unconfirmed(self):
         old, finished = self.retired_fixed_slot()
 
         def lose_reload_receipt():
@@ -738,8 +738,13 @@ class DeferredServingRetirementTest(unittest.TestCase):
         self.fail_during_migration(self.runner(), lose_reload_receipt)
 
         self.assertIn(old, self.ops.containers)
-        self.assertEqual("pending", self.pending_for(old)["phase"])
-        self.assertIn(finished, self.state()["serving_retirement_history"])
+        self.assertEqual(finished, self.pending_for(old))
+        self.assertEqual([], self.state().get("serving_retirement_history", []))
+        for action in ("resume", "abort"):
+            with self.assertRaisesRegex(deploy.DeployError, "managed route reload is not confirmed"):
+                getattr(self.runner(), action)()
+        self.assertEqual("preparing", self.state()["in_progress"]["phase"])
+        self.assertIn(old, self.ops.containers)
 
     def test_failed_rollback_before_start_keeps_the_retirement_receipt(self):
         old, finished = self.retired_fixed_slot()

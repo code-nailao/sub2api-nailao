@@ -81,6 +81,8 @@ CI 中的后端单元测试使用 `scripts/sources_validation/unit.sh`：它把�
 
 集成测试先确认使用专用的数据库、Redis 和网络；真实支付、模型和 SMTP 出口默认不可达。给 interface 加方法后补全测试替身；Ent 生成物和 schema 一起提交，避免只交半套代码。
 
+管理端 PostgreSQL 集成夹具在 `/tmp` 下创建独立私有目录，仅监听 Unix socket 并在结束后清理，目录长度不依赖检出路径或 `TMPDIR`。定向验证可运行 `go test -tags=integration ./internal/handler/admin -run '^TestAdmin(Deposit|UsageLookup)Postgres$' -count=1`；仍需本机 PostgreSQL 工具，不读取应用数据库连接配置。
+
 ### 独立模块与本机联调
 
 仓库根目录不是 Go 模块。Main 的 Go 命令在 `backend/` 执行，Portal 的 Go 命令在 `extensions/sources-portal/` 执行；不要从根目录运行 `go test ./extensions/sources-portal/...`。例如只检查首页与内容管理时，从仓库根执行：
