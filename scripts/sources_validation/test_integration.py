@@ -1,5 +1,6 @@
 import unittest
 import integration as i
+from integration_cache import restore_result
 
 
 class PartitionTests(unittest.TestCase):
@@ -27,6 +28,14 @@ class PartitionTests(unittest.TestCase):
                        [one, dict(one, Test="TestExtra")], [one, dict(Action="fail", Test="TestOne/sub")]):
             with self.assertRaises(ValueError):
                 i.verify(events, {"TestOne"})
+
+
+class CacheObservationTests(unittest.TestCase):
+    def test_restore_report_distinguishes_exact_fallback_and_no_cache(self):
+        self.assertEqual(restore_result("wanted", "wanted"), "exact")
+        self.assertEqual(restore_result("wanted", "older"), "fallback")
+        self.assertEqual(restore_result("wanted", None), "no cache restored")
+        self.assertEqual(restore_result(None, None), "unknown")
 
 
 if __name__ == "__main__":

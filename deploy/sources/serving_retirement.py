@@ -299,16 +299,35 @@ def confirm_route_change(runner: Any, fence: dict[str, Any] | None) -> None:
 
 def exposed(runner: Any, view: dict[str, Any]) -> bool:
     state = _read(runner)
-    records = state.get('serving_route_exposures', [])
-    aliases = state.get('serving_alias_exposures', [])
+    name, port = view['containers']['serving'], view['ports']['serving']
+    records = [entry for entry in state.get('serving_route_exposures', []) if entry.get('port') == port]
+    aliases = [entry for entry in state.get('serving_alias_exposures', [])
+               if entry.get('name') == name and entry.get('port') == port]
     if not records and not aliases:
         return False
-    info = runner.ops.inspect(view['containers']['serving']) or {}
-    target = {'port': view['ports']['serving'], 'container_id': info.get('Id'),
-              'started_at': (info.get('State') or {}).get('StartedAt')}
-    return target in records or any(entry.get('container_id') == info.get('Id')
-                                   and entry.get('name') == view['containers']['serving']
-                                   and entry.get('port') == view['ports']['serving'] for entry in aliases)
+    info, missing = runner.inspect_or_missing(name)
+    if missing:
+        return False
+    # An inspection failure cannot rule out a match with exposure records.
+    if not info or not info.get('Id') or not (info.get('State') or {}).get('StartedAt'):
+        return True
+    # Workers can still target the same port after this container restarts.
+    return any(entry.get('container_id') == info['Id'] for entry in records + aliases)
+
+
+def _confirmed_route_excludes(runner: Any, state: dict[str, Any], entry: dict[str, Any]) -> bool:
+    text = runner.current_upstreams()
+    if not text:
+        return False
+    serving, admin = deploy.loaded_upstream_ports(text)
+    if not serving or admin is None or entry['port'] in serving or entry['port'] == admin:
+        return False
+    route_sha = hashlib.sha256(text.encode()).hexdigest()
+    last_reload = state.get('serving_last_reload')
+    if last_reload is not None:
+        return last_reload.get('reload_confirmed') is True and last_reload.get('after_sha256') == route_sha
+    # Alias-only retirement can be verified without a managed route reload.
+    return (entry.get('verification') or {}).get('upstream_sha256') == route_sha
 
 
 def defer(runner: Any, view: dict[str, Any], reason: str = 'route switched') -> None:
@@ -324,7 +343,6 @@ def defer(runner: Any, view: dict[str, Any], reason: str = 'route switched') -> 
     if not info or not info.get('Id') or not process.get('StartedAt'):
         raise deploy.DeployError('cannot pin deferred serving process identity')
     state = _read(runner)
-    _bind_alias_process(state, info)
     entries = state.setdefault('serving_retirements', [])
     entry = {'container_id': info['Id'], 'name': name, 'image_id': info.get('Image'),
              'started_at': process['StartedAt'], 'view': view, 'port': view['ports']['serving'],
@@ -332,18 +350,26 @@ def defer(runner: Any, view: dict[str, Any], reason: str = 'route switched') -> 
              'alias_retained': bool(runner.cfg.serving_alias)}
     prior = next((x for x in entries if x['container_id'] == entry['container_id']), None)
     if prior:
+        same_generation = all(prior.get(k) == entry[k] for k in ('name', 'started_at', 'image_id', 'port'))
         if prior.get('phase') == 'retired':
-            # A verified manual rollback can start a retained container again.
-            # Archive the completed process record; its fence is not reusable.
+            if (same_generation and entry['image_id'] and prior.get('retired_at')
+                    and process.get('Running') is False and not process.get('Restarting')
+                    and _confirmed_route_excludes(runner, state, prior)):
+                # A failed attempt before start can still see historical exposure.
+                # Keep the exit receipt and leave any new start intent unbound.
+                runner.log('serving retirement already confirmed; no changes')
+                return
+            # A restart or uncertain route requires fresh retirement evidence.
             state.setdefault('serving_retirement_history', []).append(dict(prior))
             entries[entries.index(prior)] = entry
         else:
-            if any(prior.get(k) != entry.get(k) for k in ('name', 'started_at', 'image_id', 'port')):
+            if not same_generation:
                 raise deploy.DeployError('deferred container restarted or changed identity; retain for review')
             if prior.get('phase') == 'active':
                 prior.update(entry)
     else:
         entries.append(entry)
+    _bind_alias_process(state, info)
     _save(runner, state)
     runner.log('serving retained with listener and aliases; retirement pending explicit verification')
 
