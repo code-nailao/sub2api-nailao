@@ -108,3 +108,29 @@ func TestSourcesHeldBalancePostEffectsUseNativeQuotaWithoutSecondDeduction(t *te
 	require.Empty(t, writes, "durable hold already deducted spendable balance")
 	require.Equal(t, []incrCall{{userID: 1, platform: PlatformOpenAI, cost: .3, ttl: time.Minute, markDirty: true}}, cache.calls)
 }
+
+func TestSourcesMediaEngineUsesAccountPoolSettings(t *testing.T) {
+	gid := int64(70)
+	key := &APIKey{ID: 2, UserID: 1, User: &User{ID: 1}, GroupID: &gid, Group: &Group{ID: gid, Platform: PlatformOpenAI, Hydrated: true, RateMultiplier: 1}}
+	g := newOpenAIRecordUsageServiceForTest(&openAIRecordUsageLogRepoStub{inserted: true}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	g.resolver = newOpenAIImageChannelPricingResolverForTest(t, gid, "gpt-image-2", 1)
+	s := &SourcesMediaEngine{gateway: g}
+	for _, tc := range []struct {
+		enabled  bool
+		limit    any
+		codes    any
+		want     int
+		statuses []int
+	}{
+		{true, nil, nil, 3, []int{401, 403, 429}},
+		{true, 15, []any{503, 429, 503}, 10, []int{429, 503}},
+		{true, 0, []any{429}, 0, []int{429}},
+		{false, 10, []any{503}, 0, nil},
+	} {
+		a := &Account{ID: 3, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Credentials: map[string]any{"pool_mode": tc.enabled, "pool_mode_retry_count": tc.limit, "pool_mode_retry_status_codes": tc.codes}}
+		got, err := s.quote(t.Context(), key, a, &sourcesMediaEngineRequest{Model: "gpt-image-2", Size: "2K"}, "/v1/images/generations/async", "", "")
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.PoolRetryLimit)
+		require.Equal(t, tc.statuses, got.PoolRetryStatuses)
+	}
+}

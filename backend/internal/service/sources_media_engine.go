@@ -54,14 +54,16 @@ func (e *SourcesImageBillingError) Error() string { return e.Cause.Error() }
 func (e *SourcesImageBillingError) Unwrap() error { return e.Cause }
 
 type sourcesMediaEngineTicket struct {
-	Platform  string
-	Inputs    []sourcesImageObject
-	Version   int
-	Owner     mediaengine.Owner
-	AccountID int64
-	Amount    float64
-	Billing   UsageBillingCommand
-	Log       UsageLog
+	Platform          string
+	PoolRetryLimit    int   `json:",omitempty"`
+	PoolRetryStatuses []int `json:",omitempty"`
+	Inputs            []sourcesImageObject
+	Version           int
+	Owner             mediaengine.Owner
+	AccountID         int64
+	Amount            float64
+	Billing           UsageBillingCommand
+	Log               UsageLog
 }
 
 func NewSourcesMediaEngine(g *OpenAIGatewayService, gemini *GatewayService, images *ImageTaskService, keys *APIKeyService) (*SourcesMediaEngine, error) {
@@ -392,7 +394,15 @@ func (s *SourcesMediaEngine) quote(ctx context.Context, key *APIKey, a *Account,
 	cmd.BalanceCost = 0
 	cmd.RequestFingerprint = ""
 	cmd.Normalize()
-	return &sourcesMediaEngineTicket{Platform: QuotaPlatform(ctx, key), Version: 1, Owner: mediaengine.Owner{UserID: key.UserID, KeyID: key.ID, GroupID: *key.GroupID}, AccountID: a.ID, Amount: amount, Billing: *cmd, Log: log}, nil
+	ticket := &sourcesMediaEngineTicket{Platform: QuotaPlatform(ctx, key), Version: 1, Owner: mediaengine.Owner{UserID: key.UserID, KeyID: key.ID, GroupID: *key.GroupID}, AccountID: a.ID, Amount: amount, Billing: *cmd, Log: log}
+	if a.IsPoolMode() {
+		ticket.PoolRetryLimit = a.GetPoolModeRetryCount()
+		ticket.PoolRetryStatuses = a.GetPoolModeRetryStatusCodes()
+		if ticket.PoolRetryStatuses == nil {
+			ticket.PoolRetryStatuses = defaultPoolModeRetryableStatusCodes
+		}
+	}
+	return ticket, nil
 }
 func sourcesImageTicket(t *mediaengine.Task) (*sourcesMediaEngineTicket, error) {
 	var v sourcesMediaEngineTicket

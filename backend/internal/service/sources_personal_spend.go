@@ -193,7 +193,11 @@ func TracePersonalDispatch(req *http.Request) (*http.Request, func(*http.Respons
 		once.Do(func() {
 			switch {
 			case err == nil && resp != nil:
-				ObservePersonalDispatch(bound, VerifiedRejectionStatus(resp))
+				if OpenAIImagesEndpointFromContext(bound) && verifiedImageCapacityRejection(resp) {
+					observePersonalAttempt(bound, "rejected", resp.StatusCode)
+				} else {
+					ObservePersonalDispatch(bound, VerifiedRejectionStatus(resp))
+				}
 			case err != nil && resp == nil && openAIUpstreamAttemptDefinitelyUnsent(delivery, err):
 				observePersonalAttempt(bound, "unsent", 0)
 			default:
@@ -312,6 +316,28 @@ func VerifiedRejectionStatus(resp *http.Response) int {
 	default:
 		return resp.StatusCode
 	}
+	return inspectRejectionBody(resp, verifiedRejectionBody)
+}
+
+// Unlike 4xx responses, an overloaded proxy may have already sent the request.
+// Only explicit refusal codes in a complete error-only image response qualify.
+func verifiedImageCapacityRejection(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusBadGateway && resp.StatusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	return inspectRejectionBody(resp, func(status int, body []byte) int {
+		if verifiedRejectionBody(status, body) != status {
+			return 0
+		}
+		switch gjson.GetBytes(body, "error.code").String() {
+		case "server_is_overloaded", "slow_down", "rate_limit_exceeded", "no_available_channel", "no_available_accounts", "model_not_found":
+			return status
+		}
+		return 0
+	}) != 0
+}
+
+func inspectRejectionBody(resp *http.Response, verify func(int, []byte) int) int {
 	if resp.Body == nil {
 		return 0
 	}
@@ -324,7 +350,7 @@ func VerifiedRejectionStatus(resp *http.Response) int {
 	if err != nil || len(body) > limit {
 		return 0
 	}
-	return verifiedRejectionBody(resp.StatusCode, body)
+	return verify(resp.StatusCode, body)
 }
 
 // Callers must separately establish that the entire response was read.

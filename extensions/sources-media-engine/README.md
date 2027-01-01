@@ -6,6 +6,7 @@ Main implements the native authentication, immutable price, hold/capture/release
 - SQLite WAL + full synchronous commits, encrypted task payloads, one engine owner and multiple admission clients.
 - Indexed due queue, bounded workers/backoff, CAS, immutable provider references.
 - Durable per-account generation slots, independent of task-record capacity and HTTP concurrency.
+- A confirmed pre-execution refusal may requeue the same native image task. Its persisted retry count is separate from polling, delivery and settlement retries.
 - No automatic retry of an uncertain POST. Known pre-submit expiry releases its hold; a separately enabled recovery policy can close customer holds while retaining unknown supplier outcomes.
 - Completed/failed payloads: 7 days; idempotency tombstones: 30 days after terminal state. Unresolved funds and automatic unknown-closure receipts are retained.
 - S3 object references are owned by Main; reference URLs are refreshed before submit and result delivery.

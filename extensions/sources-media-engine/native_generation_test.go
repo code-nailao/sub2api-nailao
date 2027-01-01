@@ -162,3 +162,42 @@ func TestNativeProviderStillPollsPreviouslyAcceptedRemoteTasks(t *testing.T) {
 		t.Fatal("legacy remote task was regenerated or lost")
 	}
 }
+
+func TestNativeRejectedRetryKeepsBudgetAfterRestart(t *testing.T) {
+	e, s, b, p, dir, key := nativeSetup(t)
+	task := create(t, e)
+	now := time.Now().Truncate(time.Second)
+	e.opts.Now = func() time.Time { return now }
+	p.failure = &RetryRejected{Delay: time.Second}
+	steps(t, e, task.ID, 2)
+	got, err := s.Get(task.ID)
+	if err != nil || got.Phase != "queued" || got.NextRun != now.Add(time.Second).UnixMilli() || got.SubmitRetries != 1 || b.settled[task.ID] || b.released[task.ID] {
+		t.Fatal("verified refusal did not retain its original hold and retry budget")
+	}
+	e.Close()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, key, Namespace{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	resumed, err := New(reopened, b, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumed.Close()
+	p.failure = ErrDeferred
+	steps(t, resumed, task.ID, 1)
+	got, err = reopened.Get(task.ID)
+	if err != nil || got.SubmitRetries != 1 || got.Phase != "queued" {
+		t.Fatal("deferral changed retry budget")
+	}
+	p.failure = nil
+	steps(t, resumed, task.ID, 3)
+	got, err = reopened.Get(task.ID)
+	if err != nil || got.Phase != "completed" || got.SubmitRetries != 1 || !b.settled[task.ID] || b.released[task.ID] || p.posts != 0 {
+		t.Fatal("retry did not complete with the original task")
+	}
+}
