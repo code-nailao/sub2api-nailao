@@ -2718,10 +2718,27 @@
       "path": "backend/internal/repository/usage_log_repo_insert.go",
       "features": [
         "group_service_tier_pricing",
-        "usage_message_digest"
+        "usage_message_digest",
+        "usage_log_batch_receipts"
       ],
-      "sha256": "262a2633f1eb629237c9d3fb17b0979dc08aef9288aa6514d8f632855897885c",
-      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Write the optional typed digest and explicit decision in the original single and batch inserts without changing conflict handling."
+      "sha256": "84b245cd3c9c3aec0814054021d27cc279d19fe420cb85143d32428631ec7fa1",
+      "reason": "Adds Fast and Ultrafast service tiers per group with a tier policy, configurable price factors and an immutable billing snapshot on each usage record, leaving standard model prices unchanged; this reaches the group schema, gateway, billing and admin pages. Write the optional typed digest and explicit decision in the original single and batch inserts. Validates row identity and timestamps for batch receipts and reads unresolved conflicts once by the original deduplication key."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_log_batch_receipt_integration_test.go",
+      "features": [
+        "usage_log_batch_receipts"
+      ],
+      "sha256": "f69da5528aeb60e7ceebf2c28a72e4a451f8dfb0828489f98813cab6bbe94cfe",
+      "reason": "Uses a blocked batch and a second PostgreSQL connection to verify receipts when a competing insert commits or rolls back. Exercises duplicate waiters, key isolation and the persisted winner."
+    },
+    {
+      "path": "backend/internal/repository/sources_usage_log_batch_receipt_unit_test.go",
+      "features": [
+        "usage_log_batch_receipts"
+      ],
+      "sha256": "d450b8a6e6af5acea819e20bcbd58e858f76535e9099a2de7f7e3f13738cb48e",
+      "reason": "Checks the normal round trip, a single combined read for unresolved receipts and errors for all waiters on a missing receipt."
     },
     {
       "path": "backend/internal/repository/usage_log_repo_insert_shape_unit_test.go",

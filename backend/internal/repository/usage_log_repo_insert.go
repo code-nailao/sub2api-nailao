@@ -14,6 +14,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 // usageLogInsertArgTypes must stay in the same order as:
@@ -132,17 +133,18 @@ type usageLogInsertPrepared struct {
 	args           []any
 }
 
-type usageLogBatchState struct {
-	ID        int64
-	CreatedAt time.Time
-}
-
 type usageLogBatchRow struct {
 	RequestID string    `json:"request_id"`
 	APIKeyID  int64     `json:"api_key_id"`
 	ID        int64     `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
 	Inserted  bool      `json:"inserted"`
+}
+
+var errUsageLogBatchReceiptUnavailable = errors.New("usage log batch receipt unavailable")
+
+func (row usageLogBatchRow) hasReceipt() bool {
+	return row.ID != 0 && !row.CreatedAt.IsZero()
 }
 
 type usageLogCreateShared struct {
@@ -500,59 +502,32 @@ func (r *usageLogRepository) flushCreateBatch(db *sql.DB, batch []usageLogCreate
 	}
 
 	if len(uniqueOrder) > 0 {
-		insertedMap, stateMap, safeFallback, err := r.batchInsertUsageLogs(db, uniqueOrder, preparedByKey)
-		if err != nil {
-			if safeFallback {
-				for _, key := range uniqueOrder {
-					fallback = append(fallback, requestsByKey[key]...)
-				}
-			} else {
-				for _, key := range uniqueOrder {
-					reqs := requestsByKey[key]
-					state, hasState := stateMap[key]
-					inserted := insertedMap[key]
-					for idx, req := range reqs {
-						req.log.RateMultiplier = preparedByKey[key].rateMultiplier
-						if hasState {
-							req.log.ID = state.ID
-							req.log.CreatedAt = state.CreatedAt
-						}
-						switch {
-						case inserted && idx == 0:
-							completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: true, err: nil})
-						case inserted:
-							completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: false, err: nil})
-						case hasState:
-							completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: false, err: nil})
-						case idx == 0:
-							completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: false, err: err})
-						default:
-							completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: false, err: nil})
-						}
-					}
-				}
+		receipts, safeFallback, err := r.batchInsertUsageLogs(db, uniqueOrder, preparedByKey)
+		if safeFallback {
+			for _, key := range uniqueOrder {
+				fallback = append(fallback, requestsByKey[key]...)
 			}
 		} else {
 			for _, key := range uniqueOrder {
-				reqs := requestsByKey[key]
-				state, ok := stateMap[key]
-				if !ok {
-					for _, req := range reqs {
-						completeUsageLogCreateRequest(req, usageLogCreateResult{
-							inserted: false,
-							err:      fmt.Errorf("usage log batch state missing for key=%s", key),
-						})
+				receipt, known := receipts[key]
+				for idx, req := range requestsByKey[key] {
+					if receipt.hasReceipt() {
+						req.log.ID = receipt.ID
+						req.log.CreatedAt = receipt.CreatedAt
+						req.log.RateMultiplier = preparedByKey[key].rateMultiplier
+						completeUsageLogCreateRequest(req, usageLogCreateResult{inserted: idx == 0 && receipt.Inserted})
+						continue
 					}
-					continue
-				}
-				for idx, req := range reqs {
-					req.log.ID = state.ID
-					req.log.CreatedAt = state.CreatedAt
-					req.log.RateMultiplier = preparedByKey[key].rateMultiplier
-					completeUsageLogCreateRequest(req, usageLogCreateResult{
-						inserted: idx == 0 && insertedMap[key],
-						err:      nil,
-					})
+					receiptErr := err
+					if receiptErr == nil {
+						receiptErr = errUsageLogBatchReceiptUnavailable
+					}
+					if idx > 0 || (known && !receipt.Inserted) {
+						// The batch did not insert this request. A failed readback
+						// must not turn a duplicate into an unknown write.
+						receiptErr = service.MarkUsageLogCreateNotPersisted(receiptErr)
+					}
+					completeUsageLogCreateRequest(req, usageLogCreateResult{err: receiptErr})
 				}
 			}
 		}
@@ -659,36 +634,73 @@ func completeUsageLogCreateRequest(req usageLogCreateRequest, res usageLogCreate
 	sendUsageLogCreateResult(req.resultCh, res)
 }
 
-func (r *usageLogRepository) batchInsertUsageLogs(db *sql.DB, keys []string, preparedByKey map[string]usageLogInsertPrepared) (map[string]bool, map[string]usageLogBatchState, bool, error) {
-	if len(keys) == 0 {
-		return map[string]bool{}, map[string]usageLogBatchState{}, false, nil
-	}
+func (r *usageLogRepository) batchInsertUsageLogs(db *sql.DB, keys []string, preparedByKey map[string]usageLogInsertPrepared) (map[string]usageLogBatchRow, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	query, args := buildUsageLogBatchInsertQuery(keys, preparedByKey)
 	var payload []byte
 	if err := db.QueryRowContext(ctx, query, args...).Scan(&payload); err != nil {
-		return nil, nil, true, err
+		return nil, true, err
 	}
 	var rows []usageLogBatchRow
 	if err := json.Unmarshal(payload, &rows); err != nil {
-		return nil, nil, false, err
+		return nil, false, fmt.Errorf("%w: %w", errUsageLogBatchReceiptUnavailable, err)
 	}
-	insertedMap := make(map[string]bool, len(keys))
-	stateMap := make(map[string]usageLogBatchState, len(keys))
+	if len(rows) != len(keys) {
+		return nil, false, fmt.Errorf("%w: got %d rows for %d keys", errUsageLogBatchReceiptUnavailable, len(rows), len(keys))
+	}
+	receipts := make(map[string]usageLogBatchRow, len(keys))
+	var conflictRequestIDs []string
+	var conflictAPIKeyIDs []int64
 	for _, row := range rows {
 		key := usageLogBatchKey(row.RequestID, row.APIKeyID)
-		insertedMap[key] = row.Inserted
-		stateMap[key] = usageLogBatchState{
-			ID:        row.ID,
-			CreatedAt: row.CreatedAt,
+		if _, expected := preparedByKey[key]; !expected {
+			return nil, false, fmt.Errorf("%w: unexpected key", errUsageLogBatchReceiptUnavailable)
+		}
+		if _, duplicate := receipts[key]; duplicate {
+			return nil, false, fmt.Errorf("%w: repeated key", errUsageLogBatchReceiptUnavailable)
+		}
+		receipts[key] = row
+		if !row.Inserted && !row.hasReceipt() {
+			conflictRequestIDs = append(conflictRequestIDs, row.RequestID)
+			conflictAPIKeyIDs = append(conflictAPIKeyIDs, row.APIKeyID)
 		}
 	}
-	if len(stateMap) != len(keys) {
-		return insertedMap, stateMap, false, fmt.Errorf("usage log batch state count mismatch: got=%d want=%d", len(stateMap), len(keys))
+	if len(conflictRequestIDs) != 0 {
+		// ON CONFLICT can see a concurrent commit that the original statement
+		// snapshot cannot read. Resolve only those receipts in a fresh snapshot.
+		err := readUsageLogConflictReceipts(ctx, db, conflictRequestIDs, conflictAPIKeyIDs, receipts)
+		if err != nil {
+			return receipts, false, fmt.Errorf("%w: %w", errUsageLogBatchReceiptUnavailable, err)
+		}
 	}
-	return insertedMap, stateMap, false, nil
+	for _, receipt := range receipts {
+		if !receipt.hasReceipt() {
+			return receipts, false, errUsageLogBatchReceiptUnavailable
+		}
+	}
+	return receipts, false, nil
+}
+
+func readUsageLogConflictReceipts(ctx context.Context, db *sql.DB, requestIDs []string, apiKeyIDs []int64, receipts map[string]usageLogBatchRow) error {
+	rows, err := db.QueryContext(ctx, `
+		SELECT existing.request_id, existing.api_key_id, existing.id, existing.created_at
+		FROM unnest($1::text[], $2::bigint[]) AS conflicts(request_id, api_key_id)
+		JOIN usage_logs existing USING (request_id, api_key_id)
+	`, pq.Array(requestIDs), pq.Array(apiKeyIDs))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var row usageLogBatchRow
+		if err := rows.Scan(&row.RequestID, &row.APIKeyID, &row.ID, &row.CreatedAt); err != nil {
+			return err
+		}
+		receipts[usageLogBatchKey(row.RequestID, row.APIKeyID)] = row
+	}
+	return rows.Err()
 }
 
 func buildUsageLogBatchInsertQuery(keys []string, preparedByKey map[string]usageLogInsertPrepared) (string, []any) {
