@@ -70,8 +70,6 @@ const usageLogsAPIKeyCostIndexMigration = "249_add_usage_logs_api_key_cost_index
 const usageLogsAPIKeyCostIndex = "idx_usage_logs_api_key_created_cost"
 const upstreamRejectionReleaseDueIndexMigration = "273_upstream_rejection_release_due_index_notx.sql"
 const upstreamRejectionReleaseDueIndex = "idx_upstream_rejection_release_due"
-const deepSeekUsageRecoveryMigration = "324_sources_deepseek_usage_recovery_notx.sql"
-const deepSeekUsageRecoveryIndex = "idx_deepseek_usage_recovery_due"
 
 type migrationChecksumCompatibilityRule struct {
 	fileChecksum       string
@@ -238,7 +236,7 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 		}
 
 		content := strings.TrimSpace(string(contentBytes))
-		if content == "" {
+		if content == "" && name != deepSeekUsageRecoveryMigration {
 			continue // 跳过空文件
 		}
 
@@ -246,13 +244,23 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 		// 这是一种防篡改机制：如果有人修改了已应用的迁移文件，系统会拒绝启动。
 		sum := sha256.Sum256([]byte(content))
 		checksum := hex.EncodeToString(sum[:])
+		if name == deepSeekUsageRecoveryMigration && checksum != deepSeekUsageRecoveryChecksum {
+			return fmt.Errorf("migration %s checksum mismatch with the reviewed recovery index", name)
+		}
 
 		// 检查该迁移是否已经应用
+		ledger := "schema_migrations"
+		if name == deepSeekUsageRecoveryMigration {
+			ledger = "public.schema_migrations"
+		}
 		var existing string
-		rowErr := lockConn.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE filename = $1", name).Scan(&existing)
+		rowErr := lockConn.QueryRowContext(ctx, "SELECT checksum FROM "+ledger+" WHERE filename = $1", name).Scan(&existing)
 		if rowErr == nil {
 			// 迁移已应用，验证校验和是否匹配
 			if existing != checksum {
+				if name == deepSeekUsageRecoveryMigration {
+					return fmt.Errorf("migration %s checksum mismatch with the recorded recovery migration", name)
+				}
 				// 兼容特定历史误改场景（仅白名单规则），其余仍保持严格不可变约束。
 				if isMigrationChecksumCompatible(name, existing, checksum) {
 					continue
@@ -276,9 +284,17 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 					return fmt.Errorf("verify recorded migration %s: %w", name, err)
 				}
 			}
+			if name == deepSeekUsageRecoveryMigration {
+				if err := verifyDeepSeekRecoveryIndex(ctx, lockConn); err != nil {
+					return fmt.Errorf("verify recorded migration %s: %w", name, err)
+				}
+			}
 			continue // 迁移已应用且校验和匹配，跳过
 		}
 		if !errors.Is(rowErr, sql.ErrNoRows) {
+			if name == deepSeekUsageRecoveryMigration {
+				return deepSeekRecoveryIndexDBError(ctx, "check recovery migration ledger", rowErr)
+			}
 			return fmt.Errorf("check migration %s: %w", name, rowErr)
 		}
 
@@ -291,36 +307,17 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 		}
 
 		if nonTx {
-			if err := prepareNonTransactionalMigration(ctx, lockConn, name); err != nil {
-				return fmt.Errorf("prepare migration %s: %w", name, err)
+			if name == deepSeekUsageRecoveryMigration {
+				if err := applyDeepSeekRecoveryIndex(ctx, lockConn, content, approved != nil); err != nil {
+					return fmt.Errorf("apply migration %s: %w", name, err)
+				}
+			} else if err := applyNonTransactionalStatements(ctx, lockConn, name, content, extended); err != nil {
+				return err
 			}
-
-			// *_notx.sql：用于 CREATE/DROP INDEX CONCURRENTLY 场景，必须非事务执行。
-			// 逐条语句执行，避免将多条 CONCURRENTLY 语句放入同一个隐式事务块。
-			statements := splitSQLStatements(content)
-			for i, stmt := range statements {
-				trimmed := strings.TrimSpace(stmt)
-				if trimmed == "" {
-					continue
+			if _, err := lockConn.ExecContext(ctx, "INSERT INTO "+ledger+" (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
+				if name == deepSeekUsageRecoveryMigration {
+					return deepSeekRecoveryIndexDBError(ctx, "record recovery migration", err)
 				}
-				if stripSQLLineComment(trimmed) == "" {
-					continue
-				}
-				if extended && (name == usageRequestPrefixMigration || name == usageMessageIndexMigration) {
-					err = execUsageIndexCreate(ctx, lockConn, name, trimmed)
-				} else {
-					_, err = lockConn.ExecContext(ctx, trimmed)
-				}
-				if err != nil {
-					return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
-				}
-			}
-			if name == usageRequestPrefixMigration || name == usageMessageIndexMigration {
-				if err := checkUsageIndex(ctx, lockConn, name, false); err != nil {
-					return fmt.Errorf("verify migration %s before recording: %w", name, err)
-				}
-			}
-			if _, err := lockConn.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", name, checksum); err != nil {
 				return fmt.Errorf("record migration %s (non-tx): %w", name, err)
 			}
 			continue
@@ -351,6 +348,35 @@ func runMigrations(parent context.Context, db *sql.DB, fsys fs.FS, approved []st
 		}
 	}
 
+	return nil
+}
+
+func applyNonTransactionalStatements(ctx context.Context, conn *sql.Conn, name, content string, extended bool) error {
+	if err := prepareNonTransactionalMigration(ctx, conn, name); err != nil {
+		return fmt.Errorf("prepare migration %s: %w", name, err)
+	}
+	usageIndex := name == usageRequestPrefixMigration || name == usageMessageIndexMigration
+	// Run each CONCURRENTLY statement outside a transaction block.
+	for i, stmt := range splitSQLStatements(content) {
+		trimmed := strings.TrimSpace(stmt)
+		if stripSQLLineComment(trimmed) == "" {
+			continue
+		}
+		var err error
+		if extended && usageIndex {
+			err = execUsageIndexCreate(ctx, conn, name, trimmed)
+		} else {
+			_, err = conn.ExecContext(ctx, trimmed)
+		}
+		if err != nil {
+			return fmt.Errorf("apply migration %s (non-tx statement %d): %w", name, i+1, err)
+		}
+	}
+	if usageIndex {
+		if err := checkUsageIndex(ctx, conn, name, false); err != nil {
+			return fmt.Errorf("verify migration %s before recording: %w", name, err)
+		}
+	}
 	return nil
 }
 
@@ -422,8 +448,6 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 		// A build interrupted mid-way leaves an INVALID index that IF NOT EXISTS
 		// would otherwise keep forever.
 		return dropInvalidIndexIfPresent(ctx, db, upstreamRejectionReleaseDueIndex)
-	case deepSeekUsageRecoveryMigration:
-		return dropInvalidIndexIfPresent(ctx, db, "public."+deepSeekUsageRecoveryIndex)
 	default:
 		return nil
 	}

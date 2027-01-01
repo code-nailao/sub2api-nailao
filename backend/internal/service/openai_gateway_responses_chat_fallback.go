@@ -239,6 +239,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	state.ToolSearchDeclared = toolSearch
 	state.NamespaceTools = namespaceTools
 	clientDisconnected := false
+	var createdResponseID string
 
 	writeEvents := func(events []apicompat.ResponsesStreamEvent) {
 		if clientDisconnected || len(events) == 0 {
@@ -254,6 +255,9 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 				)
 				continue
 			}
+			if event.Type == "response.created" && event.Response != nil {
+				createdResponseID = event.Response.ID
+			}
 			if _, err := fmt.Fprint(c.Writer, sse); err != nil {
 				clientDisconnected = true
 				logger.L().Debug("openai responses chat fallback: client disconnected, continuing to drain upstream for billing",
@@ -266,36 +270,24 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		c.Writer.Flush()
 	}
 
-	scan := s.scanCCStream(c, resp, account, upstreamModel, "openai responses chat fallback", requestID, startTime, func(chunk *apicompat.ChatCompletionsChunk) {
+	scan := s.scanCCStream(c, resp, account, upstreamModel, "openai responses chat fallback", requestID, startTime, true, func(chunk *apicompat.ChatCompletionsChunk) {
 		events := apicompat.ChatCompletionsChunkToResponsesEvents(chunk, state)
 		s.cacheReasoningItemsFromEvents(events)
 		writeEvents(events)
 	})
 
-	if scan.Err != nil {
-		return &OpenAIForwardResult{
-			RequestID:                     requestID,
-			UpstreamHeaders:               resp.Header,
-			Usage:                         scan.Usage,
-			Model:                         originalModel,
-			BillingModel:                  billingModel,
-			UpstreamModel:                 upstreamModel,
-			ReasoningEffort:               reasoningEffort,
-			UpstreamResponseModel:         observedUpstreamResponseModel(c),
-			UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
-			UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
-			ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
-			Stream:                        true,
-			Duration:                      time.Since(startTime),
-			FirstTokenMs:                  scan.FirstTokenMs,
-			streamUsage:                   scan.meter.snapshot(c, clientDisconnected),
-		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
+	cause := scan.Err
+	if cause == nil {
+		if err := state.ValidateToolCallArguments(); err != nil {
+			cause = fmt.Errorf("%w: %v", errChatResponsesInvalidEvent, err)
+		}
 	}
-	if err := state.ValidateToolCallArguments(); err != nil {
+	result := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,
 			Usage:                         scan.Usage,
+			unmeteredChatResponsesFailure: cause != nil && !openAIUsageHasTokens(&scan.Usage),
 			Model:                         originalModel,
 			BillingModel:                  billingModel,
 			UpstreamModel:                 upstreamModel,
@@ -308,7 +300,49 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 			streamUsage:                   scan.meter.snapshot(c, clientDisconnected),
-		}, fmt.Errorf("invalid tool call arguments from upstream: %w", err)
+			ClientDisconnect:              clientDisconnected,
+		}
+	}
+	if cause != nil {
+		// A 2xx response already accepted the request. Preserve any measured
+		// usage for the existing settlement path and do not return a retry signal.
+		stopOpenAIUnknownUpstreamSubmission(c, nil)
+		code, message := classifyOpenAIUpstreamStreamReadError(cause)
+		switch {
+		case errors.Is(cause, errChatResponsesStreamFailed):
+			code, message = "upstream_error", "Upstream response stream failed"
+		case errors.Is(cause, errChatResponsesInvalidEvent):
+			code, message = "upstream_error", "Upstream response stream returned an invalid event"
+		}
+		clientDisconnected = clientDisconnected || (c.Request != nil && c.Request.Context().Err() != nil)
+		if !clientDisconnected {
+			SetOpsUpstreamError(c, http.StatusBadGateway, message, "")
+			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
+				Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
+				UpstreamStatusCode: http.StatusBadGateway, UpstreamRequestID: requestID,
+				Kind: "stream_error", Message: message,
+				ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account),
+			})
+			// Hosted continuations own their public response and terminal.
+			if !c.GetBool(deepSeekInternalTurn) {
+				if StopOpenAICompactSSEKeepaliveCommitted(c) || c.Writer.Written() {
+					MarkOpsStreamFailure(c, "upstream_error", code, message, http.StatusBadGateway)
+					writeEvents([]apicompat.ResponsesStreamEvent{{
+						Type: "response.failed", SequenceNumber: state.SequenceNumber,
+						Response: &apicompat.ResponsesResponse{
+							ID: firstNonEmpty(createdResponseID, state.ResponseID), Object: "response", CreatedAt: state.Created,
+							Model: originalModel, Status: "failed", Output: []apicompat.ResponsesOutput{},
+							Error: &apicompat.ResponsesError{Code: code, Message: message},
+						},
+					}})
+					MarkResponseCommitted(c)
+				} else {
+					MarkResponseCommitted(c)
+					c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"type": "upstream_error", "code": code, "message": message}})
+				}
+			}
+		}
+		return result(), fmt.Errorf("stream usage incomplete: %w", cause)
 	}
 
 	finalEvents := apicompat.FinalizeChatCompletionsResponsesStream(state)
@@ -327,23 +361,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		logCCStreamMissingDoneSentinel("openai responses chat fallback", requestID)
 	}
 
-	return &OpenAIForwardResult{
-		RequestID:                     requestID,
-		UpstreamHeaders:               resp.Header,
-		Usage:                         scan.Usage,
-		Model:                         originalModel,
-		BillingModel:                  billingModel,
-		UpstreamModel:                 upstreamModel,
-		ReasoningEffort:               reasoningEffort,
-		UpstreamResponseModel:         observedUpstreamResponseModel(c),
-		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
-		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
-		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
-		Stream:                        true,
-		Duration:                      time.Since(startTime),
-		FirstTokenMs:                  scan.FirstTokenMs,
-		streamUsage:                   scan.meter.snapshot(c, clientDisconnected),
-	}, nil
+	return result(), nil
 }
 
 func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool {
@@ -351,7 +369,8 @@ func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool 
 		return false
 	}
 	for _, choice := range chunk.Choices {
-		if choice.Delta.Content != nil || choice.Delta.ReasoningContent != nil || len(choice.Delta.ToolCalls) > 0 {
+		if choice.Delta.Content != nil || choice.Delta.ReasoningContent != nil || choice.Delta.Reasoning != nil ||
+			choice.Delta.Refusal != nil || len(choice.Delta.ToolCalls) > 0 {
 			return true
 		}
 	}
