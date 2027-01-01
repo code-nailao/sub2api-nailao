@@ -75,6 +75,31 @@ func (*imageTaskLostObjectReceipt) SaveImageDeliveryIfMissing(context.Context, s
 	return "", errors.New("unexpected conditional write")
 }
 
+// Use the same registration and reservation lifecycle as personal API key auth.
+type imageTaskPersonalUsers struct {
+	service.UserRepository
+	started, estimated, finished atomic.Int32
+}
+
+func (u *imageTaskPersonalUsers) RegisterPersonalSpend(context.Context, int64, string, int64, string) (bool, int, func(bool), error) {
+	u.started.Add(1)
+	return true, 1, func(bool) {}, nil
+}
+func (u *imageTaskPersonalUsers) CheckPersonalEstimate(context.Context, int64, string, float64) error {
+	u.estimated.Add(1)
+	return nil
+}
+func (u *imageTaskPersonalUsers) FinishPersonalSpend(context.Context, int64, string, bool) error {
+	u.finished.Add(1)
+	return nil
+}
+func (*imageTaskPersonalUsers) DispatchPersonalSpend(context.Context, int64, string, int64, int) error {
+	return nil
+}
+func (*imageTaskPersonalUsers) ObservePersonalSpend(context.Context, int64, string, int64, string, int) error {
+	return nil
+}
+
 func TestAsyncImageNativeBilling(t *testing.T) {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
@@ -92,6 +117,7 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 		wantUsage, wantUploads int
 	}{
 		{"confirmed", http.StatusOK, false, service.ImageTaskStatusCompleted, 1, 1},
+		{"pool_rejection", http.StatusOK, false, service.ImageTaskStatusCompleted, 1, 1},
 		{"lost_upload_receipt", http.StatusOK, false, service.ImageTaskStatusProcessing, 1, 1},
 		{"unknown", http.StatusRequestTimeout, false, service.ImageTaskStatusFailed, 0, 0},
 		{"disabled_after_submission", http.StatusOK, true, service.ImageTaskStatusFailed, 1, 0},
@@ -102,12 +128,17 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			var disabled atomic.Bool
 			const success = `{"created":1710000000,"size":"3840x2160","data":[{"b64_json":"aW1hZ2U="}]}`
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				calls.Add(1)
+				attempt := calls.Add(1)
 				if req.Method != http.MethodPost || req.URL.Path != "/v1/images/generations" {
 					t.Error("unexpected upstream request")
 				}
 				disabled.Store(tc.disableStorage)
 				w.Header().Set("Content-Type", "application/json")
+				if tc.name == "pool_rejection" && attempt == 1 {
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = io.WriteString(w, `{"error":{"code":"rate_limit_exceeded","message":"rate limited"}}`)
+					return
+				}
 				w.WriteHeader(tc.status)
 				if tc.status == http.StatusOK {
 					_, _ = io.WriteString(w, success)
@@ -125,15 +156,24 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 				{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "fixture"}},
 				{ID: 2, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "fixture"}},
 			}}}
+			wantCalls := 1
+			if tc.name == "pool_rejection" {
+				repo.accounts = repo.accounts[:1]
+				repo.accounts[0].Credentials["pool_mode"] = true
+				repo.accounts[0].Credentials["pool_mode_retry_count"] = 1
+				wantCalls++
+			}
 			billing := &compatStreamUsageBillingRepo{}
 			usage := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
 			cache := &imageResultBillingCache{handlerInflightCache: newHandlerInflightCache(100)}
-			billingCache := service.NewBillingCacheService(cache, nil, nil, nil, nil, nil, cfg, nil)
+			users := &imageTaskPersonalUsers{}
+			keys := service.NewAPIKeyService(nil, users, nil, nil, nil, nil, cfg)
+			billingCache := service.NewBillingCacheService(cache, users, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billingCache.Stop)
 			gateway := service.NewOpenAIGatewayService(repo, usage, billing, nil, nil, nil, nil, cfg, nil, nil,
 				service.NewBillingService(cfg, nil), nil, billingCache, transport, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
 			openAI := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billingCache,
-				service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+				keys, nil, nil, nil, nil, cfg)
 			openAI.maxAccountSwitches = 2
 			store := &imageTaskLostReplyStore{ImageTaskStore: repository.NewImageTaskStore(client)}
 			storage := &imageTaskCountingStorage{}
@@ -149,6 +189,12 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 				return uploader, true
 			}, time.Hour, time.Minute)
 			h := NewAsyncImageHandler(tasks, openAI)
+			// Force the worker to start after the original request has returned.
+			submitted := make(chan struct{})
+			h.execute = func(platform string, c *gin.Context) {
+				<-submitted
+				h.executeWithGateway(platform, c)
+			}
 			owner := service.ImageTaskOwner{UserID: 7, APIKeyID: 9}
 			price := 1.0
 			group := &service.Group{ID: 3, Platform: service.PlatformOpenAI, Status: service.StatusActive, Hydrated: true,
@@ -157,8 +203,15 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 				User: &service.User{ID: owner.UserID, Balance: 100}}
 			router := gin.New()
 			router.Use(middleware.ClientRequestID(), func(c *gin.Context) {
+				if c.Request.URL.Path == "/v1/images/generations/async" {
+					ctx, done, err := keys.BeginPersonalSpend(c.Request.Context(), key.UserID, key.ID)
+					require.NoError(t, err)
+					defer done()
+					c.Request = c.Request.WithContext(ctx)
+				}
 				c.Set(string(middleware.ContextKeyAPIKey), key)
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: owner.UserID})
+				c.Next()
 			})
 			const path = "/v1/images/generations/async"
 			router.POST(path, h.Submit)
@@ -167,7 +220,10 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"model":"gpt-image-2","prompt":"fixture","size":"3840x2160"}`))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
+			submitCtx, cancel := context.WithCancel(req.Context())
+			router.ServeHTTP(rec, req.WithContext(submitCtx))
+			cancel()
+			close(submitted)
 			require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 			id := gjson.GetBytes(rec.Body.Bytes(), "task_id").String()
 			require.NotEmpty(t, id)
@@ -241,7 +297,10 @@ func testImageTaskNativeBilling(t *testing.T, client *redis.Client) {
 			require.NotContains(t, poll.Body.String(), "claim")
 			require.NotContains(t, poll.Body.String(), "requires_review")
 			billingCache.Stop()
-			require.EqualValues(t, 1, calls.Load())
+			require.Eventually(t, func() bool { return users.finished.Load() == 1 }, time.Second, time.Millisecond)
+			require.EqualValues(t, 1, users.started.Load())
+			require.EqualValues(t, 1, users.estimated.Load())
+			require.EqualValues(t, wantCalls, calls.Load())
 			require.EqualValues(t, 2, store.finalWrites.Load())
 			require.EqualValues(t, tc.wantUploads, storage.writes.Load())
 			billing.mu.Lock()
