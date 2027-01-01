@@ -3,6 +3,9 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -58,5 +61,70 @@ func TestSourcesNativeImageResultCountsActualImages(t *testing.T) {
 	for _, raw := range []string{`{"data":[{}, {"url":"https://owned.example/1"}]}`, `{"data":[{"url":"https://owned.example/1"},{"url":"https://owned.example/2"}]}`, `{"data":[{"url":"file:///secret"}]}`, `{"error":{"message":"internal provider failure"}}`, `{"id":"task_unknown","status":"queued"}`} {
 		_, err = sourcesNativeImageResult(PlatformOpenAI, []byte(raw))
 		require.Error(t, err)
+	}
+}
+
+func TestSourcesNativeImageUnconfirmedStage(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		status      int
+		body, stage string
+	}{
+		{"transport", 0, "", "transport"},
+		{"unavailable", 503, "private-response", "http_status"},
+		{"timeout", 408, "", "http_status"},
+		{"incomplete", 200, "", "body"},
+		{"empty", 200, `{"data":[]}`, "result"},
+		{"invalid image", 200, `{"data":[{"b64_json":"invalid"}]}`, "image"},
+		{"rejected", 400, "", ""},
+		{"success", 200, `{"data":[{"url":"https://storage.example/image.png"}]}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink, restore := captureStructuredLog(t)
+			defer restore()
+			task, _ := sourcesRecoveryMoneyTask(t, 1)
+			task.Credential = mediaengine.Credential{BaseURL: "https://images.example", APIKey: "private-key", AccountID: task.AccountID}
+			task.Body = json.RawMessage(`{"model":"gpt-image-2","prompt":"private-input","images":["https://storage.example/input"]}`)
+			calls := 0
+			upstream := &codexModelsHTTPUpstreamStub{do: func(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+				calls++
+				require.Equal(t, "/v1/images/edits", req.URL.Path)
+				require.Nil(t, req.GetBody)
+				if tc.status == 0 {
+					return nil, errors.New("private-transport")
+				}
+				if tc.stage == "body" {
+					r, w := io.Pipe()
+					require.NoError(t, w.CloseWithError(io.ErrUnexpectedEOF))
+					return &http.Response{StatusCode: tc.status, Body: r}, nil
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			}}
+			provider := sourcesNativeImageProvider{owner: &SourcesMediaEngine{gateway: &OpenAIGatewayService{concurrencyService: NewConcurrencyService(nil), httpUpstream: upstream}}}
+			urls, err := provider.Generate(t.Context(), task)
+			require.Equal(t, 1, calls)
+			if tc.stage == "" {
+				require.False(t, sink.ContainsMessage("sources.media_engine.generation_unconfirmed"))
+				if tc.status == 400 {
+					require.ErrorIs(t, err, mediaengine.ErrRejected)
+				} else {
+					require.NoError(t, err)
+					require.Len(t, urls, 1)
+				}
+				return
+			}
+			require.Error(t, err)
+			require.NotErrorIs(t, err, mediaengine.ErrDeferred)
+			require.NotErrorIs(t, err, mediaengine.ErrRejected)
+			require.True(t, sink.ContainsFieldValue("stage", tc.stage))
+			require.True(t, sink.ContainsFieldValue("http_status", strconv.Itoa(tc.status)))
+			sink.mu.Lock()
+			defer sink.mu.Unlock()
+			data, err := json.Marshal(sink.events)
+			require.NoError(t, err)
+			for _, private := range []string{"private-", "https://", task.ID} {
+				require.NotContains(t, string(data), private)
+			}
+		})
 	}
 }

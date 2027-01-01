@@ -1317,16 +1317,16 @@
         "media_engine_admission_isolation",
         "media_engine_native_boundary"
       ],
-      "sha256": "da0260469a323f9cc395906d7bfd315b4e80bc458cf7330a8c24982bb8f933b2",
-      "reason": "Controls which writer may submit media engine image tasks through a durable, revisioned admission journal with hold barriers and stale-revision rejection, and returns only neutral validation and failure fields to users. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+      "sha256": "67a66ca7da1425cbb709e57dcbc09884f591e37e67419533a5fc407dbca9b149",
+      "reason": "Controls which writer may submit media engine image tasks through a durable, revisioned admission journal with hold barriers and stale-revision rejection, and returns only neutral validation and failure fields to users. Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Reports engine-managed recovery separately from manual intervention on admission and both lookups."
     },
     {
       "path": "backend/internal/handler/sources_media_engine_privacy_test.go",
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "3c204b3ba46cfefcfaaefcdde7162e5f9a031322f8aab58af32fdd169fde4ed8",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that user-visible output does not carry engine internals."
+      "sha256": "b9aa3e3c251b3cd145407719d4c49ce5653b490c6743b0a1169ddeb537afc530",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. This file tests that user-visible output does not carry engine internals. Verifies automatic recovery, release, disabled policy and exceptional review over the task endpoint."
     },
     {
       "path": "backend/internal/handler/sources_media_engine_routing_test.go",
@@ -5561,16 +5561,16 @@
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "f75930e12f41ed9d268e624e5f600fd15858379d9276610af5a77cc8b2e433e8",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream."
+      "sha256": "5787fe4e169d168b59c7a60600b08dd55d1fdaf6b0e735fd0f479c61339e21a8",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Logs only the failed stage and HTTP status for unconfirmed native image results."
     },
     {
       "path": "backend/internal/service/sources_media_engine_native_test.go",
       "features": [
         "media_engine_native_boundary"
       ],
-      "sha256": "d2b1522232025a81b957b5cf364bcb0c9869d5e72aa7ac245cb6e481eada2116",
-      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour."
+      "sha256": "137f98e8e40d9f05bc8ea2d215bc96a21d796ea8ba1e55070a1452bf63f94e3c",
+      "reason": "Connects the external media engine image-task engine through minimal async handler and Wire hooks, an optional native money ledger, an external SQLite module dependency, signed object references, the Idempotency-Key CORS header and admin review screens. A default-off settlement option skips the balance-cache deduction for amounts already frozen; ordinary OpenAI and Grok handling stays upstream. Tests for this behaviour. Exercises native response failures and verifies that diagnostics exclude request and response content."
     },
     {
       "path": "backend/internal/service/sources_media_engine_pricing_test.go",
