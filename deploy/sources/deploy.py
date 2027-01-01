@@ -59,6 +59,8 @@ DEFAULT_CONFIG = "/opt/sources-deploy/main.json"
 ROLES = ("serving", "background")
 SERVING_ROLES = ("serving",)
 PENDING_PREFIX = "SOURCES_PENDING_MIGRATIONS"
+MIGRATION_ADMISSION_PREFIX = "SOURCES_MIGRATION_ADMISSION"
+MIGRATION_ADMISSION_TIMEOUT_SECONDS = 15
 CHECK_PREFIX = "SOURCES_STARTUP_CHECK_OK"
 ASSETS_PREFIX = "SOURCES_WEB_ASSETS_EXPORTED"
 GIB = 1 << 30
@@ -2194,6 +2196,30 @@ class Deployer:
                                                 ["-list-pending-migrations"]), PENDING_PREFIX)
         return [p for p in pending.split(",") if p]
 
+    def check_migration_admission(self, image: str, approved: list[str]) -> None:
+        try:
+            out = self.one_off(image, "background", ["-check-migration-admission", ",".join(approved)],
+                               timeout=MIGRATION_ADMISSION_TIMEOUT_SECONDS)
+        except OneOffUnconfirmed:
+            raise
+        except DeployError:
+            raise DeployError("migration admission unverified: the candidate check did not complete") from None
+        receipts = [line[len(MIGRATION_ADMISSION_PREFIX):].strip() for line in out.splitlines()
+                    if line == MIGRATION_ADMISSION_PREFIX or line.startswith(MIGRATION_ADMISSION_PREFIX + " ")]
+        if receipts == ["ready"]:
+            self.log("   migration admission: ready")
+            return
+        messages = {
+            "blocked migration lock": "blocked: the database migration lock is busy",
+            "blocked relation locks": "blocked: competing relation locks are present",
+            "blocked old snapshot": "blocked: a long transaction still holds a snapshot",
+            "unverified plan": "unverified: the migration plan or ledger could not be verified",
+            "unverified database": "unverified: the database check did not complete",
+            "unverified session statistics": "unverified: session statistics are unavailable or incomplete",
+        }
+        reason = messages.get(receipts[0]) if len(receipts) == 1 else None
+        raise DeployError("migration admission " + (reason or "unverified: no valid receipt from the candidate check"))
+
     def export_assets(self, image: str) -> dict[str, Any]:
         staging = os.path.join(self.cfg.work_dir, "assets-staging")
         self.ops.run(["rm", "-rf", staging], mutate=True)
@@ -3026,6 +3052,9 @@ class Deployer:
                     if not self.background_answering(current):
                         raise DeployError("cannot prepare a hold without a healthy current background owner")
                     fingerprints = self.hold_fingerprints()
+            if pending:
+                with self.step("migration admission"):
+                    self.check_migration_admission(run_image, pending)
             self._mark(state, target, "migrate")
             if pending:
                 with self.step("migrate"):

@@ -26,19 +26,22 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// One-shot commands used by the release script. Both exit without serving
+// One-shot commands used by the release script. They exit without serving
 // HTTP, taking the background ownership lock or starting background services.
 // Application logs share stdout, so each command reports exactly one result
 // line that starts with its own prefix; scripts read only that line.
 const (
-	sourcesPendingMigrationsPrefix = "SOURCES_PENDING_MIGRATIONS"
-	sourcesStartupCheckPrefix      = "SOURCES_STARTUP_CHECK_OK"
-	sourcesWebAssetsPrefix         = "SOURCES_WEB_ASSETS_EXPORTED"
+	sourcesPendingMigrationsPrefix  = "SOURCES_PENDING_MIGRATIONS"
+	sourcesMigrationAdmissionPrefix = "SOURCES_MIGRATION_ADMISSION"
+	sourcesStartupCheckPrefix       = "SOURCES_STARTUP_CHECK_OK"
+	sourcesWebAssetsPrefix          = "SOURCES_WEB_ASSETS_EXPORTED"
 )
 
 var (
 	sourcesListPendingMigrations = flag.Bool("list-pending-migrations", false,
 		"Print one line '"+sourcesPendingMigrationsPrefix+" a.sql,b.sql' (empty list when current) for -migrate-only, then exit")
+	sourcesCheckMigrationAdmission = flag.String("check-migration-admission", "",
+		"Check lock pressure for exactly these approved pending migration filenames and print a read-only admission receipt")
 	sourcesCheckStartup = flag.Bool("check-startup", false,
 		"Construct every dependency with serving semantics against the configured database, then exit without serving or starting background services")
 	sourcesExportWebAssets = flag.String("export-web-assets", "",
@@ -46,10 +49,17 @@ var (
 )
 
 // runSourcesDeployCommand runs a requested one-shot command and reports whether
-// one ran; the caller must then return from main. Failures exit non-zero.
+// one ran; the caller must then return from main. The migration admission
+// command returns an observation receipt, which the deploy tool must inspect.
 func runSourcesDeployCommand(conflicting bool) bool {
+	admissionRequested := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "check-migration-admission" {
+			admissionRequested = true
+		}
+	})
 	requested := 0
-	for _, on := range []bool{*sourcesListPendingMigrations, *sourcesCheckStartup, *sourcesExportWebAssets != ""} {
+	for _, on := range []bool{*sourcesListPendingMigrations, *sourcesCheckStartup, *sourcesExportWebAssets != "", admissionRequested} {
 		if on {
 			requested++
 		}
@@ -77,6 +87,10 @@ func runSourcesDeployCommand(conflicting bool) bool {
 		}
 		return true
 	}
+	if admissionRequested {
+		fmt.Printf("%s %s\n", sourcesMigrationAdmissionPrefix, runSourcesMigrationAdmission(*sourcesCheckMigrationAdmission))
+		return true
+	}
 	if err := runSourcesStartupCheck(os.Stdout); err != nil {
 		// Same direct stderr path as fatalStartupError: log settings must not
 		// hide why a candidate cannot start.
@@ -87,13 +101,17 @@ func runSourcesDeployCommand(conflicting bool) bool {
 }
 
 func openSourcesDeploymentDB() (*sql.DB, error) {
+	return openSourcesDeploymentDBWithSession("connect_timeout=5 lock_timeout=2000 statement_timeout=30000")
+}
+
+func openSourcesDeploymentDBWithSession(settings string) (*sql.DB, error) {
 	cfg, err := config.LoadForBootstrap()
 	if err != nil {
 		return nil, err
 	}
 	// Driver startup parameters survive a connection replacement and bound
 	// lock waits and statements; the caller bounds the whole operation.
-	dsn := cfg.Database.DSNWithTimezone(cfg.Timezone) + " connect_timeout=5 lock_timeout=2000 statement_timeout=30000"
+	dsn := cfg.Database.DSNWithTimezone(cfg.Timezone) + " " + settings
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
@@ -101,6 +119,23 @@ func openSourcesDeploymentDB() (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	return db, nil
+}
+
+func runSourcesMigrationAdmission(approved string) repository.SourcesMigrationAdmission {
+	if strings.TrimSpace(approved) == "" {
+		return "unverified plan"
+	}
+	db, err := openSourcesDeploymentDBWithSession("connect_timeout=3 lock_timeout=1500 statement_timeout=3500 default_transaction_read_only=on")
+	if err != nil {
+		return "unverified database"
+	}
+	defer func() { _ = db.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	status, _ := repository.CheckSourcesMigrationAdmission(ctx, db, strings.Split(approved, ","))
+	// Only the fixed receipt leaves this command. Driver errors can include
+	// connection settings, names or details from the server.
+	return status
 }
 
 // runSourcesListPendingMigrations prints the result line; the list after the
